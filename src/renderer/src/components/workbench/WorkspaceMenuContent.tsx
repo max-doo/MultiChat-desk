@@ -64,12 +64,12 @@ export default function WorkspaceMenuContent({
       <div
         key={path}
         className={`group flex items-center gap-2.5 rounded-lg ${compact ? 'px-2 py-1.5' : 'px-2.5 py-2'} transition-colors ${
-          isCurrent ? 'bg-primary-fill/10' : 'hover:bg-black/5 dark:hover:bg-white/5'
+          isCurrent ? 'bg-primary-fill/10' : 'hover:bg-surface-hover'
         }`}
       >
         <div
           className={`flex shrink-0 items-center justify-center ${
-            isPreset ? 'text-primary' : 'text-amber-500'
+            isPreset ? 'text-primary' : 'text-warning'
           }`}
         >
           <AppIcon name={isPreset ? 'home' : 'folder'} size={compact ? 16 : 19} />
@@ -83,7 +83,7 @@ export default function WorkspaceMenuContent({
           <div className="flex items-center gap-1.5">
             <span
               className={`truncate text-body ${
-                isCurrent ? 'font-semibold text-text-primary' : 'font-medium text-text-primary'
+                isCurrent ? 'font-semibold text-fg-primary' : 'font-medium text-fg-primary'
               }`}
             >
               {name}
@@ -94,7 +94,7 @@ export default function WorkspaceMenuContent({
               </span>
             )}
           </div>
-          {!compact && <div className="truncate font-mono text-caption text-text-secondary">{path}</div>}
+          {!compact && <div className="truncate font-mono text-caption text-fg-muted">{path}</div>}
         </button>
         <div className="flex shrink-0 items-center">
           {isCurrent && (
@@ -106,7 +106,7 @@ export default function WorkspaceMenuContent({
             <button
               type="button"
               onClick={(event) => handleOpenInSystem(event, path)}
-              className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-black/10 hover:text-text-primary dark:hover:bg-white/10"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted hover:bg-surface-active hover:text-fg-primary"
               title="在系统文件管理器中打开"
             >
               <AppIcon name="open_in_new" size={15} />
@@ -114,11 +114,11 @@ export default function WorkspaceMenuContent({
             <button
               type="button"
               onClick={(event) => handleCopyPath(event, path)}
-              className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-black/10 hover:text-text-primary dark:hover:bg-white/10"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted hover:bg-surface-active hover:text-fg-primary"
               title={copiedPath === path ? '已复制路径' : '复制绝对路径'}
             >
               {copiedPath === path ? (
-                <AppIcon name="check" size={15} className="text-emerald-500" />
+                <AppIcon name="check" size={15} className="text-success" />
               ) : (
                 <AppIcon name="content_copy" size={15} />
               )}
@@ -127,7 +127,7 @@ export default function WorkspaceMenuContent({
               <button
                 type="button"
                 onClick={(event) => handleRemove(event, path)}
-                className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-black/10 hover:text-rose-500 dark:hover:bg-white/10"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted hover:bg-surface-active hover:text-danger"
                 title="从列表移除"
               >
                 <AppIcon name="delete" size={15} />
@@ -143,20 +143,20 @@ export default function WorkspaceMenuContent({
     <>
       <div className={`flex min-h-0 flex-1 flex-col overflow-y-auto ${compact ? 'p-1' : 'p-1.5'} text-body`}>
         {defaultWorkspacePath && renderWorkspaceRow(defaultWorkspacePath, true)}
-        {defaultWorkspacePath && <div className="my-1 border-t border-black/5 dark:border-white/5" />}
+        {defaultWorkspacePath && <div className="my-1 border-t border-border-subtle" />}
         {customWorkspaces.length === 0 && !workspacePath && (
-          <div className={`${compact ? 'px-3 py-4' : 'px-3 py-6'} text-center text-label text-text-secondary/70`}>暂无历史工作区</div>
+          <div className={`${compact ? 'px-3 py-4' : 'px-3 py-6'} text-center text-label text-fg-muted/70`}>暂无历史工作区</div>
         )}
         {customWorkspaces.map((path) => renderWorkspaceRow(path, false))}
       </div>
-      <div className={`border-t border-black/5 ${compact ? 'p-1.5' : 'p-2.5'} dark:border-white/5`}>
+      <div className={`border-t border-border-subtle ${compact ? 'p-1.5' : 'p-2.5'}`}>
         <button
           type="button"
           onClick={() => {
             onClose()
             void selectWorkspaceFolder()
           }}
-          className={`flex w-full items-center justify-center gap-1.5 rounded-lg bg-primary-fill px-3 font-medium text-white shadow-sm transition-colors hover:bg-primary-fill/90 ${compact ? 'h-7 text-caption' : 'h-8 text-label'}`}
+          className={`flex w-full items-center justify-center gap-1.5 rounded-lg bg-primary-fill px-3 font-medium text-on-fill shadow-sm transition-colors hover:bg-primary-fill/90 ${compact ? 'h-7 text-caption' : 'h-8 text-label'}`}
         >
           <AppIcon name="folder_open" size={compact ? 14 : 16} />
           <span>打开本地文件夹…</span>

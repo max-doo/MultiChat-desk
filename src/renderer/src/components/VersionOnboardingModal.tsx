@@ -226,15 +226,10 @@ function QuickWindowIllustration(): JSX.Element {
   return (
     <svg viewBox="0 0 520 280" className="w-full h-auto block select-none" aria-label="快捷窗口快捷键唤出动画">
       <defs>
-        <linearGradient id="voQkDesktopLight" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#e0edff" />
-          <stop offset="55%" stopColor="#eef4ff" />
-          <stop offset="100%" stopColor="#e6faf8" />
-        </linearGradient>
-        <linearGradient id="voQkDesktopDark" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#171717" />
-          <stop offset="55%" stopColor="#172338" />
-          <stop offset="100%" stopColor="#0d2129" />
+        <linearGradient id="voQkDesktop" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="var(--vo-illustration-desktop-start)" />
+          <stop offset="55%" stopColor="var(--vo-illustration-desktop-mid)" />
+          <stop offset="100%" stopColor="var(--vo-illustration-desktop-end)" />
         </linearGradient>
         <clipPath id="voQkDesktopClip">
           <rect x="24" y="38" width="472" height="226" rx="12" />
@@ -688,7 +683,7 @@ export default function VersionOnboardingModal(): JSX.Element | null {
         type="button"
         onClick={dismiss}
         aria-label="关闭"
-        className="absolute right-3 top-3 z-20 flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+        className="absolute right-3 top-3 z-20 flex h-8 w-8 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary"
       >
         <AppIcon name="close" size={16} />
       </button>
@@ -706,10 +701,10 @@ export default function VersionOnboardingModal(): JSX.Element | null {
             <FreeWorkbenchIllustration />
           </div>
           <div className="px-6 pt-5 pb-4">
-            <h2 className="text-title font-semibold text-text-primary dark:text-white">
+            <h2 className="text-title font-semibold text-fg-primary">
               自由组合：自定义你的工作流
             </h2>
-            <p className="mt-1.5 text-body leading-relaxed text-text-secondary dark:text-slate-300">
+            <p className="mt-1.5 text-body leading-relaxed text-fg-muted">
               按习惯自由拼装 AI、Agent、网页、文件、导图与终端并保存为预设。适合编程联调、边看网页边伴读、多模型评审等场景。
             </p>
           </div>
@@ -726,10 +721,10 @@ export default function VersionOnboardingModal(): JSX.Element | null {
             <WorkbenchIllustration />
           </div>
           <div className="px-6 pt-5 pb-4">
-            <h2 className="text-title font-semibold text-text-primary dark:text-white">
+            <h2 className="text-title font-semibold text-fg-primary">
               文档工作台：围绕产物深度创作
             </h2>
-            <p className="mt-1.5 text-body leading-relaxed text-text-secondary dark:text-slate-300">
+            <p className="mt-1.5 text-body leading-relaxed text-fg-muted">
               聚焦工作区内的内容与知识创作，以 Markdown / Office 等交付物为核心，AI 围绕当前文档协助编写、划词直问与 Diff 审阅。
             </p>
           </div>
@@ -746,10 +741,10 @@ export default function VersionOnboardingModal(): JSX.Element | null {
             <QuickWindowIllustration />
           </div>
           <div className="px-6 pt-5 pb-4">
-            <h2 className="text-title font-semibold text-text-primary dark:text-white">
+            <h2 className="text-title font-semibold text-fg-primary">
               快捷窗口：快捷键唤出，跨应用互动
             </h2>
-            <p className="mt-1.5 text-body leading-relaxed text-text-secondary dark:text-slate-300">
+            <p className="mt-1.5 text-body leading-relaxed text-fg-muted">
               在任意应用中按下快捷键即可居中呼出（Windows：Ctrl + Shift + Space / macOS：⌘ + Shift + Space），划词带入提问并将结果回填。
             </p>
           </div>
@@ -766,10 +761,10 @@ export default function VersionOnboardingModal(): JSX.Element | null {
             <CliSkillIllustration />
           </div>
           <div className="px-6 pt-5 pb-4">
-            <h2 className="text-title font-semibold text-text-primary dark:text-white">
+            <h2 className="text-title font-semibold text-fg-primary">
               命令行工具 multideck 已就绪
             </h2>
-            <p className="mt-1.5 text-body leading-relaxed text-text-secondary dark:text-slate-300">
+            <p className="mt-1.5 text-body leading-relaxed text-fg-muted">
               让外部 AI Agent 调用网页 AI 的搜索、生图与 Deep Research 等能力：把安装命令交给 Agent 执行，或手动复制 Skill 目录；关闭后可在「设置 → 快捷操作 → 命令行集成」随时复制安装命令。
             </p>
 
@@ -779,7 +774,7 @@ export default function VersionOnboardingModal(): JSX.Element | null {
                 tabIndex={step === 3 ? 0 : -1}
                 disabled={!status.skillDir}
                 onClick={() => { void handleCopyInstallCmd() }}
-                className="h-9 rounded-lg bg-primary-fill px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                className="h-9 rounded-lg bg-primary-fill px-4 text-body font-medium text-on-fill transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {copied ? '已复制' : '复制安装命令'}
               </button>
@@ -788,7 +783,7 @@ export default function VersionOnboardingModal(): JSX.Element | null {
                 tabIndex={step === 3 ? 0 : -1}
                 disabled={!status.skillDir}
                 onClick={handleOpenSkillDir}
-                className="h-9 rounded-lg border border-gray-200 bg-sidebar px-4 text-body text-text-primary transition-colors hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"
+                className="h-9 rounded-lg border border-border-subtle bg-surface-subtle px-4 text-body text-fg-primary transition-colors hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
               >
                 打开 Skill 目录
               </button>
@@ -798,14 +793,14 @@ export default function VersionOnboardingModal(): JSX.Element | null {
                   tabIndex={step === 3 ? 0 : -1}
                   disabled={addingPath}
                   onClick={() => { void handleAddToPath() }}
-                  className="h-9 rounded-lg border border-amber-300 bg-amber-50 px-3.5 text-label font-medium text-amber-700 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/25"
+                  className="h-9 rounded-lg border border-warning/35 bg-warning/10 px-3.5 text-label font-medium text-warning transition-colors hover:bg-warning/15 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {addingPath ? '处理中…' : '加入 PATH'}
                 </button>
               )}
             </div>
             {pathError && (
-              <p className="mt-2 text-caption text-rose-600 dark:text-rose-400">{pathError}</p>
+              <p className="mt-2 text-caption text-danger">{pathError}</p>
             )}
           </div>
         </div>
@@ -821,10 +816,10 @@ export default function VersionOnboardingModal(): JSX.Element | null {
             <FeedbackOnboardingIllustration />
           </div>
           <div className="px-6 pt-5 pb-4">
-            <h2 className="text-title font-semibold text-text-primary dark:text-white">
+            <h2 className="text-title font-semibold text-fg-primary">
               有建议或问题？随时告诉我们
             </h2>
-            <p className="mt-1.5 text-body leading-relaxed text-text-secondary dark:text-slate-300">
+            <p className="mt-1.5 text-body leading-relaxed text-fg-muted">
               使用中遇到异常或有新功能想法，可进入「设置」点击左下角「问题反馈」直达问卷，或在「设置 → 关于」内直接填写提交。
             </p>
           </div>
@@ -843,7 +838,7 @@ export default function VersionOnboardingModal(): JSX.Element | null {
               aria-label={label}
               onClick={() => setStep(idx)}
               className={`h-1.5 rounded-full transition-all duration-200 ${
-                step === idx ? 'w-5 bg-primary-fill' : 'w-1.5 bg-slate-300 dark:bg-white/25'
+                step === idx ? 'w-5 bg-primary-fill' : 'w-1.5 bg-surface-active'
               }`}
             />
           ))}
@@ -854,7 +849,7 @@ export default function VersionOnboardingModal(): JSX.Element | null {
             <button
               type="button"
               onClick={() => setStep((prev) => Math.max(0, prev - 1))}
-              className="h-8 rounded-lg px-3 text-label text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+              className="h-8 rounded-lg px-3 text-label text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary"
             >
               上一步
             </button>
@@ -868,7 +863,7 @@ export default function VersionOnboardingModal(): JSX.Element | null {
                 dismiss()
               }
             }}
-            className="h-8 rounded-lg bg-primary-fill px-4 text-label font-medium text-white transition-opacity hover:opacity-90"
+            className="h-8 rounded-lg bg-primary-fill px-4 text-label font-medium text-on-fill transition-opacity hover:opacity-90"
           >
             {step === TOTAL_STEPS - 1 ? '完成' : '下一步'}
           </button>

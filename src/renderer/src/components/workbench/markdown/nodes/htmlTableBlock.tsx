@@ -170,14 +170,14 @@ function renderHtmlNode(node: ChildNode, key: string): ReactNode {
   if (tag === 's' || tag === 'del' || tag === 'strike') return <s key={key}>{children}</s>
   if (tag === 'code') {
     return (
-      <code key={key} className="rounded bg-black/5 px-1 py-0.5 font-mono text-[0.9em] reader-dark:bg-white/10">
+      <code key={key} className="rounded bg-surface-hover px-1 py-0.5 font-mono text-[0.9em]">
         {children}
       </code>
     )
   }
   if (tag === 'mark') {
     return (
-      <mark key={key} className="rounded bg-amber-200/70 px-0.5 text-inherit reader-dark:bg-amber-400/30">
+      <mark key={key} className="rounded bg-warning/25 px-0.5 text-inherit">
         {children}
       </mark>
     )
@@ -360,7 +360,7 @@ export function HtmlTableRender(props: ReactCustomBlockRenderProps<typeof htmlTa
       {table ? (
         <table className="mc-html-table w-full border-collapse text-sm leading-relaxed">
           {table.caption && (
-            <caption className="mb-2 text-left text-xs text-text-secondary">
+            <caption className="mb-2 text-left text-xs text-fg-muted">
               {table.caption}
             </caption>
           )}
@@ -404,13 +404,13 @@ export function HtmlTableRender(props: ReactCustomBlockRenderProps<typeof htmlTa
                             commitCell(cell.index, event.currentTarget, focused.html)
                           }}
                           className={
-                            'border border-black/15 px-3 py-2 align-top reader-dark:border-white/15' +
+                            'border border-border-strong px-3 py-2 align-top' +
                             (editable
-                              ? ' cursor-text select-text outline-none transition-colors hover:bg-black/[0.02] focus:bg-primary-fill/[0.04] focus:ring-1 focus:ring-inset focus:ring-primary/30 reader-dark:hover:bg-white/[0.03]'
+                              ? ' cursor-text select-text outline-none transition-colors hover:bg-surface-subtle focus:bg-primary-fill/[0.04] focus:ring-1 focus:ring-inset focus:ring-primary/30'
                               : '') +
-                            (header ? ' font-medium text-text-primary' : ' text-text-primary') +
+                            (header ? ' font-medium text-fg-primary' : ' text-fg-primary') +
                             (section.tag === 'thead' || (sectionIndex === 0 && rowIndex === 0)
-                              ? ' bg-black/[0.04] reader-dark:bg-white/[0.06]'
+                              ? 'bg-surface-subtle'
                               : '')
                           }
                         >
@@ -425,7 +425,7 @@ export function HtmlTableRender(props: ReactCustomBlockRenderProps<typeof htmlTa
           })}
         </table>
       ) : (
-        <pre className="overflow-x-auto rounded-lg bg-black/5 p-3 text-xs text-text-secondary reader-dark:bg-white/5">
+        <pre className="overflow-x-auto rounded-lg bg-surface-subtle p-3 text-xs text-fg-muted">
           {html}
         </pre>
       )}

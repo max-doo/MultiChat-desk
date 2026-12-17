@@ -179,21 +179,21 @@ export default function SaveReplyToWorkspaceMenu(): JSX.Element | null {
           />
           <div
             ref={menuRef}
-            className="fixed z-modal w-[300px] max-w-[calc(100vw-16px)] rounded-xl border border-gray-200/80 bg-white/95 shadow-xl backdrop-blur-xl dark:border-white/10 dark:bg-[#202020]/95"
+            className="fixed z-modal w-[300px] max-w-[calc(100vw-16px)] rounded-xl border border-border-subtle bg-surface-solid/95 shadow-xl backdrop-blur-xl"
             style={{ left: position.left, top: position.top }}
             role="menu"
             aria-label="选择保存到的工作区"
           >
-          <div className="px-3 py-2 text-label font-medium text-text-secondary">保存到工作区</div>
+          <div className="px-3 py-2 text-label font-medium text-fg-muted">保存到工作区</div>
           <div className="max-h-[260px] overflow-y-auto px-1.5 pb-1.5">
             {!rootsInfo && !rootsError && (
-              <div className="px-3 py-5 text-center text-caption text-text-secondary/70">读取中…</div>
+              <div className="px-3 py-5 text-center text-caption text-fg-muted/70">读取中…</div>
             )}
             {rootsError && (
-              <div className="px-3 py-5 text-center text-caption text-rose-500">{rootsError}</div>
+              <div className="px-3 py-5 text-center text-caption text-danger">{rootsError}</div>
             )}
             {rootsInfo && orderedRoots.length === 0 && (
-              <div className="px-3 py-5 text-center text-caption text-text-secondary/70">暂无可用工作区</div>
+              <div className="px-3 py-5 text-center text-caption text-fg-muted/70">暂无可用工作区</div>
             )}
             {orderedRoots.map((root) => {
               const isDefault = rootsInfo?.defaultRoot === root
@@ -205,25 +205,25 @@ export default function SaveReplyToWorkspaceMenu(): JSX.Element | null {
                   type="button"
                   disabled={savingRoot !== null}
                   onClick={() => void handlePick(root)}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-black/5 disabled:opacity-60 dark:hover:bg-white/5 ${
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-surface-subtle disabled:opacity-60 ${
                     isActive ? 'bg-primary-fill/5' : ''
                   }`}
                   title={root}
                 >
-                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center ${isDefault ? 'text-primary' : 'text-amber-500'}`}>
+                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center ${isDefault ? 'text-primary' : 'text-warning'}`}>
                     {isSaving
                       ? <AppIcon name="progress_activity" size={17} className="animate-spin" />
                       : <AppIcon name={isDefault ? 'home' : 'folder'} size={17} />}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
-                      <span className="truncate text-body font-medium text-text-primary">{basenameOf(root)}</span>
+                      <span className="truncate text-body font-medium text-fg-primary">{basenameOf(root)}</span>
                       {isDefault && (
                         <span className="shrink-0 rounded-full bg-primary-fill/15 px-1.5 py-0.5 text-tiny font-semibold text-primary">预设</span>
                       )}
                       {isActive && <AppIcon name="check" size={14} className="shrink-0 text-primary" />}
                     </span>
-                    <span className="block truncate font-mono text-caption text-text-secondary">{root}</span>
+                    <span className="block truncate font-mono text-caption text-fg-muted">{root}</span>
                   </span>
                 </button>
               )
@@ -237,8 +237,8 @@ export default function SaveReplyToWorkspaceMenu(): JSX.Element | null {
         <div
           className={`fixed bottom-5 right-5 z-modal flex max-w-[360px] items-center gap-2 rounded-xl border px-3 py-2.5 shadow-xl backdrop-blur-xl ${
             toast.type === 'success'
-              ? 'border-emerald-200/80 bg-emerald-50/95 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-950/80 dark:text-emerald-300'
-              : 'border-rose-200/80 bg-rose-50/95 text-rose-600 dark:border-rose-400/30 dark:bg-rose-950/80 dark:text-rose-300'
+              ? 'border-success/30 bg-success/10 text-success'
+              : 'border-danger/30 bg-danger/10 text-danger'
           }`}
           role="status"
         >

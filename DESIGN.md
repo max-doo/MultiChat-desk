@@ -2,15 +2,16 @@
 name: MultiChat Desk
 description: Electron 多模型 LLM 工作台的视觉设计系统——Operate 模式桌面工具，密度高、信息层级清晰、玻璃拟态与实色卡片并存
 colors:
-  primary: "#3b82f6"
-  app-bg: "#fcfcfc"
-  sidebar: "rgba(255, 255, 255, 0.8)"
-  text-primary: "#262626"
-  text-secondary: "#737373"
-  diffuse-yellow: "#FFF5D6"
-  diffuse-pink: "#FFC8DA"
-  diffuse-blue-light: "#D2E8FF"
-  diffuse-blue: "#3b82f6"
+  primary: "rgb(var(--color-primary-rgb))"
+  primary-fill: "rgb(var(--color-primary-fill-rgb))"
+  app-bg: "rgb(var(--color-app-rgb))"
+  sidebar: "rgb(var(--color-sidebar-rgb))"
+  surface: "rgb(var(--color-surface-rgb))"
+  text-primary: "rgb(var(--color-fg-primary-rgb))"
+  text-secondary: "rgb(var(--color-fg-secondary-rgb))"
+  border: "rgb(var(--color-border-rgb))"
+  on-fill: "rgb(var(--color-on-fill-rgb))"
+  danger-fill: "rgb(var(--color-danger-fill-rgb))"
 typography:
   tiny:
     fontSize: "10px"
@@ -56,19 +57,19 @@ zIndex:
 components:
   modal-solid:
     backgroundColor: "{colors.app-bg}"
-    border: "1px solid #e5e5e5"
+    border: "1px solid {colors.border}"
     rounded: "{rounded.xl}"
     shadow: "shadow-2xl"
     note: "实色卡片弹窗（ConfirmModal / RenameModal / HtmlEditLeaveDialog）"
   modal-glass:
-    backgroundColor: "rgba(255, 255, 255, 0.85)"
+    backgroundColor: "var(--glass-modal-bg)"
     backdropFilter: "blur(8px) saturate(145%)"
-    border: "1px solid rgba(255, 255, 255, 0.84)"
+    border: "1px solid var(--glass-modal-border)"
     rounded: "{rounded.2xl}"
     note: "仿液态玻璃弹窗（liquid-glass-modal，默认所有 Modal 使用，无视觉遮罩）"
   button-primary:
-    backgroundColor: "{colors.primary}"
-    textColor: "#ffffff"
+    backgroundColor: "{colors.primary-fill}"
+    textColor: "{colors.on-fill}"
     rounded: "{rounded.lg}"
     height: "36px"
     padding: "0 16px"
@@ -81,10 +82,10 @@ components:
     height: "36px"
     padding: "0 16px"
     typography: "body"
-    border: "1px solid #e5e5e5"
+    border: "1px solid {colors.border}"
   button-danger:
-    backgroundColor: "#dc2626"
-    textColor: "#ffffff"
+    backgroundColor: "{colors.danger-fill}"
+    textColor: "{colors.on-fill}"
     rounded: "{rounded.lg}"
     height: "36px"
     padding: "0 16px"
@@ -95,30 +96,47 @@ components:
 
 MultiChat Desk 是一个 Electron 多模型聊天工作台，UI 属于 **Operate** 模式——用户在此完成任务（多平台发送、总结、工作台编辑），信息密度高，一致性优先于表现力。视觉语言是"仿液态玻璃 + 轻玻璃拟态"的协同体系：主区域与导航沿用 `glass-panel`/`glass-panel-heavy` 营造层级，弹窗、下拉菜单与局部浮层采用 `liquid-glass-modal`/`liquid-glass-menu`（8px 轻模糊 + 高可读微透渐变 + 亮边内高光，支持明暗双色），兼顾性能与可读性。整体调性冷静、专业、略带柔和，避免纯黑纯白的高对比。
 
-设计系统的 token 在 `tailwind.config.js` 的 `theme.extend` 中定义，本文件是唯一的规范文档。新增 UI 时先查 token 表，**禁止新增 `text-[Npx]`、`z-[N]`、`size={非档位}` 任意值**；发现旧散值按迁移规则顺手收敛，不做全局替换。
+本文件定义设计系统的结构与使用规则；字号、圆角、层级和阴影类名映射在 `tailwind.config.js`，运行时颜色值集中在 `src/renderer/src/styles/themeTokens.css`。新增 UI 时先查 token 表，**禁止新增 `text-[Npx]`、`z-[N]`、`size={非档位}` 任意值**；发现旧散值按迁移规则顺手收敛，不做全局替换。
 
 ## Colors
 
-| Token | 值 | 用途 |
+颜色采用“主题上下文 → 语义角色 → 组件”的单向结构。通用界面的运行时颜色值只定义在 `src/renderer/src/styles/themeTokens.css`，`tailwind.config.js` 只把语义变量映射成工具类。组件描述颜色承担的作用，不判断当前是明色还是暗色。插画、代码高亮、图表和用户文档等自带内容语义的区域可以在单一模块内维护局部调色板，但不得把这些原始色值扩散到通用界面。
+
+| 角色 | 用途 | 常用入口 |
 |---|---|---|
-| `primary` | `#3b82f6` | 主操作、选中态、强调色（Tailwind `primary`） |
-| `app-bg` | `#fcfcfc` | 应用主背景（中性白） |
-| `sidebar` | `rgba(255,255,255,0.8)` | 侧边栏玻璃底 |
-| `text-primary` | `#262626` | 主文字 |
-| `text-secondary` | `#737373` | 次要文字 |
-| `diffuse-*` | `#FFF5D6` / `#FFC8DA` / `#D2E8FF` / `#3b82f6` | Gemini 渐变背景 4 色 |
+| 表面 | 画布、面板、浮层、输入框、代码底和交互状态 | `bg-surface`、`bg-surface-panel`、`bg-surface-elevated`、`bg-surface-input`、`bg-surface-code`、`bg-surface-hover`、`bg-surface-panel-hover` |
+| 边框 | 容器轮廓与分隔线 | `border-border`、`border-border-subtle`、`border-border-strong` |
+| 文字 | 正文、次要信息、辅助信息和禁用内容 | `text-fg-primary`、`text-fg-secondary`、`text-fg-muted`、`text-fg-subtle`、`text-fg-disabled` |
+| 状态 | 错误、警告、成功与提示信息 | `text-danger`、`text-warning`、`text-success`、`text-info`，底色使用同角色的透明度组合 |
+| 分类 | 文件类型、面板类别等稳定色相 | `text-accent-orange`、`text-accent-indigo`、`text-accent-pink` 等 |
+| 品牌动作 | 主按钮、选中态和链接强调 | `text-primary`、`bg-primary-fill` |
+| 实色填充前景 | 与主色、状态色填充绑定的文字、图标和开关滑块 | `text-on-fill`、`bg-on-fill` |
+| 固定媒体叠层 | 叠加在图片、视频、幻灯片上的遮罩与控件；极性不随应用主题翻转 | `bg-overlay-scrim`、`bg-overlay-control`、`bg-overlay-control-strong`、`text-overlay-fg`、`border-overlay-border` |
+| 浮层与氛围 | 玻璃面板、菜单、弹窗、阴影、滚动条和棋盘格 | `glass-panel`、`liquid-glass-menu`、`liquid-glass-modal`、`shadow-soft`、`shadow-float`、`shadow-toc`、`shadow-control`、`shadow-page` |
 
-**约束**：灰色体系统一使用中性灰。`gray` / `slate` / `zinc` 已在 `tailwind.config.js` 中映射到 Tailwind `neutral` 调色板；新增 UI 灰阶优先直接使用 `neutral-*` 或 `text-primary` / `text-secondary`，不要引入带蓝调的灰。
+角色名描述用途，不描述具体色值。新增颜色需求先判断能否复用已有表面、文字、状态或分类角色；只有出现稳定的新语义时才增加角色。新角色必须同时在 `themeTokens.css` 中定义浅色、应用暗色以及受影响的阅读画布值，再在 `tailwind.config.js` 暴露工具类。组件不得复制原始色值或成对的明暗类。
 
-### 应用外观与阅读画布
+输入框、浮动工具条、普通卡片分别用 input / elevated / panel；半透明面板的悬停用 panel-hover，不用透明控件的 hover 底替换。历史抽屉用 drawer-scrim，与媒体灯箱遮罩分离；固定透明度的叠层色不追加 Tailwind 的 /透明度 修饰符。状态文字和实心填充分开测量对比度，浅色阅读画布要覆盖实际叠色。
 
-应用外观与阅读画布是两个独立维度，分别记录壳层与文档表面的当前语义：
+### 主题边界
 
-- 应用根节点只写 `data-app-theme="light|dark"`。应用壳层的 `dark:` 仅由该属性驱动，并显式排除 `[data-reader-scope]`。
-- 每个阅读岛始终带完整属性 `[data-reader-scope]`、`data-reader-theme="light|dark"` 和 `data-reader-canvas="paper|sepia|green|dark"`。浅色纸白、羊皮纸与护眼绿也明确写 `data-reader-theme="light"`。
-- 阅读岛内的暗色样式使用 `reader-dark:` 或 `[data-reader-scope][data-reader-theme="dark"]`。手写 CSS 同样要排除内层浅色阅读岛，避免外层暗色穿透纸白 HTML 预览等受控嵌套内容。
-- Portal 到 `body` 的阅读菜单、弹窗和浮层必须把当前阅读岛的三个属性复制到自己的根节点；JavaScript 主题分支消费共享的 `resolveReaderTheme` 解析结果。
-- 禁止在根节点或工作台编辑器上切换全局 `.dark`。应用暗色使用中性灰阶 token 与 `primary` 前景色，大面积填充使用 `primary-fill`。
+应用外观和阅读画布是两个独立维度。应用根节点写 `data-app-theme="light|dark"`；需要独立材质或极性的区域写完整边界：
+
+```html
+<div
+  data-reader-scope
+  data-reader-theme="dark"
+  data-reader-canvas="paper"
+>
+```
+
+`[data-reader-scope]`、`[data-reader-toolbar]` 与 `html[data-app-theme]` 声明同一组语义变量。CSS 变量沿 DOM 继承，所以最近边界决定颜色：深色应用中的纸白阅读岛、浅色应用中的深色阅读岛，以及它们各自 Portal 出来的菜单都能由同一组件自动解析，无需为每种组合编写分支。`data-reader-toolbar` 用于必须独立于正文极性的工具栏；`data-reader-canvas` 提供纸白、羊皮纸、护眼绿和深色阅读画布的表面值与排版色彩覆盖。
+
+JavaScript 可以调用 `resolveReaderTheme` 决定要用哪个语义边界，或向代码高亮、图表和文档引擎传入内容主题；它不负责给通用外壳挑选 `bg-*`、`text-*` 或 `border-*`。Tailwind 配置不注册 `dark:` 与 `reader-dark:` 变体，避免再次形成每个组件两套类名的结构。Portal、固定深色内容灯箱等脱离原 DOM 的位置应复制或声明完整语义边界，再让内部组件消费角色。
+
+代码语法、Mermaid、思维导图连线、用户文档与固定极性的终端/媒体内容拥有自己的内容语义，允许在各自单一模块中维护专用调色板或 SVG 变量。它们的外围工具栏、标题栏、菜单和空态仍使用应用角色；内容调色板不能泄漏成通用界面样式。固定叠加在任意图片上的图标或深色遮罩使用 `overlay-*` 角色，不随应用外观翻转。`light-dark()` 仅用于只跟随 `color-scheme` 的固定插画调色板，不用于通用组件主题分支；BlockNote 拖拽预览因脱离原 DOM，需通过 `data-color-scheme` 声明完整主题边界。
+
+灰色体系统一采用中性灰。`gray`、`slate`、`zinc` 已在 `tailwind.config.js` 中映射到 `neutral`；新增通用界面优先使用 `surface-*`、`border-*` 与 `fg-*`，不要重新引入带蓝调的灰或为单个组件补一套明暗色值。验收至少覆盖四种组合：应用浅色与自动、应用深色与自动、深色应用强制纸白、浅色应用强制深色。
 
 ## Typography
 
@@ -150,14 +168,15 @@ MultiChat Desk 是一个 Electron 多模型聊天工作台，UI 属于 **Operate
 
 ## Elevation & Depth
 
-阴影已有隐式分层，不 token 化，沿用现有类：
+阴影按用途分为两类：玻璃、浮层和文档页使用 `themeTokens.css` 中的语义阴影角色；输入框、普通卡片和模态仍可使用 Tailwind 的标准层级。需要随主题边界变化的投影不得在组件里写原始 `rgba()`。
 
 | 层级 | 类 | 场景 |
 |---|---|---|
-| 控件内阴影 | `shadow-sm` | 输入框、小按钮 |
+| 控件内阴影 | `shadow-control` / `shadow-sm` | 拖拽预览、小控件、输入框 |
+| 文档页 | `shadow-page` | PDF 与演示文稿页面 |
 | 卡片/下拉 | `shadow-md`/`shadow-lg` | 下拉菜单、浮卡 |
 | 模态/弹窗 | `shadow-xl`/`shadow-2xl` | 实色 modal |
-| 品牌浮层 | `shadow-soft`/`shadow-float` | 玻璃面板、主按钮 hover、玻璃 modal |
+| 品牌浮层 | `shadow-soft`/`shadow-float`/`shadow-toc` | 玻璃面板、主按钮 hover、玻璃 modal、目录轨道 |
 
 `glass-panel`(blur 20px/border white/0.8）与 `glass-panel-heavy`(blur 24px/border white/0.9）用于常驻面板；`liquid-glass-menu` 与 `liquid-glass-modal`（blur 8px + saturate 145% + 高可读微透渐变 + inset 亮边高光，分别按 `data-app-theme` 与 `data-reader-theme` 适配）专用于下拉菜单、右键菜单、局部浮层与模态弹窗本体。
 
@@ -189,7 +208,7 @@ MultiChat Desk 是一个 Electron 多模型聊天工作台，UI 属于 **Operate
 ```
 
 - `variant="glass"`（默认）：仿液态玻璃（`liquid-glass-modal` + `rounded-2xl`，8px 轻模糊 + 方向性渐变微透底 + 玻璃高光边与内发光，明暗双色），用于所有通用弹窗
-- `variant="solid"`：实色卡片（`bg-app` + `border-gray-200` + `rounded-xl` + `shadow-2xl`），仅需完全不透明底色时显式指定
+- `variant="solid"`：实色卡片（`bg-app` + `border-border` + `rounded-xl` + `shadow-2xl`），仅需完全不透明底色时显式指定
 - `backdrop`：默认 `'none'`（透明全屏事件拦截层，无视觉遮罩）；如需轻微压暗可显式传 `'dim'`（`bg-black/25`）。禁用全屏 `backdrop-blur` 与遮罩淡入动画，仅保留面板 `modal-zoom-in` 入场动画
 - `closeOnBackdrop`/`closeOnEscape` 默认 `true`；有 `busy` 状态的对话框传 `false`
 - `ModalFooter` 默认 `justify-end`，需要左右分布传 `className="justify-between"`
@@ -200,28 +219,32 @@ MultiChat Desk 是一个 Electron 多模型聊天工作台，UI 属于 **Operate
 
 暂未抽 `Button` 组件，沿用类组合约定：
 
-- **主按钮**:`h-9 rounded-lg bg-primary px-4 text-body font-medium text-white hover:opacity-90`
-- **次按钮**:`h-9 rounded-lg border border-gray-200 bg-sidebar px-4 text-body text-text-secondary hover:bg-gray-100 dark:border-white/10`
-- **图标按钮**:`h-8 w-8 flex items-center justify-center rounded-full text-text-secondary hover:bg-black/5 hover:text-text-primary`（配 `size={20}`)
-- **危险按钮**:`bg-red-600/rose-600 hover:opacity-90`
+- **主按钮**:`h-9 rounded-lg bg-primary-fill px-4 text-body font-medium text-on-fill hover:opacity-90`
+- **次按钮**:`h-9 rounded-lg border border-border-subtle bg-surface-subtle px-4 text-body text-fg-secondary hover:bg-surface-hover`
+- **图标按钮**:`h-8 w-8 flex items-center justify-center rounded-full text-fg-muted hover:bg-surface-hover hover:text-fg-primary`（配 `size={20}`)
+- **危险按钮**:`bg-danger-fill text-on-fill hover:opacity-90`
 
 ### Badge / 状态标签
 
-`rounded-full` + `text-tiny font-semibold` + 彩色 `bg-{color}-100 text-{color}-700`（如 `bg-amber-100 text-amber-700` 警告、`bg-red-50 text-red-500` NEW 角标）。
+`rounded-full` + `text-tiny font-semibold` + 状态色低透明底与对应前景，如 `bg-warning/10 text-warning`、`bg-danger/10 text-danger`。实心状态标签使用 `bg-*-fill text-on-fill`。
 
 ### 输入框
 
-`h-9 w-full rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 font-mono text-body text-text-primary focus:border-primary focus:bg-white focus:outline-none dark:border-slate-700/80 dark:bg-slate-800/50`
+`h-9 w-full rounded-lg border border-border-subtle bg-surface-input px-2.5 font-mono text-body text-fg-primary placeholder:text-fg-subtle focus:border-primary focus:outline-none`
 
 ## Do's and Don'ts
 
 **Do**
+- 先找 `surface-*`、`border-*`、`fg-*`、状态与 `overlay-*` 角色；实色填充上的前景统一用 `on-fill`
+- 新颜色值只进入 `themeTokens.css` 的完整主题边界；内容渲染器的专用色板留在该渲染器内
 - 用 `text-*` token 而不是 `text-[Npx]`；写注释类小字优先 `text-caption` 而不是 `text-[10px]`（后者仅用于真正的角标 badge)
 - AppIcon 尺寸只用 `size` prop，删掉 `text-[Npx]` 冗余类
 - 弹窗统一走 `ui/Modal`，选 `solid` 或 `glass` 变体
 - 图标尺寸就近归入档位（19 是文件树合法档，勿"优化"成 20)
 
 **Don't**
+- 不给通用组件写 `dark:`、`reader-dark:` 或按明暗分支的类名，也不在 JSX 中复制 `#hex`/`rgba()`/Tailwind 原始色阶
+- 不为单个组件新增一套主题变量矩阵；先复用语义角色，确属稳定新语义时再扩展公共 token
 - 新增 `text-[Npx]`、`z-[N]`、`size={13/17}` 这类任意值
 - 给非角标小字用 `text-tiny`(10px)——那是 badge 专用，说明文字用 `caption`(11px）起
 - 在 `Modal` 外包自定义遮罩/层级/动画

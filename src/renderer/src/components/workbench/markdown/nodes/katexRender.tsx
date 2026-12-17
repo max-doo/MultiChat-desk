@@ -1,6 +1,6 @@
 /**
  * KaTeX 渲染共享助手：
- * `displayMode` 按块级/行内区分，`throwOnError: true` + `errorColor: '#cc0000'`；
+ * `displayMode` 按块级/行内区分，`throwOnError: true` + 语义错误色；
  * 渲染失败时由调用方回退原文展示（errorColor 仅在 throwOnError:false 生效，
  * 保留此选项为对齐历史实现语义）。
  */
@@ -18,7 +18,7 @@ export function renderKatex(latex: string, displayMode: boolean): KatexRenderRes
     const html = katex.renderToString(latex, {
       displayMode,
       throwOnError: true,
-      errorColor: '#cc0000'
+      errorColor: 'rgb(var(--color-danger-rgb))'
     })
     return { html, error: null }
   } catch (error) {
@@ -33,7 +33,7 @@ export function InlineKatexChip({ latex }: { latex: string }): JSX.Element {
     return <span dangerouslySetInnerHTML={{ __html: html }} />
   }
   return (
-    <span className="font-mono text-sm text-red-500" title={`公式语法错误: ${error}`}>
+    <span className="font-mono text-sm text-danger" title={`公式语法错误: ${error}`}>
       {latex}
     </span>
   )

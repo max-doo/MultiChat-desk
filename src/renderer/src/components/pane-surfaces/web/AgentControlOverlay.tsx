@@ -156,24 +156,24 @@ function AgentControlOverlayInner({ active, cursor, onRelease }: AgentControlOve
       <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
         <div
           className="absolute inset-x-0 top-0 h-14"
-          style={{ background: 'linear-gradient(to bottom, rgba(38, 38, 38, 0.15), rgba(38, 38, 38, 0))' }}
+          style={{ background: 'linear-gradient(to bottom, color-mix(in srgb, var(--overlay-scrim) 22%, transparent), transparent)' }}
         />
         <div
           className="absolute inset-x-0 bottom-0 h-14"
-          style={{ background: 'linear-gradient(to top, rgba(38, 38, 38, 0.15), rgba(38, 38, 38, 0))' }}
+          style={{ background: 'linear-gradient(to top, color-mix(in srgb, var(--overlay-scrim) 22%, transparent), transparent)' }}
         />
         <div
           className="absolute inset-y-0 left-0 w-12"
-          style={{ background: 'linear-gradient(to right, rgba(38, 38, 38, 0.12), rgba(38, 38, 38, 0))' }}
+          style={{ background: 'linear-gradient(to right, color-mix(in srgb, var(--overlay-scrim) 18%, transparent), transparent)' }}
         />
         <div
           className="absolute inset-y-0 right-0 w-12"
-          style={{ background: 'linear-gradient(to left, rgba(38, 38, 38, 0.12), rgba(38, 38, 38, 0))' }}
+          style={{ background: 'linear-gradient(to left, color-mix(in srgb, var(--overlay-scrim) 18%, transparent), transparent)' }}
         />
         {/* 主色细描边：控制态的边界提示，深浅底都可辨 */}
         <div
           className="absolute inset-0"
-          style={{ boxShadow: 'inset 0 0 0 1.5px rgba(59, 130, 246, 0.45)' }}
+          style={{ boxShadow: 'inset 0 0 0 1.5px rgb(var(--color-primary-rgb) / 0.45)' }}
         />
       </div>
 
@@ -185,15 +185,11 @@ function AgentControlOverlayInner({ active, cursor, onRelease }: AgentControlOve
           event.stopPropagation()
           onRelease()
         }}
-        className="absolute top-2.5 right-2.5 z-10 h-7 pl-2 pr-2.5 rounded-full flex items-center gap-1
-          bg-white/90 dark:bg-gray-800/90 backdrop-blur-sm
-          border border-black/[0.08] dark:border-white/10 shadow-md
-          text-caption font-medium text-text-secondary
-          hover:bg-white dark:hover:bg-gray-700 hover:text-text-primary hover:border-black/[0.16] dark:hover:border-white/20 transition-colors"
+        className="absolute top-2.5 right-2.5 z-10 h-7 pl-2 pr-2.5 rounded-full flex items-center gap-1 bg-surface-panel backdrop-blur-sm border border-border-subtle shadow-md text-caption font-medium text-fg-muted hover:bg-surface-solid hover:text-fg-primary hover:border-border-strong transition-colors"
       >
         <AppIcon name="smart_toy" size={14} className="text-primary" />
         接管
-        <kbd className="ml-0.5 px-1 rounded border border-black/[0.08] dark:border-white/10 bg-black/[0.04] dark:bg-white/10 text-tiny font-normal text-text-secondary">
+        <kbd className="ml-0.5 px-1 rounded border border-border-subtle bg-surface-hover text-tiny font-normal text-fg-muted">
           Esc
         </kbd>
       </button>
@@ -223,8 +219,8 @@ function AgentControlOverlayInner({ active, cursor, onRelease }: AgentControlOve
                 top: ripple.y - cursor.y - 14,
                 width: 28,
                 height: 28,
-                border: '2px solid rgba(59, 130, 246, 0.85)',
-                boxShadow: '0 0 6px rgba(59, 130, 246, 0.35)'
+                border: '2px solid rgb(var(--color-primary-rgb) / 0.85)',
+                boxShadow: '0 0 6px rgb(var(--color-primary-rgb) / 0.35)'
               }}
             />
           )}

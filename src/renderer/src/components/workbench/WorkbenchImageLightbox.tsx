@@ -376,17 +376,20 @@ export default function WorkbenchImageLightbox({
   const canRevealLocal = sourceKind === 'local' && Boolean(resolvedPath)
   const isDefaultZoom = Math.abs(scale - 1) < 0.05
   const toolBtnClass =
-    'flex h-7 w-7 items-center justify-center rounded-lg text-white/85 transition-colors hover:bg-white/15 hover:text-white disabled:opacity-35 disabled:hover:bg-transparent'
+    'flex h-7 w-7 items-center justify-center rounded-lg text-fg-secondary transition-colors hover:bg-surface-hover hover:text-fg-primary disabled:opacity-35 disabled:hover:bg-transparent'
 
   return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={displayTitle ? `图片查看器: ${displayTitle}` : '图片查看器'}
+      data-reader-scope=""
+      data-reader-theme="dark"
+      data-reader-canvas="dark"
       onWheel={handleWheel}
       onClick={handleBackdropClick}
       onContextMenu={handleContextMenu}
-    className="fixed inset-0 z-modal flex items-center justify-center bg-black/70 px-16 pt-12 pb-24 select-none no-drag"
+    className="fixed inset-0 z-modal flex items-center justify-center bg-overlay-scrim px-16 pt-12 pb-24 select-none no-drag"
     >
       <button
         type="button"
@@ -395,7 +398,7 @@ export default function WorkbenchImageLightbox({
           onClose()
         }}
         onContextMenu={(e) => e.stopPropagation()}
-        className="absolute top-4 right-4 z-dropdown flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/55 text-white/90 shadow-lg transition-colors hover:bg-black/80 hover:text-white"
+        className="absolute top-4 right-4 z-dropdown flex h-9 w-9 items-center justify-center rounded-full border border-overlay-border bg-overlay-control text-overlay-fg shadow-lg transition-colors hover:bg-overlay-control-hover hover:text-overlay-fg-strong"
         title="关闭 (Esc / 空格)"
         aria-label="关闭图片查看器"
       >
@@ -406,11 +409,10 @@ export default function WorkbenchImageLightbox({
       {loadError ? (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="max-w-sm rounded-xl border border-white/15 bg-neutral-900/95 p-6 shadow-2xl animate-[modal-zoom-in_0.18s_ease-out]"
+          className="max-w-sm rounded-xl border border-border-subtle bg-surface-elevated p-6 shadow-2xl animate-[modal-zoom-in_0.18s_ease-out]"
         >
           <PreviewFallbackState
-            theme="dark"
-            icon={<AppIcon name="broken_image" size={24} className="mb-2 text-rose-400" />}
+            icon={<AppIcon name="broken_image" size={24} className="mb-2 text-danger" />}
             title="无法加载该图片"
             description={currentItem.src}
             actionLabel={canOpenExternal ? '在外部程序中打开' : undefined}
@@ -444,7 +446,7 @@ export default function WorkbenchImageLightbox({
           } ${isLoaded ? 'opacity-100' : 'opacity-0'}`}
         />
       ) : (
-        <div className="flex items-center gap-2 rounded-full bg-neutral-900/85 px-4 py-2 text-body text-white/90 shadow-lg">
+        <div className="flex items-center gap-2 rounded-full bg-overlay-control px-4 py-2 text-body text-overlay-fg shadow-lg">
           <AppIcon name="progress_activity" size={16} className="animate-spin" />
           <span>正在加载图片…</span>
         </div>
@@ -458,7 +460,7 @@ export default function WorkbenchImageLightbox({
               e.stopPropagation()
               handlePrev()
             }}
-            className="absolute left-5 top-1/2 z-dropdown flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/50 text-white/90 shadow-lg transition-colors hover:bg-black/75 hover:text-white"
+            className="absolute left-5 top-1/2 z-dropdown flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-overlay-border bg-overlay-control text-overlay-fg shadow-lg transition-colors hover:bg-overlay-control-hover hover:text-overlay-fg-strong"
             title="上一张 (←)"
             aria-label="上一张图片"
           >
@@ -470,7 +472,7 @@ export default function WorkbenchImageLightbox({
               e.stopPropagation()
               handleNext()
             }}
-            className="absolute right-5 top-1/2 z-dropdown flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/50 text-white/90 shadow-lg transition-colors hover:bg-black/75 hover:text-white"
+            className="absolute right-5 top-1/2 z-dropdown flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-overlay-border bg-overlay-control text-overlay-fg shadow-lg transition-colors hover:bg-overlay-control-hover hover:text-overlay-fg-strong"
             title="下一张 (→)"
             aria-label="下一张图片"
           >
@@ -481,14 +483,14 @@ export default function WorkbenchImageLightbox({
 
       <div className="pointer-events-none fixed bottom-4 left-1/2 z-dropdown flex max-w-[92vw] -translate-x-1/2 flex-col items-center gap-1.5">
         {!loadError && (displayTitle || naturalDimensions) && (
-          <div className="flex max-w-md items-center gap-2 rounded-full bg-black/50 px-3 py-0.5 text-caption text-white/80">
+          <div className="flex max-w-md items-center gap-2 rounded-full bg-overlay-control px-3 py-0.5 text-caption text-overlay-fg">
             {displayTitle && (
               <span className="truncate" title={currentItem.src}>
                 {displayTitle}
               </span>
             )}
             {naturalDimensions && (
-              <span className="shrink-0 tabular-nums text-white/65">
+              <span className="shrink-0 tabular-nums text-overlay-fg">
                 {naturalDimensions.width} × {naturalDimensions.height}
               </span>
             )}
@@ -498,7 +500,7 @@ export default function WorkbenchImageLightbox({
         <div
           onClick={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.stopPropagation()}
-          className="pointer-events-auto flex items-center gap-0.5 rounded-xl border border-white/15 bg-neutral-900/90 px-2 py-1.5 text-white shadow-2xl"
+          className="pointer-events-auto flex items-center gap-0.5 rounded-xl border border-overlay-border bg-overlay-control px-2 py-1.5 text-overlay-fg-strong shadow-2xl"
         >
           {hasMultiple && (
             <>
@@ -511,7 +513,7 @@ export default function WorkbenchImageLightbox({
               >
                 <AppIcon name="chevron_left" size={16} />
               </button>
-              <span className="px-1.5 text-label font-medium tabular-nums text-white/85">
+              <span className="px-1.5 text-label font-medium tabular-nums text-overlay-fg">
                 {activeIndex + 1}/{items.length}
               </span>
               <button
@@ -523,7 +525,7 @@ export default function WorkbenchImageLightbox({
               >
                 <AppIcon name="chevron_right" size={16} />
               </button>
-              <div className="mx-1 h-4 w-[1px] bg-white/15" />
+              <div className="mx-1 h-4 w-[1px] bg-surface-active" />
             </>
           )}
 
@@ -540,7 +542,7 @@ export default function WorkbenchImageLightbox({
           <button
             type="button"
             onClick={handleResetView}
-            className="h-7 min-w-[46px] rounded-lg px-1.5 text-label font-medium tabular-nums text-white/90 transition-colors hover:bg-white/15 hover:text-white"
+            className="h-7 min-w-[46px] rounded-lg px-1.5 text-label font-medium tabular-nums text-overlay-fg transition-colors hover:bg-surface-hover hover:text-overlay-fg-strong"
             title="复位为适应视窗 (快捷键 0)"
           >
             {Math.round(scale * 100)}%
@@ -565,7 +567,7 @@ export default function WorkbenchImageLightbox({
             <AppIcon name={isDefaultZoom ? 'center_focus_strong' : 'compress'} size={16} />
           </button>
 
-          <div className="mx-1 h-4 w-[1px] bg-white/15" />
+          <div className="mx-1 h-4 w-[1px] bg-surface-active" />
 
           <button
             type="button"
@@ -579,7 +581,7 @@ export default function WorkbenchImageLightbox({
 
           {!loadError && Boolean(resolvedUrl) && (
             <>
-              <div className="mx-1 h-4 w-[1px] bg-white/15" />
+              <div className="mx-1 h-4 w-[1px] bg-surface-active" />
               <button
                 type="button"
                 onClick={handleCopyImage}
@@ -590,7 +592,7 @@ export default function WorkbenchImageLightbox({
                 <AppIcon
                   name={copiedImage ? 'check' : 'content_copy'}
                   size={16}
-                  className={copiedImage ? 'text-emerald-400' : undefined}
+                  className={copiedImage ? 'text-success' : undefined}
                 />
               </button>
               <button
@@ -613,7 +615,7 @@ export default function WorkbenchImageLightbox({
                   <AppIcon
                     name={attachedToComposer ? 'check' : 'annotation'}
                     size={16}
-                    className={attachedToComposer ? 'text-emerald-400' : undefined}
+                    className={attachedToComposer ? 'text-success' : undefined}
                   />
                 </button>
               )}
@@ -621,7 +623,7 @@ export default function WorkbenchImageLightbox({
                 <button
                   type="button"
                   onClick={handleRemoveCurrent}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg text-white/85 transition-colors hover:bg-rose-500/30 hover:text-rose-200"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-fg-secondary transition-colors hover:bg-danger/20 hover:text-danger"
                   title="从输入框移除"
                   aria-label="从输入框移除"
                 >
@@ -633,7 +635,7 @@ export default function WorkbenchImageLightbox({
 
           {(canOpenExternal || canRevealLocal) && (
             <>
-              <div className="mx-1 h-4 w-[1px] bg-white/15" />
+              <div className="mx-1 h-4 w-[1px] bg-surface-active" />
               {canOpenExternal && (
                 <button
                   type="button"
@@ -695,9 +697,9 @@ export default function WorkbenchImageLightbox({
                     type="button"
                     role="menuitem"
                     onClick={handleAttachToComposer}
-                    className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-white/5"
+                    className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-hover"
                   >
-                    <AppIcon name="annotation" size={19} className="shrink-0 text-blue-500" />
+                    <AppIcon name="annotation" size={19} className="shrink-0 text-info" />
                     添加到当前输入框
                   </button>
                 ) : !hideSendToAi ? (
@@ -709,9 +711,9 @@ export default function WorkbenchImageLightbox({
                       closeMenu()
                       if (src) requestSendImageToAi({ srcURL: src })
                     }}
-                    className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-white/5"
+                    className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-hover"
                   >
-                    <AppIcon name="send" size={19} className="shrink-0 text-blue-500" />
+                    <AppIcon name="send" size={19} className="shrink-0 text-info" />
                     发送到 AI 侧边栏
                   </button>
                 ) : null}
@@ -719,18 +721,18 @@ export default function WorkbenchImageLightbox({
                   type="button"
                   role="menuitem"
                   onClick={handleCopyImage}
-                  className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-white/5"
+                    className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-hover"
                 >
-                  <AppIcon name="image" size={19} className="shrink-0 text-text-secondary" />
+                  <AppIcon name="image" size={19} className="shrink-0 text-fg-muted" />
                   复制图片
                 </button>
                 <button
                   type="button"
                   role="menuitem"
                   onClick={handleSaveImage}
-                  className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-white/5"
+                    className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-hover"
                 >
-                  <AppIcon name="download" size={19} className="shrink-0 text-text-secondary" />
+                  <AppIcon name="download" size={19} className="shrink-0 text-fg-muted" />
                   图片另存为...
                 </button>
               </>
@@ -740,20 +742,20 @@ export default function WorkbenchImageLightbox({
                 type="button"
                 role="menuitem"
                 onClick={handleCopySrc}
-                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-white/5"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-hover"
               >
-                <AppIcon name="content_copy" size={19} className="shrink-0 text-text-secondary" />
+                <AppIcon name="content_copy" size={19} className="shrink-0 text-fg-muted" />
                 复制图片地址
               </button>
             )}
             {onRemoveAt && (
               <>
-                <div className="my-1 border-t border-white/5" role="separator" />
+                <div className="my-1 border-t border-border-subtle" role="separator" />
                 <button
                   type="button"
                   role="menuitem"
                   onClick={handleRemoveCurrent}
-                  className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-rose-500 transition-colors hover:bg-rose-500/10"
+                  className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-danger transition-colors hover:bg-danger/10"
                 >
                   <AppIcon name="delete" size={19} className="shrink-0" />
                   从输入框移除
@@ -761,7 +763,7 @@ export default function WorkbenchImageLightbox({
               </>
             )}
             {(canOpenExternal || canRevealLocal) && (
-              <div className="my-1 border-t border-white/5" role="separator" />
+              <div className="my-1 border-t border-border-subtle" role="separator" />
             )}
             {canOpenExternal && (
               <button
@@ -771,9 +773,9 @@ export default function WorkbenchImageLightbox({
                   closeMenu()
                   handleOpenExternal()
                 }}
-                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-white/5"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-hover"
               >
-                <AppIcon name="open_in_new" size={19} className="shrink-0 text-text-secondary" />
+                <AppIcon name="open_in_new" size={19} className="shrink-0 text-fg-muted" />
                 {sourceKind === 'remote' ? '在浏览器中打开' : '在系统程序中打开'}
               </button>
             )}
@@ -786,9 +788,9 @@ export default function WorkbenchImageLightbox({
                   closeMenu()
                   if (path) void revealFile(path)
                 }}
-                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-white/5"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-hover"
               >
-                <AppIcon name="folder_open" size={19} className="shrink-0 text-text-secondary" />
+                <AppIcon name="folder_open" size={19} className="shrink-0 text-fg-muted" />
                 在资源管理器中定位
               </button>
             )}

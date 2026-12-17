@@ -53,8 +53,8 @@ function RenameModal({
   return (
     <Modal open={isOpen} onClose={onCancel} size="md" variant="glass">
       <div>
-        <div className="border-b border-black/5 px-6 pb-4 pt-5 dark:border-white/10">
-          <h3 className="text-title font-semibold text-text-primary">{title}</h3>
+        <div className="border-b border-border-subtle px-6 pb-4 pt-5">
+          <h3 className="text-title font-semibold text-fg-primary">{title}</h3>
         </div>
         <div className="px-6 py-5">
           <input
@@ -68,12 +68,12 @@ function RenameModal({
               if (e.key === 'Enter') handleConfirm()
               if (e.key === 'Escape') onCancel()
             }}
-            className="w-full rounded-lg border border-black/10 bg-white/75 px-4 py-2.5 text-body text-text-primary placeholder-gray-500 focus:border-primary/60 focus:bg-white focus:outline-none dark:border-white/10 dark:bg-white/5 dark:focus:bg-white/10"
+            className="w-full rounded-lg border border-border-subtle bg-surface-input px-4 py-2.5 text-body text-fg-primary placeholder:text-fg-muted focus:border-primary focus:bg-surface-solid focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             placeholder={placeholder}
             autoFocus
           />
           {error ? (
-            <div className="mt-2 text-body text-red-400">{error}</div>
+            <div className="mt-2 text-body text-danger">{error}</div>
           ) : null}
         </div>
         <div className="flex items-center justify-between gap-3 px-6 pb-5">
@@ -82,14 +82,14 @@ function RenameModal({
           <button
             onClick={onCancel}
             disabled={isConfirming}
-            className="rounded-lg border border-black/10 bg-black/[0.04] px-4 py-2 text-body text-text-secondary transition-all hover:bg-black/[0.08] hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.06] dark:hover:bg-white/[0.12]"
+            className="rounded-lg border border-border-subtle bg-surface-subtle px-4 py-2 text-body text-fg-muted transition-all hover:bg-surface-active hover:text-fg-primary disabled:cursor-not-allowed disabled:opacity-50"
           >
             {cancelText}
           </button>
           <button
             onClick={handleConfirm}
             disabled={isConfirming}
-            className="rounded-lg bg-primary-fill px-4 py-2 text-body font-medium text-white transition-all hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-lg bg-primary-fill px-4 py-2 text-body font-medium text-on-fill transition-all hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {confirmText}
           </button>

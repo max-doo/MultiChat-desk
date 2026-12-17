@@ -78,7 +78,7 @@ function LinkRow({
 
   return (
     <div
-      className={`group flex items-center gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06] ${
+      className={`group flex items-center gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-surface-hover ${
         highlighted ? 'bg-primary-fill/[0.08] ring-1 ring-primary/20' : ''
       }`}
     >
@@ -93,8 +93,8 @@ function LinkRow({
         onClick={() => onOpen('current')}
         className="min-w-0 flex-1 text-left"
       >
-        <div className="truncate text-body text-text-primary">{link.title}</div>
-        <div className="truncate text-caption text-text-secondary">
+        <div className="truncate text-body text-fg-primary">{link.title}</div>
+        <div className="truncate text-caption text-fg-muted">
           {bookmarkHost(link.url)}
           {pathLabel ? ` · ${pathLabel}` : ''}
         </div>
@@ -108,7 +108,7 @@ function LinkRow({
           className={`flex h-6 w-6 items-center justify-center rounded-md ${
             pinned
               ? 'text-primary'
-              : 'text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10'
+              : 'text-fg-muted hover:bg-surface-hover hover:text-fg-primary'
           }`}
         >
           <AppIcon name="push_pin" size={14} />
@@ -117,7 +117,7 @@ function LinkRow({
           type="button"
           onClick={() => onOpen('new-tab')}
           title="在新标签页中打开"
-          className="flex h-6 w-6 items-center justify-center rounded-md text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+          className="flex h-6 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-surface-hover hover:text-fg-primary"
         >
           <AppIcon name="open_in_new" size={14} />
         </button>
@@ -125,7 +125,7 @@ function LinkRow({
           type="button"
           onClick={onRename}
           title="重命名"
-          className="flex h-6 w-6 items-center justify-center rounded-md text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+          className="flex h-6 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-surface-hover hover:text-fg-primary"
         >
           <AppIcon name="edit" size={14} />
         </button>
@@ -133,7 +133,7 @@ function LinkRow({
           type="button"
           onClick={onDelete}
           title="删除书签"
-          className="flex h-6 w-6 items-center justify-center rounded-md text-text-secondary hover:bg-rose-500/10 hover:text-rose-500"
+          className="flex h-6 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-danger/10 hover:text-danger"
         >
           <AppIcon name="delete" size={14} />
         </button>
@@ -166,14 +166,14 @@ function FolderRow({
           onEnter()
         }
       }}
-      className="group flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 outline-none transition-colors hover:bg-black/[0.04] focus-visible:ring-2 focus-visible:ring-primary/30 dark:hover:bg-white/[0.06]"
+      className="group flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 outline-none transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-primary/30"
     >
-      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-300">
+      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-warning/10 text-warning">
         <AppIcon name="folder_special" size={15} />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-body text-text-primary">{folder.title}</div>
-        <div className="text-caption text-text-secondary">{count} 条书签</div>
+        <div className="truncate text-body text-fg-primary">{folder.title}</div>
+        <div className="text-caption text-fg-muted">{count} 条书签</div>
       </div>
       <div className="flex shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
         <button
@@ -183,7 +183,7 @@ function FolderRow({
             onRename()
           }}
           title="重命名"
-          className="flex h-6 w-6 items-center justify-center rounded-md text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+          className="flex h-6 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-surface-hover hover:text-fg-primary"
         >
           <AppIcon name="edit" size={14} />
         </button>
@@ -194,12 +194,12 @@ function FolderRow({
             onDelete()
           }}
           title="删除文件夹"
-          className="flex h-6 w-6 items-center justify-center rounded-md text-text-secondary hover:bg-rose-500/10 hover:text-rose-500"
+          className="flex h-6 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-danger/10 hover:text-danger"
         >
           <AppIcon name="delete" size={14} />
         </button>
       </div>
-      <AppIcon name="chevron_right" size={14} className="text-gray-300" />
+      <AppIcon name="chevron_right" size={14} className="text-fg-subtle" />
     </div>
   )
 }
@@ -344,15 +344,15 @@ export function BrowserBookmarkPanel({
         className="browser-bookmark-panel liquid-glass-menu fixed z-popover flex flex-col overflow-hidden rounded-xl shadow-2xl context-menu-animate context-menu-origin-top-right"
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <div className="flex h-11 shrink-0 items-center gap-2 border-b border-black/5 px-3 dark:border-white/10">
-          <div className="flex items-center rounded-lg bg-black/[0.04] p-0.5 dark:bg-white/[0.06]">
+        <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border-subtle px-3">
+          <div className="flex items-center rounded-lg bg-surface-subtle p-0.5">
             <button
               type="button"
               onClick={() => changePage('bookmarks')}
               className={`h-6 rounded-md px-2.5 text-caption font-medium transition-colors ${
                 page === 'bookmarks'
-                  ? 'bg-white text-text-primary shadow-sm dark:bg-white/10'
-                  : 'text-text-secondary hover:text-text-primary'
+                  ? 'bg-surface-elevated text-fg-primary shadow-sm'
+                  : 'text-fg-muted hover:text-fg-primary'
               }`}
             >
               书签
@@ -362,8 +362,8 @@ export function BrowserBookmarkPanel({
               onClick={() => changePage('history')}
               className={`h-6 rounded-md px-2.5 text-caption font-medium transition-colors ${
                 page === 'history'
-                  ? 'bg-white text-text-primary shadow-sm dark:bg-white/10'
-                  : 'text-text-secondary hover:text-text-primary'
+                  ? 'bg-surface-elevated text-fg-primary shadow-sm'
+                  : 'text-fg-muted hover:text-fg-primary'
               }`}
             >
               历史
@@ -376,7 +376,7 @@ export function BrowserBookmarkPanel({
                   type="button"
                   onClick={() => setImportOpen(true)}
                   title="导入浏览器书签"
-                  className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted hover:bg-surface-hover hover:text-fg-primary"
                 >
                   <AppIcon name="upload" size={15} />
                 </button>
@@ -384,7 +384,7 @@ export function BrowserBookmarkPanel({
                   type="button"
                   onClick={() => setPrompt({ mode: 'folder', parentId: currentFolderId })}
                   title="新建文件夹"
-                  className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted hover:bg-surface-hover hover:text-fg-primary"
                 >
                   <AppIcon name="create_new_folder" size={15} />
                 </button>
@@ -394,7 +394,7 @@ export function BrowserBookmarkPanel({
               type="button"
               onClick={onClose}
               title="关闭"
-              className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted hover:bg-surface-hover hover:text-fg-primary"
             >
               <AppIcon name="close" size={16} />
             </button>
@@ -411,14 +411,14 @@ export function BrowserBookmarkPanel({
           <div className="no-scrollbar flex shrink-0 items-center gap-0.5 overflow-x-auto px-3 pb-2 text-caption">
             {(folderPath ?? (bookmarksDocument ? [bookmarksDocument.root] : [])).map((folder, index) => (
               <div key={folder.id} className="flex shrink-0 items-center gap-0.5">
-                {index > 0 && <AppIcon name="chevron_right" size={12} className="text-gray-300" />}
+                {index > 0 && <AppIcon name="chevron_right" size={12} className="text-fg-subtle" />}
                 <button
                   type="button"
                   onClick={() => setCurrentFolderId(folder.id)}
-                  className={`max-w-32 truncate rounded px-1 py-0.5 hover:bg-black/5 dark:hover:bg-white/10 ${
+                  className={`max-w-32 truncate rounded px-1 py-0.5 hover:bg-surface-hover ${
                     folder.id === currentFolderId
-                      ? 'font-medium text-text-primary'
-                      : 'text-text-secondary'
+                      ? 'font-medium text-fg-primary'
+                      : 'text-fg-muted'
                   }`}
                 >
                   {folder.title}
@@ -431,7 +431,7 @@ export function BrowserBookmarkPanel({
         {page === 'bookmarks' && (
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
           {!bookmarksDocument && (
-            <div className="flex items-center justify-center gap-2 py-8 text-body text-text-secondary">
+            <div className="flex items-center justify-center gap-2 py-8 text-body text-fg-muted">
               <AppIcon name="progress_activity" size={16} className="animate-spin" />
               正在读取书签
             </div>
@@ -440,7 +440,7 @@ export function BrowserBookmarkPanel({
           {bookmarksDocument && query.trim() && (
             <>
               {searchResults.length === 0 && (
-                <div className="px-2 py-7 text-center text-body text-text-secondary">没有匹配的书签</div>
+                <div className="px-2 py-7 text-center text-body text-fg-muted">没有匹配的书签</div>
               )}
               {searchResults.map(({ link, folderPath: path }) => (
                 <LinkRow
@@ -465,7 +465,7 @@ export function BrowserBookmarkPanel({
           {bookmarksDocument && !query.trim() && currentFolder && (
             <>
               {sortedFolderChildren(currentFolder).length === 0 && (
-                <div className="px-2 py-7 text-center text-body text-text-secondary">空文件夹</div>
+                <div className="px-2 py-7 text-center text-body text-fg-muted">空文件夹</div>
               )}
               {sortedFolderChildren(currentFolder).map((node) =>
                 node.kind === 'folder' ? (
@@ -503,7 +503,7 @@ export function BrowserBookmarkPanel({
           )}
 
           {error && (
-            <div className="mx-1 mt-2 flex items-start gap-2 rounded-lg bg-rose-500/10 px-2.5 py-2 text-caption text-rose-600 dark:text-rose-300">
+            <div className="mx-1 mt-2 flex items-start gap-2 rounded-lg bg-danger/10 px-2.5 py-2 text-caption text-danger">
               <span className="min-w-0 flex-1">{error}</span>
               <button type="button" onClick={clearError} title="关闭">
                 <AppIcon name="close" size={12} />

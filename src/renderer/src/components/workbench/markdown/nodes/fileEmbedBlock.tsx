@@ -397,7 +397,7 @@ export function FileEmbedRender(
         onClick={handleSelectBlock}
       >
         <div className="mc-fileembed-missing-body">
-          <AppIcon name="warning" size={15} className="shrink-0 text-red-500 reader-dark:text-red-400" />
+          <AppIcon name="warning" size={15} className="shrink-0 text-danger" />
           <span className="truncate text-label">未找到引用文件：</span>
           <code className="font-mono text-caption truncate">{target}</code>
         </div>
@@ -418,8 +418,8 @@ export function FileEmbedRender(
         <div className="mc-fileembed-compact-row">
           <WorkbenchDocumentIcon node={resolvedNode} size={16} className="w-4 h-4 shrink-0" />
           <div className="flex-1 min-w-0">
-            <div className="text-label font-medium text-text-primary truncate">{titleLabel}</div>
-            <div className="text-caption text-text-secondary font-mono truncate">{resolvedPath}</div>
+            <div className="text-label font-medium text-fg-primary truncate">{titleLabel}</div>
+            <div className="text-caption text-fg-muted font-mono truncate">{resolvedPath}</div>
           </div>
           <button
             type="button"
@@ -615,7 +615,7 @@ export function FileEmbedRender(
         </div>
       ) : readError ? (
         <div className="p-3">
-          <div className="rounded-lg border border-red-200/80 bg-red-50/70 px-3 py-2 text-caption text-red-700 reader-dark:border-red-500/25 reader-dark:bg-red-950/30 reader-dark:text-red-300 flex items-center justify-between gap-2">
+          <div className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-caption text-danger flex items-center justify-between gap-2">
             <span>无法读取文件：{readError}</span>
             <button
               type="button"
@@ -663,7 +663,7 @@ export function FileEmbedRender(
           />
         </div>
       ) : fileData?.isOversized && !rawText ? (
-        <div className="p-3 flex items-center justify-between gap-2 text-caption text-text-secondary">
+        <div className="p-3 flex items-center justify-between gap-2 text-caption text-fg-muted">
           <span>文件体积较大，已跳过源码内嵌预览</span>
           <button
             type="button"

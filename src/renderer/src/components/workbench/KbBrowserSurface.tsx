@@ -302,7 +302,7 @@ function KbBrowserSurfaceInner({
 
   return (
     <WebTabStoreProvider value={binding}>
-      <div ref={rootRef} onKeyDown={handleSurfaceKeyDown} className="relative flex-1 min-h-0 flex flex-col h-full bg-white/60 dark:bg-gray-900">
+      <div ref={rootRef} onKeyDown={handleSurfaceKeyDown} className="relative flex-1 min-h-0 flex flex-col h-full bg-surface-solid">
         {renderTabStrip?.({
           favicons,
           audibleTabs,

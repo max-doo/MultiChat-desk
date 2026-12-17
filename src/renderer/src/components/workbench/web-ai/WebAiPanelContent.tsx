@@ -65,7 +65,7 @@ export default function WebAiPanelContent({
           setIsExternalFileDragging(true)
         }
       }}
-      className="flex flex-col h-full flex-1 min-w-0 bg-white dark:bg-gray-900 border-l border-black/5 dark:border-white/5 overflow-hidden relative"
+      className="flex flex-col h-full flex-1 min-w-0 bg-surface-solid border-l border-border-subtle overflow-hidden relative"
     >
       {/* 浮动上传状态提示 */}
       {toast && (
@@ -83,7 +83,7 @@ export default function WebAiPanelContent({
             <button
               type="button"
               onClick={onStopWaitingForUpload}
-              className="shrink-0 px-2 py-1 rounded-md text-label font-medium text-blue-700 bg-blue-500/10 hover:bg-blue-500/20 transition-colors dark:text-blue-300"
+              className="shrink-0 px-2 py-1 rounded-md text-label font-medium text-info bg-primary/10 hover:bg-primary/20 transition-colors"
             >
               停止等待
             </button>
@@ -91,7 +91,7 @@ export default function WebAiPanelContent({
         </div>
       )}
 
-      <div className="flex-1 relative overflow-hidden bg-white dark:bg-gray-900">
+      <div className="flex-1 relative overflow-hidden bg-surface-solid">
         {/* 拖拽感应层：覆盖于 webview 上层，防止 guest webview 吞噬 host 拖拽事件（完全透明，无遮罩与提示，自然无感交互） */}
         {isDraggingActive && (
           <div

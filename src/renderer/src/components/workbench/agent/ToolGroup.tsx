@@ -255,8 +255,8 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
     if (toolName === 'bash' || toolName === 'powershell' || toolName === 'cmd' || toolName === 'terminal' || toolName === 'shell') {
       return (
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <AppIcon name="terminal" size={14} className="text-slate-500 dark:text-slate-400 shrink-0" />
-          <span className="font-mono text-body text-slate-800 dark:text-gray-200 truncate">
+          <AppIcon name="terminal" size={14} className="text-fg-muted shrink-0" />
+          <span className="font-mono text-body text-fg-primary truncate">
             {command || '运行了命令'}
           </span>
         </div>
@@ -266,14 +266,14 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
     if (isEditTool) {
       return (
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <AppIcon name="file_edit" size={14} className="text-purple-600 dark:text-purple-400 shrink-0" />
-          <span className="text-body text-slate-800 dark:text-gray-200 font-medium">已编辑</span>
+          <AppIcon name="file_edit" size={14} className="text-accent-purple shrink-0" />
+          <span className="text-body text-fg-primary font-medium">已编辑</span>
           <button
             type="button"
             onClick={handleFileNameClick}
             onAuxClick={handleFileNameAuxClick}
             title={filePath}
-            className="font-mono text-body text-slate-700 dark:text-gray-300 truncate underline decoration-slate-300 dark:decoration-slate-600 underline-offset-2 hover:text-primary transition-colors"
+            className="font-mono text-body text-fg-secondary truncate underline decoration-border-strong underline-offset-2 hover:text-primary transition-colors"
           >
             {fileName || filePath || '文件'}
           </button>
@@ -284,10 +284,10 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
     if (toolName === 'web_search') {
       return (
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <AppIcon name="public" size={14} className="text-sky-600 dark:text-sky-400 shrink-0" />
-          <span className="text-body text-slate-800 dark:text-gray-200 font-medium shrink-0">联网搜索</span>
+          <AppIcon name="public" size={14} className="text-accent-sky shrink-0" />
+          <span className="text-body text-fg-primary font-medium shrink-0">联网搜索</span>
           {inlineArg && (
-            <span className="text-body text-slate-600 dark:text-gray-400 truncate">{inlineArg}</span>
+            <span className="text-body text-fg-secondary truncate">{inlineArg}</span>
           )}
         </div>
       )
@@ -296,10 +296,10 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
     if (toolName === 'image_gen') {
       return (
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <AppIcon name="image" size={14} className="text-violet-600 dark:text-violet-400 shrink-0" />
-          <span className="text-body text-slate-800 dark:text-gray-200 font-medium shrink-0">生成图片</span>
+          <AppIcon name="image" size={14} className="text-accent-violet shrink-0" />
+          <span className="text-body text-fg-primary font-medium shrink-0">生成图片</span>
           {inlineArg && (
-            <span className="text-body text-slate-600 dark:text-gray-400 truncate">{inlineArg}</span>
+            <span className="text-body text-fg-secondary truncate">{inlineArg}</span>
           )}
         </div>
       )
@@ -308,10 +308,10 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
     if (toolName === 'web_fetch') {
       return (
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <AppIcon name="travel_explore" size={14} className="text-cyan-600 dark:text-cyan-400 shrink-0" />
-          <span className="text-body text-slate-800 dark:text-gray-200 font-medium shrink-0">抓取网页</span>
+          <AppIcon name="travel_explore" size={14} className="text-accent-cyan shrink-0" />
+          <span className="text-body text-fg-primary font-medium shrink-0">抓取网页</span>
           {inlineArg && (
-            <span className="text-body text-slate-600 dark:text-gray-400 truncate">{inlineArg}</span>
+            <span className="text-body text-fg-secondary truncate">{inlineArg}</span>
           )}
         </div>
       )
@@ -320,10 +320,10 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
     if (toolName === 'write_memory') {
       return (
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <AppIcon name="bookmark" size={14} className="text-amber-600 dark:text-amber-400 shrink-0" />
-          <span className="text-body text-slate-800 dark:text-gray-200 font-medium shrink-0">写入记忆</span>
+          <AppIcon name="bookmark" size={14} className="text-warning shrink-0" />
+          <span className="text-body text-fg-primary font-medium shrink-0">写入记忆</span>
           {memoryArg && (
-            <span className="font-mono text-body text-slate-600 dark:text-gray-400 truncate">{memoryArg}</span>
+            <span className="font-mono text-body text-fg-secondary truncate">{memoryArg}</span>
           )}
         </div>
       )
@@ -332,10 +332,10 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
     if (toolName === 'grep') {
       return (
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <AppIcon name="search" size={14} className="text-teal-600 dark:text-teal-400 shrink-0" />
-          <span className="text-body text-slate-800 dark:text-gray-200 font-medium shrink-0">搜索</span>
+          <AppIcon name="search" size={14} className="text-accent-teal shrink-0" />
+          <span className="text-body text-fg-primary font-medium shrink-0">搜索</span>
           {inlineArg && (
-            <span className="font-mono text-body text-slate-700 dark:text-gray-300 truncate">{inlineArg}</span>
+            <span className="font-mono text-body text-fg-secondary truncate">{inlineArg}</span>
           )}
         </div>
       )
@@ -344,10 +344,10 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
     if (toolName === 'find') {
       return (
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <AppIcon name="find_in_page" size={14} className="text-teal-600 dark:text-teal-400 shrink-0" />
-          <span className="text-body text-slate-800 dark:text-gray-200 font-medium shrink-0">查找</span>
+          <AppIcon name="find_in_page" size={14} className="text-accent-teal shrink-0" />
+          <span className="text-body text-fg-primary font-medium shrink-0">查找</span>
           {inlineArg && (
-            <span className="font-mono text-body text-slate-700 dark:text-gray-300 truncate">{inlineArg}</span>
+            <span className="font-mono text-body text-fg-secondary truncate">{inlineArg}</span>
           )}
         </div>
       )
@@ -356,10 +356,10 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
     if (toolName === 'ls') {
       return (
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <AppIcon name="folder_open" size={14} className="text-amber-600 dark:text-amber-400 shrink-0" />
-          <span className="text-body text-slate-800 dark:text-gray-200 font-medium shrink-0">列出目录</span>
+          <AppIcon name="folder_open" size={14} className="text-warning shrink-0" />
+          <span className="text-body text-fg-primary font-medium shrink-0">列出目录</span>
           {filePath && (
-            <span className="font-mono text-body text-slate-700 dark:text-gray-300 truncate">{filePath}</span>
+            <span className="font-mono text-body text-fg-secondary truncate">{filePath}</span>
           )}
         </div>
       )
@@ -368,14 +368,14 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
     if (toolName === 'read' || toolName === 'read_file') {
       return (
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <AppIcon name="description" size={14} className="text-amber-600 dark:text-amber-400 shrink-0" />
-          <span className="text-body text-slate-800 dark:text-gray-200 font-medium">已读取</span>
+          <AppIcon name="description" size={14} className="text-warning shrink-0" />
+          <span className="text-body text-fg-primary font-medium">已读取</span>
           <button
             type="button"
             onClick={handleFileNameClick}
             onAuxClick={handleFileNameAuxClick}
             title={filePath}
-            className="font-mono text-body text-slate-700 dark:text-gray-300 truncate underline decoration-slate-300 dark:decoration-slate-600 underline-offset-2 hover:text-primary transition-colors"
+            className="font-mono text-body text-fg-secondary truncate underline decoration-border-strong underline-offset-2 hover:text-primary transition-colors"
           >
             {fileName || filePath || '文件'}
           </button>
@@ -385,8 +385,8 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
 
     return (
       <div className="flex items-center gap-2 min-w-0 flex-1">
-        <AppIcon name="build" size={14} className="text-slate-500 dark:text-slate-400 shrink-0" />
-        <span className="text-body text-slate-800 dark:text-gray-200 font-medium">调用了 {toolName}</span>
+        <AppIcon name="build" size={14} className="text-fg-muted shrink-0" />
+        <span className="text-body text-fg-primary font-medium">调用了 {toolName}</span>
       </div>
     )
   }
@@ -396,11 +396,11 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
       <button
         type="button"
         onClick={() => setExpanded(!expanded)}
-        className="w-full flex items-center justify-between py-1 px-1.5 rounded-md hover:bg-slate-100/70 dark:hover:bg-white/5 transition-colors text-left group cursor-pointer"
+        className="w-full flex items-center justify-between py-1 px-1.5 rounded-md hover:bg-surface-hover transition-colors text-left group cursor-pointer"
       >
         <div className={`flex items-center gap-2 min-w-0 flex-1 ${isPartRunning ? 'text-shimmer' : ''}`}>
           {isError ? (
-            <AppIcon name="error" size={14} className="text-rose-500 shrink-0" />
+            <AppIcon name="error" size={14} className="text-danger shrink-0" />
           ) : null}
 
           {renderItemHeader()}
@@ -408,13 +408,13 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
 
         <div className="flex items-center gap-2 shrink-0 ml-2">
           {part.durationMs !== undefined && (
-            <span className="text-caption font-mono text-slate-400">{part.durationMs}ms</span>
+            <span className="text-caption font-mono text-fg-muted">{part.durationMs}ms</span>
           )}
           <AppIcon
             name="expand_more"
             size={14}
-            className={`text-slate-400 transition-transform duration-200 ${
-              expanded ? 'rotate-180 text-slate-700 dark:text-gray-200' : 'group-hover:text-slate-600 dark:group-hover:text-gray-300'
+            className={`text-fg-muted transition-transform duration-200 ${
+              expanded ? 'rotate-180 text-fg-secondary' : 'group-hover:text-fg-secondary'
             }`}
           />
         </div>
@@ -422,26 +422,26 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
 
       {/* 点击展开后的内嵌视窗（命令 + 运行结果，绝不单独在外部展示） */}
       {expanded && (
-        <div className="my-1.5 ml-5 rounded-lg border border-slate-200/90 bg-slate-50/70 select-text shadow-sm overflow-hidden dark:border-white/10 dark:bg-white/[0.03]">
-          <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-200/60 text-caption font-mono text-slate-500 select-none dark:border-white/10 dark:text-slate-400">
-            <span className="font-medium uppercase tracking-wider text-caption text-slate-500 dark:text-slate-400">
+        <div className="my-1.5 ml-5 rounded-lg border border-border-subtle bg-surface-subtle select-text shadow-sm overflow-hidden">
+          <div className="flex items-center justify-between px-3 py-1.5 border-b border-border-subtle text-caption font-mono text-fg-muted select-none">
+            <span className="font-medium uppercase tracking-wider text-caption text-fg-muted">
               {shellHeaderLabel(toolName)}
             </span>
             <button
               type="button"
               onClick={handleCopy}
-              className="flex items-center gap-1 text-caption text-slate-500 hover:text-slate-800 px-1.5 py-0.5 rounded hover:bg-slate-200/60 transition-colors dark:text-slate-400 dark:hover:text-gray-100 dark:hover:bg-white/10"
+              className="flex items-center gap-1 text-caption text-fg-muted hover:text-fg-primary px-1.5 py-0.5 rounded hover:bg-surface-active transition-colors"
               title="复制全部"
             >
-              {copied ? <AppIcon name="check" size={12} className="text-emerald-600 dark:text-emerald-400" /> : <AppIcon name="content_copy" size={12} />}
+              {copied ? <AppIcon name="check" size={12} className="text-success" /> : <AppIcon name="content_copy" size={12} />}
               <span>{copied ? '已复制' : '复制'}</span>
             </button>
           </div>
 
           <div className="px-3 py-2">
             {command && (
-              <div className="font-mono text-caption text-slate-800 dark:text-gray-200 font-semibold mb-2 select-text whitespace-pre-wrap break-all">
-                <span className="select-none text-slate-400 dark:text-slate-500 mr-1.5">
+              <div className="font-mono text-caption text-fg-primary font-semibold mb-2 select-text whitespace-pre-wrap break-all">
+                <span className="select-none text-fg-subtle mr-1.5">
                   {shellCommandPrompt(toolName)}
                 </span>
                 {command}
@@ -458,15 +458,15 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
               </div>
             ) : (
               /* 标准输出 / 结果展示区 */
-              <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap break-all font-mono text-caption text-slate-700 dark:text-slate-300 leading-relaxed selection:bg-blue-100 dark:selection:bg-blue-500/30">
+              <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap break-all font-mono text-caption text-fg-secondary leading-relaxed selection:bg-primary/20">
                 {displayDiffText || writeContentFallback || outputText || (isPartRunning ? '等待输出…' : '(无返回内容)')}
               </pre>
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2 px-3 py-1.5 border-t border-slate-200/60 text-caption font-medium select-none dark:border-white/10">
+          <div className="flex items-center justify-end gap-2 px-3 py-1.5 border-t border-border-subtle text-caption font-medium select-none">
             {isError ? (
-              <span className="text-rose-600 dark:text-rose-400 flex items-center gap-1">
+              <span className="text-danger flex items-center gap-1">
                 <AppIcon name="close" size={12} /> 执行失败
               </span>
             ) : isPartRunning ? (
@@ -477,11 +477,11 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
               /* 会话已结束但工具没拿到任何结果：中止/事件丢失的未定状态。
                  之前在这里一律显示"成功"，长任务（image_gen）运行中一旦
                  运行态信号缺失，就会假报成功。 */
-              <span className="text-amber-600 dark:text-amber-400 flex items-center gap-1">
+              <span className="text-warning flex items-center gap-1">
                 <AppIcon name="help" size={12} /> 未返回结果
               </span>
             ) : (
-              <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+              <span className="text-success flex items-center gap-1">
                 <AppIcon name="check" size={12} /> 成功
               </span>
             )}
@@ -611,23 +611,23 @@ export function ToolGroup({ parts, isRunning = false, cwd }: ToolGroupProps): JS
           type="button"
           tabIndex={0}
           onClick={() => setGroupExpanded(!groupExpanded)}
-          className="flex items-center gap-2 py-1 px-1.5 rounded-md hover:bg-slate-100/70 dark:hover:bg-white/5 transition-colors text-left cursor-pointer group text-body text-slate-700 dark:text-gray-300"
+          className="flex items-center gap-2 py-1 px-1.5 rounded-md hover:bg-surface-hover transition-colors text-left cursor-pointer group text-body text-fg-secondary"
         >
           {hasError ? (
-            <AppIcon name="error" size={16} className="text-rose-500 shrink-0" />
+            <AppIcon name="error" size={16} className="text-danger shrink-0" />
           ) : (
-            <AppIcon name={mainIconName} size={16} className="text-slate-600 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white transition-colors shrink-0" />
+            <AppIcon name={mainIconName} size={16} className="text-fg-secondary group-hover:text-fg-primary transition-colors shrink-0" />
           )}
 
-          <span className={`font-medium text-body ${hasRunning ? 'text-shimmer' : 'text-slate-800 dark:text-gray-200'}`}>
+          <span className={`font-medium text-body ${hasRunning ? 'text-shimmer' : 'text-fg-primary'}`}>
             {summaryTitle}
           </span>
 
           <AppIcon
             name="expand_more"
             size={14}
-            className={`text-slate-400 transition-transform duration-200 shrink-0 ${
-              groupExpanded ? 'rotate-180 text-slate-700 dark:text-gray-200' : 'group-hover:text-slate-600 dark:group-hover:text-gray-300'
+            className={`text-fg-muted transition-transform duration-200 shrink-0 ${
+              groupExpanded ? 'rotate-180 text-fg-secondary' : 'group-hover:text-fg-secondary'
             }`}
           />
         </button>
@@ -645,7 +645,7 @@ export function ToolGroup({ parts, isRunning = false, cwd }: ToolGroupProps): JS
                 <img
                   src={src}
                   alt=""
-                  className="max-h-72 max-w-full rounded-md object-contain ring-1 ring-slate-200 transition-opacity hover:opacity-90 dark:ring-white/10"
+                  className="max-h-72 max-w-full rounded-md object-contain ring-1 ring-border-subtle transition-opacity hover:opacity-90"
                 />
               </button>
             ))}
@@ -653,7 +653,7 @@ export function ToolGroup({ parts, isRunning = false, cwd }: ToolGroupProps): JS
         )}
 
         {groupExpanded && (
-          <div className="mt-1 pl-3.5 border-l-2 border-slate-200/80 dark:border-white/10 space-y-0.5 py-0.5">
+          <div className="mt-1 pl-3.5 border-l-2 border-border-subtle space-y-0.5 py-0.5">
             {normalParts.map((part, idx) => (
               <ToolItem
                 key={part.toolCallId || idx}

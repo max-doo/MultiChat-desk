@@ -110,7 +110,7 @@ export default function WorkbenchFootnoteRefPopover({
               onLocate()
               onClose()
             }}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary disabled:opacity-35 disabled:hover:bg-transparent dark:hover:bg-white/10 reader-dark:hover:bg-white/10"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary disabled:opacity-35 disabled:hover:bg-transparent"
             title={hasDefinition ? '定位定义' : '未找到该脚注的定义'}
             aria-label="定位定义"
           >
@@ -122,7 +122,7 @@ export default function WorkbenchFootnoteRefPopover({
               onDeleteRef()
               onClose()
             }}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 reader-dark:hover:text-red-400"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-danger/10 hover:text-danger"
             title="删除引用"
             aria-label="删除引用"
           >
@@ -145,22 +145,22 @@ export default function WorkbenchFootnoteRefPopover({
         aria-label="脚注内容"
         spellCheck={false}
         rows={3}
-        className="w-full resize-none rounded-lg border border-black/10 bg-transparent px-2.5 py-2 text-body text-text-primary outline-none focus:border-primary/50 dark:border-white/10 reader-dark:border-white/10"
+        className="w-full resize-none rounded-lg border border-border-subtle bg-transparent px-2.5 py-2 text-body text-fg-primary outline-none focus:border-primary/50"
       />
 
       <div className="mt-2 flex items-center justify-end gap-2">
-        {missing && <span className="mr-auto text-caption text-amber-600 dark:text-amber-400 reader-dark:text-amber-400">定义缺失，保存即补全</span>}
+        {missing && <span className="mr-auto text-caption text-warning">定义缺失，保存即补全</span>}
         <button
           type="button"
           onClick={onClose}
-          className="rounded-lg px-2.5 py-1 text-label text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10 reader-dark:hover:bg-white/10"
+          className="rounded-lg px-2.5 py-1 text-label text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary"
         >
           取消
         </button>
         <button
           type="button"
           onClick={save}
-          className="rounded-lg bg-primary-fill px-2.5 py-1 text-label font-medium text-white transition-colors hover:bg-primary-fill/90"
+          className="rounded-lg bg-primary-fill px-2.5 py-1 text-label font-medium text-on-fill transition-colors hover:bg-primary-fill/90"
         >
           保存
         </button>

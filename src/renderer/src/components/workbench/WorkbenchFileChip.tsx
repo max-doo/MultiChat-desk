@@ -24,19 +24,19 @@ export function FileChipIcon({
   const imgClassName = isEm ? 'w-[1em] h-[1em]' : 'w-3.5 h-3.5'
   // .mindmap.md 优先于 markdown：后缀 ext 是 .md，但语义是导图
   if (name.toLowerCase().endsWith('.mindmap.md')) {
-    return <AppIcon name="diagram_flow_horizontal" size={size} className={`shrink-0 text-indigo-500 dark:text-indigo-400 reader-dark:text-indigo-400 ${className}`} />
+    return <AppIcon name="diagram_flow_horizontal" size={size} className={`shrink-0 text-accent-indigo ${className}`} />
   }
   if (BITMAP_EXTENSIONS.has(ext)) {
-    return <AppIcon name="image" size={size} className={`shrink-0 text-purple-500 dark:text-purple-400 reader-dark:text-purple-400 ${className}`} />
+    return <AppIcon name="image" size={size} className={`shrink-0 text-accent-purple ${className}`} />
   }
   if (ext === '.svg') {
-    return <AppIcon name="draw" size={size} className={`shrink-0 text-purple-500 dark:text-purple-400 reader-dark:text-purple-400 ${className}`} />
+    return <AppIcon name="draw" size={size} className={`shrink-0 text-accent-purple ${className}`} />
   }
   if (MARKDOWN_EXTENSIONS.has(ext)) {
-    return <AppIcon name="description" size={size} className={`shrink-0 text-blue-500 dark:text-blue-400 reader-dark:text-blue-400 ${className}`} />
+    return <AppIcon name="description" size={size} className={`shrink-0 text-info ${className}`} />
   }
   if (ext === '.drawio' || ext === '.dio') {
-    return <AppIcon name="diagram_flow_vertical" size={size} className={`shrink-0 text-[#F08705] ${className}`} />
+    return <AppIcon name="diagram_flow_vertical" size={size} className={`shrink-0 text-accent-orange ${className}`} />
   }
   return (
     <FileTypeIcon
@@ -72,11 +72,11 @@ export function WorkbenchFileChip({
   const colorCls =
     variant === 'pill'
       ? missing
-        ? 'border-amber-300/70 bg-amber-50/80 text-amber-600 hover:bg-amber-100/80 dark:border-amber-400/30 dark:bg-amber-500/15 dark:text-amber-400 dark:hover:bg-amber-500/25 reader-dark:border-amber-400/30 reader-dark:bg-amber-500/15 reader-dark:text-amber-400 reader-dark:hover:bg-amber-500/25'
-        : 'border-slate-200/80 bg-slate-100 text-primary hover:bg-slate-200/70 dark:border-white/10 dark:bg-white/10 dark:text-blue-300 dark:hover:bg-white/15 reader-dark:border-white/10 reader-dark:bg-white/10 reader-dark:text-blue-300 reader-dark:hover:bg-white/15'
+        ? 'border-warning/40 bg-warning/10 text-warning hover:bg-warning/15'
+        : 'border-border-subtle bg-surface-hover text-primary hover:bg-surface-hover'
       : missing
-        ? 'text-amber-600 hover:bg-amber-500/10 dark:text-amber-400 dark:hover:bg-amber-400/15 reader-dark:text-amber-400 reader-dark:hover:bg-amber-400/15'
-        : 'text-primary hover:bg-primary-fill/10 dark:text-blue-300 dark:hover:bg-primary-fill/25 reader-dark:text-blue-300 reader-dark:hover:bg-primary-fill/25'
+        ? 'text-warning hover:bg-warning/10'
+        : 'text-primary hover:bg-primary-fill/10'
   const boxCls =
     variant === 'pill'
       ? 'rounded-md border px-1.5 py-0.5 leading-none'
@@ -113,7 +113,7 @@ export function WorkbenchFileChip({
 export function FileChipMissingIcon({ className = '' }: { className?: string }): JSX.Element {
   return (
     <span
-      className={`inline-block w-[0.42em] h-[0.42em] rounded-full bg-amber-500/80 shrink-0 ${className}`}
+      className={`inline-block w-[0.42em] h-[0.42em] rounded-full bg-warning-fill/80 shrink-0 ${className}`}
       aria-hidden="true"
     />
   )

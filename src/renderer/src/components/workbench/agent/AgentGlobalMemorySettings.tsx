@@ -156,15 +156,15 @@ export function AgentGlobalMemorySettings(): JSX.Element {
   }
 
   const entryEditorClass =
-    'mt-1.5 min-h-24 w-full resize-y rounded-lg border border-white/70 bg-white/55 px-3 py-2.5 font-mono text-label leading-relaxed text-text-primary placeholder:text-text-secondary/50 focus:border-primary/40 focus:outline-none dark:border-white/10 dark:bg-white/5'
+    'mt-1.5 min-h-24 w-full resize-y rounded-lg border border-border-subtle bg-surface-panel px-3 py-2.5 font-mono text-label leading-relaxed text-fg-primary placeholder:text-fg-muted/50 focus:border-primary/40 focus:outline-none'
 
   return (
     <div>
       {state === 'loading' ? (
-        <div className="px-1 py-2 text-caption text-text-secondary">加载中…</div>
+        <div className="px-1 py-2 text-caption text-fg-muted">加载中…</div>
       ) : state === 'error' ? (
         <div className="flex items-center gap-3 px-1 py-2">
-          <span className="text-caption text-rose-600 dark:text-rose-400">{error}</span>
+          <span className="text-caption text-danger">{error}</span>
           <button
             type="button"
             onClick={() => void load()}
@@ -177,12 +177,12 @@ export function AgentGlobalMemorySettings(): JSX.Element {
         <>
           {draft.preamble.trim() && (
             <div className="mb-3">
-              <div className="mb-1.5 px-1 text-caption text-text-secondary">开头内容</div>
+              <div className="mb-1.5 px-1 text-caption text-fg-muted">开头内容</div>
               <textarea
                 value={draft.preamble}
                 onChange={(e) => updateDraft((current) => ({ ...current, preamble: e.target.value }))}
                 spellCheck={false}
-                className="min-h-24 w-full resize-y rounded-lg border border-white/70 bg-white/55 px-3 py-2.5 font-mono text-label leading-relaxed text-text-primary focus:border-primary/40 focus:outline-none dark:border-white/10 dark:bg-white/5"
+                className="min-h-24 w-full resize-y rounded-lg border border-border-subtle bg-surface-panel px-3 py-2.5 font-mono text-label leading-relaxed text-fg-primary focus:border-primary/40 focus:outline-none"
               />
             </div>
           )}
@@ -190,11 +190,11 @@ export function AgentGlobalMemorySettings(): JSX.Element {
             {draft.entries.map((entry, index) => (
               <div
                 key={entry.key || `pending-${index}`}
-                className="rounded-lg border border-black/[0.06] bg-white/45 px-3 py-2.5 dark:border-white/10 dark:bg-white/[0.04]"
+                className="rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2.5"
               >
                 <div className="flex items-start gap-2">
                   <div className="min-w-0 flex-1">
-                    <div className="text-caption text-text-secondary/70">{entry.date || '新增'}</div>
+                    <div className="text-caption text-fg-muted/70">{entry.date || '新增'}</div>
                     <textarea
                       value={entry.content}
                       onChange={(e) => updateEntry(index, { content: e.target.value })}
@@ -222,15 +222,15 @@ export function AgentGlobalMemorySettings(): JSX.Element {
               <AppIcon name="add" size={14} />
               添加
             </Button>
-            <span className="min-w-0 flex-1 truncate font-mono text-caption text-text-secondary/70" title={memoryPath}>
+            <span className="min-w-0 flex-1 truncate font-mono text-caption text-fg-muted/70" title={memoryPath}>
               {memoryPath}
             </span>
-            {error && <span className="shrink-0 text-caption text-rose-600 dark:text-rose-400">{error}</span>}
+            {error && <span className="shrink-0 text-caption text-danger">{error}</span>}
             {!error && saving && (
-              <span className="shrink-0 text-caption text-text-secondary">保存中…</span>
+              <span className="shrink-0 text-caption text-fg-muted">保存中…</span>
             )}
             {!error && !saving && savedTick && (
-              <span className="shrink-0 text-caption text-emerald-600 dark:text-emerald-400">已保存</span>
+              <span className="shrink-0 text-caption text-success">已保存</span>
             )}
           </div>
         </>
@@ -244,19 +244,19 @@ export function AgentGlobalMemorySettings(): JSX.Element {
       >
         {pendingDeleteEntry && pendingDeleteIndex !== null && (
           <div className="flex flex-col gap-4">
-            <div className="flex items-center justify-between font-semibold text-title text-text-primary">
+            <div className="flex items-center justify-between font-semibold text-title text-fg-primary">
               <span>确认删除</span>
               <button
                 type="button"
                 onClick={() => setPendingDeleteIndex(null)}
-                className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-fg-muted hover:bg-surface-hover hover:text-fg-primary"
               >
                 <AppIcon name="close" size={19} />
               </button>
             </div>
-            <div className="space-y-2 leading-relaxed text-body text-text-secondary">
+            <div className="space-y-2 leading-relaxed text-body text-fg-muted">
               <p>确定要删除这条记忆吗？</p>
-              <p className="line-clamp-4 whitespace-pre-wrap break-words rounded-lg bg-black/[0.04] px-3 py-2 font-mono text-label text-text-primary dark:bg-white/[0.06]">
+              <p className="line-clamp-4 whitespace-pre-wrap break-words rounded-lg bg-surface-subtle px-3 py-2 font-mono text-label text-fg-primary">
                 {pendingDeleteEntry.content}
               </p>
             </div>

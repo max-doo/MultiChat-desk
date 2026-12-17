@@ -79,7 +79,7 @@ export function WorkbenchDropDownItem({
 }
 
 export function WorkbenchDropDownDivider(): JSX.Element {
-  return <div className="my-1 border-t border-black/5 dark:border-white/5 reader-dark:border-white/5" />
+  return <div className="my-1 border-t border-border-subtle" />
 }
 
 function DropDownItems({

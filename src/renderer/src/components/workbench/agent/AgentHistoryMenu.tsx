@@ -198,10 +198,10 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                 }}
                 className={`relative w-7 h-7 rounded-full flex items-center justify-center transition-all duration-200 ${
                   historyMenuOpen
-                    ? 'text-primary bg-blue-50 hover:bg-blue-100 dark:bg-primary-fill/20 dark:hover:bg-primary-fill/25'
+                    ? 'text-primary bg-primary-fill/10 hover:bg-primary-fill/15'
                     : hasBackgroundRunning
-                      ? 'text-primary hover:bg-black/5 dark:hover:bg-white/10'
-                      : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
+                      ? 'text-primary hover:bg-surface-hover'
+                      : 'text-fg-muted hover:text-fg-primary hover:bg-surface-hover'
                 }`}
                 title={historyButtonTitle}
                 aria-label="对话历史"
@@ -225,11 +225,11 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                 )}
                 <AppIcon name="history" size={20} />
                 {backgroundApprovalSessionCount > 0 ? (
-                  <span className="pointer-events-none absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-amber-500 text-white text-tiny font-semibold flex items-center justify-center shadow-sm ring-1 ring-white dark:ring-gray-900">
+                  <span className="pointer-events-none absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-warning-fill text-on-fill text-tiny font-semibold flex items-center justify-center shadow-sm ring-1 ring-border-subtle">
                     {backgroundApprovalSessionCount > 9 ? '9+' : backgroundApprovalSessionCount}
                   </span>
                 ) : hasUnreadSessions ? (
-                  <span className="pointer-events-none absolute top-0 right-0 w-1.5 h-1.5 rounded-full bg-primary-fill ring-1 ring-white dark:ring-gray-900" />
+                  <span className="pointer-events-none absolute top-0 right-0 w-1.5 h-1.5 rounded-full bg-primary-fill ring-1 ring-border-subtle" />
                 ) : null}
               </button>
 
@@ -238,37 +238,37 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                 onClose={() => setHistoryMenuOpen(false)}
                 align="right"
                 placement="bottom"
-                className="w-80 max-h-[80vh] flex flex-col text-text-primary"
+                className="w-80 max-h-[80vh] flex flex-col text-fg-primary"
               >
-                    <div className="px-3.5 py-2.5 flex items-center justify-between border-b border-gray-100 dark:border-gray-700/60 shrink-0">
-                      <span className="text-body font-semibold text-text-primary dark:text-gray-100 tracking-tight">
+                    <div className="px-3.5 py-2.5 flex items-center justify-between border-b border-border-subtle shrink-0">
+                      <span className="text-body font-semibold text-fg-primary tracking-tight">
                         对话历史
                       </span>
                       <button
                         type="button"
                         onClick={handleNewSession}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary-fill hover:bg-primary-fill/90 text-white text-label font-medium shadow-sm transition-all active:scale-95"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary-fill hover:bg-primary-fill/90 text-on-fill text-label font-medium shadow-sm transition-all active:scale-95"
                       >
                         <AppIcon name="add" size={14} strokeWidth={2.5} />
                         <span>新对话</span>
                       </button>
                     </div>
 
-                    <div className="px-3 py-2 border-b border-gray-100 dark:border-gray-700/60 bg-gray-50/50 dark:bg-slate-800/50 shrink-0">
-                      <div className="flex items-center gap-2 px-2.5 py-1.5 bg-white dark:bg-slate-700/60 rounded-lg border border-gray-200/70 dark:border-gray-600/60 focus-within:border-primary/60 transition-colors">
-                        <AppIcon name="search" size={14} className="text-text-secondary/60 shrink-0" />
+                    <div className="px-3 py-2 border-b border-border-subtle bg-surface-subtle shrink-0">
+                      <div className="flex items-center gap-2 px-2.5 py-1.5 bg-surface-solid rounded-lg border border-border-subtle focus-within:border-primary/60 transition-colors">
+                        <AppIcon name="search" size={14} className="text-fg-muted/60 shrink-0" />
                         <input
                           type="text"
                           value={historySearchQuery}
                           onChange={(e) => setHistorySearchQuery(e.target.value)}
                           placeholder="搜索历史对话..."
-                          className="w-full bg-transparent text-label text-text-primary dark:text-gray-100 placeholder:text-text-secondary/50 focus:outline-none"
+                          className="w-full bg-transparent text-label text-fg-primary placeholder:text-fg-muted/50 focus:outline-none"
                         />
                         {historySearchQuery && (
                           <button
                             type="button"
                             onClick={() => setHistorySearchQuery('')}
-                            className="text-text-secondary/60 hover:text-text-primary p-0.5 rounded"
+                            className="text-fg-muted/60 hover:text-fg-primary p-0.5 rounded"
                           >
                             <AppIcon name="close" size={12} />
                           </button>
@@ -439,8 +439,8 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                             }}
                             className={`relative group ${indentClass} ${isNested ? 'py-2' : 'py-2.5'} cursor-pointer flex items-start gap-2.5 transition-colors ${
                               isCurrent
-                                ? 'bg-primary-fill/10 hover:bg-primary-fill/15 dark:bg-primary-fill/15 dark:hover:bg-primary-fill/20'
-                                : 'hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
+                                ? 'bg-primary-fill/10 hover:bg-primary-fill/15'
+                                : 'hover:bg-surface-hover'
                             }`}
                           >
                             {/* 树形连接线：父行从自身图标底部向下引竖线，子行竖线与其对齐衔接，
@@ -448,7 +448,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                                 实际渲染盒为 13.6px，竖线包壳宽度与图标盒对齐保证中心重合。 */}
                             {!isNested && row.hasChildren && (
                               <span className="pointer-events-none absolute left-3.5 top-[25px] bottom-0 flex w-[13.6px] justify-center">
-                                <span className="w-px h-full bg-gray-200 dark:bg-white/15" />
+                                <span className="w-px h-full bg-surface-active" />
                               </span>
                             )}
                             {isNested && (
@@ -460,21 +460,21 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                                     isLastChild ? 'h-[17px]' : 'bottom-0'
                                   }`}
                                 >
-                                  <span className="w-px h-full bg-gray-200 dark:bg-white/15" />
+                                  <span className="w-px h-full bg-surface-active" />
                                 </span>
                                 <span
-                                  className={`pointer-events-none absolute top-4 h-px bg-gray-200 dark:bg-white/15 ${
+                                  className={`pointer-events-none absolute top-4 h-px bg-surface-active ${
                                     depth === 1 ? 'left-[21px] w-[11px]' : 'left-[39px] w-[5px]'
                                   }`}
                                 />
                                 {depth === 1 && row.hasChildren && (
                                   <span className="pointer-events-none absolute left-8 top-[23px] bottom-0 flex w-[13.6px] justify-center">
-                                    <span className="w-px h-full bg-gray-200 dark:bg-white/15" />
+                                    <span className="w-px h-full bg-surface-active" />
                                   </span>
                                 )}
                                 {depth === 2 && row.ancestorLineContinuing && (
                                   <span className="pointer-events-none absolute left-3.5 top-0 bottom-0 flex w-[13.6px] justify-center">
-                                    <span className="w-px h-full bg-gray-200 dark:bg-white/15" />
+                                    <span className="w-px h-full bg-surface-active" />
                                   </span>
                                 )}
                               </>
@@ -495,21 +495,21 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                               <AppIcon
                                 name="shield_alert"
                                 size={16}
-                                className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"
+                                className="shrink-0 mt-0.5 text-warning"
                               />
                             ) : (
                               <AppIcon
                                 name={isFork ? 'git_branch' : 'chat'}
                                 size={16}
                                 className={`shrink-0 mt-0.5 ${
-                                  isFork ? 'text-primary' : 'text-text-secondary dark:text-gray-400'
+                                  isFork ? 'text-primary' : 'text-fg-muted'
                                 }`}
                               />
                             )}
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5 min-w-0">
                                 {isFork && (
-                                  <span className="shrink-0 px-1.5 rounded-full bg-blue-50 dark:bg-primary-fill/20 text-primary dark:text-blue-300 text-tiny font-semibold">
+                                  <span className="shrink-0 px-1.5 rounded-full bg-primary-fill/10 text-primary text-tiny font-semibold">
                                     {branchNo ? `#${branchNo}` : '分支'}
                                   </span>
                                 )}
@@ -518,8 +518,8 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                                     isNested ? 'text-label font-medium' : 'text-body font-medium'
                                   } ${
                                     isPendingBranch
-                                      ? 'text-text-secondary dark:text-gray-400 italic font-normal'
-                                      : 'text-text-primary dark:text-gray-100'
+                                      ? 'text-fg-muted italic font-normal'
+                                      : 'text-fg-primary'
                                   }`}
                                   title={primaryLabel}
                                 >
@@ -527,18 +527,18 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                                 </span>
                                 {item.pinned && (
                                   <span
-                                    className="shrink-0 ml-auto text-primary dark:text-blue-300"
+                                    className="shrink-0 ml-auto text-primary"
                                     title="已置顶"
                                   >
                                     <AppIcon name="push_pin" size={12} />
                                   </span>
                                 )}
                               </div>
-                              <div className="text-caption font-mono text-text-secondary dark:text-gray-400 mt-1 flex items-center gap-1.5">
+                              <div className="text-caption font-mono text-fg-muted mt-1 flex items-center gap-1.5">
                                 <span>{[dateStr, item.model].filter(Boolean).join(' · ')}</span>
                                 {foreignWorkspace && (
                                   <span
-                                    className="inline-flex items-center gap-1 text-text-secondary/70 truncate max-w-[130px]"
+                                    className="inline-flex items-center gap-1 text-fg-muted/70 truncate max-w-[130px]"
                                     title={item.cwd}
                                   >
                                     <AppIcon name="folder" size={12} className="shrink-0" />
@@ -547,13 +547,13 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                                 )}
                               </div>
                               {isFork && !isNested && item.parentSessionTitle && (
-                                <div className="text-caption text-text-secondary/80 dark:text-gray-400 mt-0.5 truncate">
+                                <div className="text-caption text-fg-secondary mt-0.5 truncate">
                                   分支自「{item.parentSessionTitle}」
                                 </div>
                               )}
                             </div>
                             {isWaitingApproval ? (
-                              <span className="shrink-0 mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 text-tiny font-semibold">
+                              <span className="shrink-0 mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-warning/15 text-warning text-tiny font-semibold">
                                 <AppIcon name="shield_alert" size={12} />
                                 <span>{rowPendingCount > 1 ? `待确认·${rowPendingCount}` : '待确认'}</span>
                               </span>
@@ -566,7 +566,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                             ) : null}
                             {/* 行内操作浮层：不占布局宽度，仅 hover 该行时浮现，盖住右侧长文本。 */}
                             <div
-                              className={`absolute right-2 top-1/2 -translate-y-1/2 z-10 flex items-center gap-0.5 rounded-lg bg-white dark:bg-slate-800 shadow-sm border border-gray-200/70 dark:border-white/10 px-1 py-0.5 transition-opacity duration-150 ${
+                              className={`absolute right-2 top-1/2 -translate-y-1/2 z-10 flex items-center gap-0.5 rounded-lg bg-surface-solid shadow-sm border border-border-subtle px-1 py-0.5 transition-opacity duration-150 ${
                                 historyMoreMenu?.id === item.id
                                   ? 'opacity-100'
                                   : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'
@@ -580,8 +580,8 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                                 }}
                                 className={`p-1 rounded-md transition-colors ${
                                   item.pinned
-                                    ? 'text-primary bg-blue-50 dark:bg-primary-fill/20'
-                                    : 'text-gray-400 hover:text-primary hover:bg-blue-50 dark:hover:bg-primary-fill/20'
+                                    ? 'text-primary bg-primary-fill/10'
+                                    : 'text-fg-muted hover:text-primary hover:bg-primary-fill/10'
                                 }`}
                                 title={item.pinned ? '取消置顶' : '置顶'}
                               >
@@ -593,7 +593,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                                   e.stopPropagation()
                                   setRenameTarget({ id: item.id, title: item.name || item.title || '' })
                                 }}
-                                className="p-1 rounded-md text-gray-400 hover:text-primary hover:bg-blue-50 dark:hover:bg-primary-fill/20 transition-colors"
+                                className="p-1 rounded-md text-fg-muted hover:text-primary hover:bg-primary-fill/10 transition-colors"
                                 title="重命名"
                               >
                                 <AppIcon name="edit" size={14} />
@@ -604,7 +604,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                                   e.stopPropagation()
                                   setDeleteTarget({ id: item.id, title: item.title || '新对话' })
                                 }}
-                                className="p-1 rounded-md text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors"
+                                className="p-1 rounded-md text-fg-subtle hover:text-danger hover:bg-danger/10 transition-colors"
                                 title="删除会话"
                               >
                                 <AppIcon name="delete" size={14} />
@@ -629,8 +629,8 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                                 }}
                                 className={`p-1 rounded-md transition-colors ${
                                   historyMoreMenu?.id === item.id
-                                    ? 'text-primary bg-blue-50 dark:bg-primary-fill/20'
-                                    : 'text-gray-400 hover:text-primary hover:bg-blue-50 dark:hover:bg-primary-fill/20'
+                                    ? 'text-primary bg-primary-fill/10'
+                                    : 'text-fg-muted hover:text-primary hover:bg-primary-fill/10'
                                 }`}
                                 title="更多"
                               >
@@ -657,8 +657,8 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                         <>
                           <div className="max-h-[380px] overflow-y-auto py-1">
                             {waitingSessions.length > 0 && (
-                              <div className="mb-1 border-b border-amber-200/70 dark:border-amber-500/20 bg-amber-50/60 dark:bg-amber-950/25">
-                                <div className="px-3.5 py-1.5 flex items-center gap-1.5 text-caption font-semibold text-amber-800 dark:text-amber-300">
+                              <div className="mb-1 border-b border-warning/25 bg-warning/10">
+                                <div className="px-3.5 py-1.5 flex items-center gap-1.5 text-caption font-semibold text-warning">
                                   <AppIcon name="shield_alert" size={12} className="shrink-0" />
                                   <span>等待你确认 ({waitingSessions.length})</span>
                                 </div>
@@ -688,22 +688,22 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                                         }}
                                         className={`w-full px-3.5 py-2 text-left flex items-start gap-2 transition-colors ${
                                           isCurrent
-                                            ? 'bg-amber-100/70 dark:bg-amber-500/20'
-                                            : 'hover:bg-amber-100/50 dark:hover:bg-amber-500/10'
+                                            ? 'bg-warning/10'
+                                            : 'hover:bg-warning/10'
                                         }`}
                                       >
                                         <AppIcon
                                           name="shield_alert"
                                           size={14}
-                                          className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"
+                                          className="shrink-0 mt-0.5 text-warning"
                                         />
                                         <div className="min-w-0 flex-1">
                                           <div className="flex items-center gap-1.5 min-w-0">
-                                            <span className="text-label font-medium text-text-primary truncate">
+                                            <span className="text-label font-medium text-fg-primary truncate">
                                               {title}
                                             </span>
                                             {isForeignItem && item.cwd && (
-                                              <span className="shrink-0 inline-flex items-center gap-0.5 text-caption text-text-secondary">
+                                              <span className="shrink-0 inline-flex items-center gap-0.5 text-caption text-fg-muted">
                                                 <AppIcon name="folder" size={12} />
                                                 <span className="truncate max-w-[88px]">
                                                   {baseName(item.cwd)}
@@ -711,11 +711,11 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                                               </span>
                                             )}
                                           </div>
-                                          <div className="text-caption text-text-secondary truncate">
+                                          <div className="text-caption text-fg-muted truncate">
                                             {headline}
                                           </div>
                                         </div>
-                                        <span className="shrink-0 mt-0.5 px-1.5 py-0.5 rounded-full bg-amber-200/80 text-amber-900 dark:bg-amber-500/25 dark:text-amber-200 text-tiny font-semibold">
+                                        <span className="shrink-0 mt-0.5 px-1.5 py-0.5 rounded-full bg-warning/10 text-warning text-tiny font-semibold">
                                           {count > 1 ? `待确认·${count}` : '待确认'}
                                         </span>
                                       </button>
@@ -725,7 +725,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                               </div>
                             )}
                             {currentRows.length === 0 ? (
-                              <div className="px-3 py-4 text-center text-text-secondary text-caption">
+                              <div className="px-3 py-4 text-center text-fg-muted text-caption">
                                 {query ? '无匹配对话' : '暂无历史对话'}
                               </div>
                             ) : (
@@ -734,21 +734,21 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                           </div>
 
                           {foreignRows.length > 0 && (
-                            <div className="border-t border-gray-100 dark:border-gray-700/70 bg-gray-50/50 dark:bg-slate-800/80 shrink-0">
+                            <div className="border-t border-border-subtle bg-surface-subtle shrink-0">
                               <button
                                 type="button"
                                 onClick={() => setForeignHistoryOpen(!foreignHistoryOpen)}
-                                className="w-full px-3.5 py-2.5 flex items-center gap-2 text-text-secondary hover:text-text-primary hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer select-none transition-colors"
+                                className="w-full px-3.5 py-2.5 flex items-center gap-2 text-fg-muted hover:text-fg-primary hover:bg-surface-hover cursor-pointer select-none transition-colors"
                               >
                                 <AppIcon
                                   name={isForeignSectionOpen ? 'expand_more' : 'chevron_right'}
                                   size={15}
-                                  className="text-text-secondary transition-transform"
+                                  className="text-fg-muted transition-transform"
                                 />
                                 <span className="text-label font-medium">其他工作区</span>
                               </button>
                               {isForeignSectionOpen && (
-                                <div className="border-t border-gray-100 dark:border-gray-700/60 max-h-60 overflow-y-auto py-1 bg-white dark:bg-slate-800">
+                                <div className="border-t border-border-subtle max-h-60 overflow-y-auto py-1 bg-surface-solid">
                                   {foreignRows.map((row) => renderSessionRow(row, true))}
                                 </div>
                               )}
@@ -760,7 +760,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
 
                     {/* 复制结果反馈：吸附在列表底部，不占布局。 */}
                     {historyListToast && (
-                      <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-10 px-3 py-1.5 rounded-full bg-gray-800/90 dark:bg-black/80 text-white text-caption whitespace-nowrap shadow-lg pointer-events-none">
+                      <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-10 px-3 py-1.5 rounded-full border border-overlay-border bg-overlay-control text-overlay-fg-strong text-caption whitespace-nowrap shadow-lg pointer-events-none">
                         {historyListToast}
                       </div>
                     )}
@@ -775,7 +775,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => e.stopPropagation()}
                 onContextMenu={(e) => e.preventDefault()}
-                className={`fixed z-modal agent-solid-menu rounded-xl py-1 min-w-[148px] text-label text-text-primary shadow-float context-menu-animate ${
+                className={`fixed z-modal agent-solid-menu rounded-xl py-1 min-w-[148px] text-label text-fg-primary shadow-float context-menu-animate ${
                   historyMoreMenu.y + (historyMoreMenu.cursor ? 180 : 110) < window.innerHeight
                     ? historyMoreMenu.cursor
                       ? ''
@@ -801,9 +801,9 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                 <button
                   type="button"
                   onClick={() => void handleToggleSessionPinned(historyMoreMenu.id, !historyMoreMenu.pinned)}
-                  className="w-full px-3 py-1.5 flex items-center gap-2 text-left hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                  className="w-full px-3 py-1.5 flex items-center gap-2 text-left hover:bg-surface-hover transition-colors"
                 >
-                  <AppIcon name="push_pin" size={14} className="text-text-secondary shrink-0" />
+                  <AppIcon name="push_pin" size={14} className="text-fg-muted shrink-0" />
                   <span>{historyMoreMenu.pinned ? '取消置顶' : '置顶'}</span>
                 </button>
                 {historyMoreMenu.cursor && (
@@ -814,31 +814,31 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                       setHistoryMoreMenu(null)
                       setRenameTarget({ id: menu.id, title: menu.name || menu.title || '' })
                     }}
-                    className="w-full px-3 py-1.5 flex items-center gap-2 text-left hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                    className="w-full px-3 py-1.5 flex items-center gap-2 text-left hover:bg-surface-hover transition-colors"
                   >
-                    <AppIcon name="edit" size={14} className="text-text-secondary shrink-0" />
+                    <AppIcon name="edit" size={14} className="text-fg-muted shrink-0" />
                     <span>重命名</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => void handleCopySession(historyMoreMenu.id, 'transcript')}
-                  className="w-full px-3 py-1.5 flex items-center gap-2 text-left hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                  className="w-full px-3 py-1.5 flex items-center gap-2 text-left hover:bg-surface-hover transition-colors"
                 >
-                  <AppIcon name="content_copy" size={14} className="text-text-secondary shrink-0" />
+                  <AppIcon name="content_copy" size={14} className="text-fg-muted shrink-0" />
                   <span>复制对话</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleCopySession(historyMoreMenu.id, 'path')}
-                  className="w-full px-3 py-1.5 flex items-center gap-2 text-left hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                  className="w-full px-3 py-1.5 flex items-center gap-2 text-left hover:bg-surface-hover transition-colors"
                 >
-                  <AppIcon name="link" size={14} className="text-text-secondary shrink-0" />
+                  <AppIcon name="link" size={14} className="text-fg-muted shrink-0" />
                   <span>复制文件路径</span>
                 </button>
                 {historyMoreMenu.cursor && (
                   <>
-                    <div className="my-1 border-t border-gray-100 dark:border-white/10" />
+                    <div className="my-1 border-t border-border-subtle" />
                     <button
                       type="button"
                       onClick={() => {
@@ -846,7 +846,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                         setHistoryMoreMenu(null)
                         setDeleteTarget({ id: menu.id, title: menu.title || '新对话' })
                       }}
-                      className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors"
+                      className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-danger hover:bg-danger/10 transition-colors"
                     >
                       <AppIcon name="delete" size={14} className="shrink-0" />
                       <span>删除会话</span>

@@ -21,6 +21,18 @@ export {
 export type HtmlPreviewTheme = 'light' | 'dark'
 
 /**
+ * iframe 是独立文档，不能继承宿主的 CSS 变量。通用 HTML 片段只在这里保留
+ * 最小默认文字色板；完整 HTML 文档仍按用户自己的颜色声明渲染。
+ */
+const HTML_FRAGMENT_CONTENT_PALETTE: Record<
+  HtmlPreviewTheme,
+  { colorScheme: HtmlPreviewTheme; foreground: string }
+> = {
+  light: { colorScheme: 'light', foreground: '#262626' },
+  dark: { colorScheme: 'dark', foreground: '#e5e5e5' }
+}
+
+/**
  * 严格沙盒策略：仅允许脚本与表单交互，严禁 allow-same-origin / allow-top-navigation /
  * allow-popups / allow-modals，彻底隔离主渲染进程 window.api 与防止弹窗/导航劫持。
  */
@@ -193,13 +205,11 @@ export function buildHtmlPreviewDocument(
     return doc
   }
 
-  const isDark = options.theme === 'dark'
+  const palette = HTML_FRAGMENT_CONTENT_PALETTE[options.theme]
   const baseStyle = [
     '<style data-mc-html-base="1">',
     '*,*::before,*::after{box-sizing:border-box;}',
-    `html,body{margin:0;padding:0;background:transparent;color-scheme:${isDark ? 'dark' : 'light'};color:${
-      isDark ? '#e5e5e5' : '#262626'
-    };font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans SC",sans-serif;font-size:14px;line-height:1.6;}`,
+    `html,body{margin:0;padding:0;background:transparent;color-scheme:${palette.colorScheme};color:${palette.foreground};font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans SC",sans-serif;font-size:14px;line-height:1.6;}`,
     'body{padding:16px;display:flow-root;}',
     'img,video,svg{max-width:100%;height:auto;}',
     '</style>'

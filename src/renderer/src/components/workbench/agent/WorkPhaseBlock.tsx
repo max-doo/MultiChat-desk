@@ -65,11 +65,11 @@ export function WorkPhaseBlock({
       <button
         type="button"
         onClick={handleToggle}
-        className="flex w-full items-center gap-1.5 py-1 px-1 rounded-md hover:bg-slate-100/70 dark:hover:bg-white/5 transition-colors text-left cursor-pointer group"
+        className="flex w-full items-center gap-1.5 py-1 px-1 rounded-md hover:bg-surface-hover transition-colors text-left cursor-pointer group"
       >
         <span
           className={`min-w-0 flex-1 truncate text-body font-medium ${
-            isRunning ? 'text-shimmer' : 'text-slate-500 dark:text-slate-400'
+            isRunning ? 'text-shimmer' : 'text-fg-muted'
           }`}
         >
           {isRunning
@@ -79,14 +79,14 @@ export function WorkPhaseBlock({
         <AppIcon
           name="expand_more"
           size={14}
-          className={`text-slate-400 transition-transform duration-200 ${
+          className={`text-fg-muted transition-transform duration-200 ${
             expanded ? 'rotate-180' : ''
           }`}
         />
       </button>
 
       {expanded && (
-        <div className="mt-0.5 pl-2 border-l-2 border-slate-200/70 dark:border-white/10 space-y-0.5 py-0.5">
+        <div className="mt-0.5 pl-2 border-l-2 border-border-subtle space-y-0.5 py-0.5">
           {children}
         </div>
       )}

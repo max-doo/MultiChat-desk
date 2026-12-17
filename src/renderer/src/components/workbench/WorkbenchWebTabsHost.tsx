@@ -125,7 +125,7 @@ function WorkbenchWebTabsHostInner(): JSX.Element | null {
 
   return (
     <div
-      className="absolute inset-0 z-10 bg-white dark:bg-gray-900"
+      className="absolute inset-0 z-10 bg-surface-solid"
       style={{ display: surfaceVisible ? undefined : 'none' }}
       data-editor-web-host={EDITOR_BROWSER_PANE_KEY}
     >

@@ -89,8 +89,8 @@ export function BrowserHistorySettings(): JSX.Element {
       <div className="space-y-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <div className="text-body font-medium text-text-primary">保留时长</div>
-            <div className="mt-0.5 text-caption text-text-secondary">最多 10,000 条</div>
+            <div className="text-body font-medium text-fg-primary">保留时长</div>
+            <div className="mt-0.5 text-caption text-fg-muted">最多 10,000 条</div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <select
@@ -99,7 +99,7 @@ export function BrowserHistorySettings(): JSX.Element {
               onChange={(event) =>
                 void updateRetention(Number(event.target.value) as BrowserHistoryRetentionDays)
               }
-              className="h-9 w-32 rounded-lg border border-slate-200 bg-white px-2.5 text-body text-text-primary outline-none transition-colors focus:border-primary disabled:opacity-50 dark:border-white/10 dark:bg-gray-800"
+              className="h-9 w-32 rounded-lg border border-border-subtle bg-surface-solid px-2.5 text-body text-fg-primary outline-none transition-colors focus:border-primary disabled:opacity-50"
             >
               {BROWSER_HISTORY_RETENTION_OPTIONS.map((days) => (
                 <option key={days} value={days}>
@@ -111,7 +111,7 @@ export function BrowserHistorySettings(): JSX.Element {
               type="button"
               disabled={clearing}
               onClick={() => setClearOpen(true)}
-              className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3.5 text-body font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50 dark:border-white/10 dark:bg-white/5"
+              className="flex h-9 items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-subtle px-3.5 text-body font-medium text-fg-primary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50"
             >
               <AppIcon name={clearing ? 'progress_activity' : 'delete_sweep'} size={14} className={clearing ? 'animate-spin' : ''} />
               <span>{clearing ? '清空中…' : '清空浏览历史'}</span>
@@ -123,8 +123,8 @@ export function BrowserHistorySettings(): JSX.Element {
           <div
             className={`flex items-start justify-between gap-2 rounded-lg border px-3 py-2 text-label ${
               feedback.tone === 'error'
-                ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300'
-                : 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300'
+                ? 'border-danger/30 bg-danger/10 text-danger'
+                : 'border-success/30 bg-success/10 text-success'
             }`}
           >
             <span>{feedback.message}</span>

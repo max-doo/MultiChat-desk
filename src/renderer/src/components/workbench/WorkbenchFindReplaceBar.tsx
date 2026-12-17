@@ -200,12 +200,12 @@ export default function WorkbenchFindReplaceBar({
   const btnBase =
     'h-6 px-1.5 flex items-center justify-center rounded text-label transition-colors'
   const iconBtn =
-    'w-6 h-6 flex items-center justify-center rounded text-text-secondary hover:text-text-primary hover:bg-black/10 dark:hover:bg-white/10 reader-dark:hover:bg-white/10'
+    'w-6 h-6 flex items-center justify-center rounded text-fg-muted hover:text-fg-primary hover:bg-surface-active'
   const toggleBtn = (on: boolean) =>
-    `${iconBtn} ${on ? 'bg-primary-fill/15 text-primary dark:bg-primary-fill/25 reader-dark:bg-primary-fill/25' : ''}`
+    `${iconBtn} ${on ? 'bg-primary-fill/15 text-primary' : ''}`
 
   return (
-    <div className="absolute top-2 right-3 z-dropdown flex flex-col gap-1 rounded-lg border border-black/10 dark:border-white/10 bg-white/95 dark:bg-gray-800/95 reader-dark:border-white/10 reader-dark:bg-gray-800/95 shadow-lg backdrop-blur px-1.5 py-1.5 select-none">
+    <div className="absolute top-2 right-3 z-dropdown flex flex-col gap-1 rounded-lg border border-border-subtle bg-surface-elevated shadow-lg px-1.5 py-1.5 select-none">
       <div className="flex items-center gap-0.5">
         <input
           ref={findInputRef}
@@ -218,9 +218,9 @@ export default function WorkbenchFindReplaceBar({
           onKeyDown={handleFindKeyDown}
           placeholder="查找"
           spellCheck={false}
-          className="w-44 h-6 px-1.5 rounded bg-black/5 dark:bg-white/5 reader-dark:bg-white/5 text-label text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:ring-1 focus:ring-primary/40"
+          className="w-44 h-6 px-1.5 rounded bg-surface-subtle text-label text-fg-primary placeholder:text-fg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
         />
-        <span className={`w-12 text-center text-caption tabular-nums ${total === 0 && query ? 'text-rose-500' : 'text-text-secondary'}`}>
+        <span className={`w-12 text-center text-caption tabular-nums ${total === 0 && query ? 'text-danger' : 'text-fg-muted'}`}>
           {total === 0 ? (query ? '无结果' : '') : `${pos}/${total}`}
         </span>
         <button type="button" onClick={goPrev} disabled={total === 0} className={iconBtn} title="上一个 (Shift+Enter)">
@@ -259,13 +259,13 @@ export default function WorkbenchFindReplaceBar({
           onKeyDown={handleReplaceKeyDown}
           placeholder="替换为"
           spellCheck={false}
-          className="w-44 h-6 px-1.5 rounded bg-black/5 dark:bg-white/5 reader-dark:bg-white/5 text-label text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:ring-1 focus:ring-primary/40"
+          className="w-44 h-6 px-1.5 rounded bg-surface-subtle text-label text-fg-primary placeholder:text-fg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
         />
         <button
           type="button"
           onClick={doReplace}
           disabled={!canReplace || total === 0}
-          className={`${btnBase} text-text-secondary hover:text-text-primary hover:bg-black/10 dark:hover:bg-white/10 reader-dark:hover:bg-white/10 disabled:opacity-40`}
+          className={`${btnBase} text-fg-muted hover:text-fg-primary hover:bg-surface-active disabled:opacity-40`}
           title={canReplace ? '替换当前匹配' : '当前为只读预览，请先切换到编辑态'}
         >
           替换
@@ -274,7 +274,7 @@ export default function WorkbenchFindReplaceBar({
           type="button"
           onClick={doReplaceAll}
           disabled={!canReplace || total === 0}
-          className={`${btnBase} text-text-secondary hover:text-text-primary hover:bg-black/10 dark:hover:bg-white/10 reader-dark:hover:bg-white/10 disabled:opacity-40`}
+          className={`${btnBase} text-fg-muted hover:text-fg-primary hover:bg-surface-active disabled:opacity-40`}
           title={canReplace ? '替换全部匹配' : '当前为只读预览，请先切换到编辑态'}
         >
           全部

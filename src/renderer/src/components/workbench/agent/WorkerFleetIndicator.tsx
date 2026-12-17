@@ -34,7 +34,7 @@ export const WorkerFleetIndicator = memo(function WorkerFleetIndicator({
   const firstActivity = first.currentActivity ?? workerStatusVisual(first).label
 
   return (
-    <div className="mx-2 mb-1.5 rounded-xl border border-slate-200/80 bg-white/90 shadow-sm text-label select-none dark:border-slate-700/60 dark:bg-slate-900/80">
+    <div className="mx-2 mb-1.5 rounded-xl border border-border-subtle bg-surface-solid/90 shadow-sm text-label select-none">
       <button
         type="button"
         className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left rounded-xl focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/50"
@@ -42,21 +42,21 @@ export const WorkerFleetIndicator = memo(function WorkerFleetIndicator({
         aria-expanded={expanded}
       >
         <AppIcon name="progress_activity" size={14} className="animate-spin text-primary shrink-0" />
-        <span className="shrink-0 text-caption font-medium text-text-primary">
+        <span className="shrink-0 text-caption font-medium text-fg-primary">
           {runningCount} 个后台 Worker 运行中{queuedCount > 0 ? ` · ${queuedCount} 排队` : ''}
         </span>
-        <span className="min-w-0 flex-1 truncate text-caption text-text-secondary">
+        <span className="min-w-0 flex-1 truncate text-caption text-fg-muted">
           {firstActivity}
         </span>
         <AppIcon
           name="arrow_drop_down"
           size={15}
-          className={`shrink-0 text-slate-400 transition-transform ${expanded ? 'rotate-180' : ''}`}
+          className={`shrink-0 text-fg-muted transition-transform ${expanded ? 'rotate-180' : ''}`}
         />
       </button>
 
       {expanded && (
-        <div className="px-1.5 pb-1.5 border-t border-slate-100 dark:border-slate-800">
+        <div className="px-1.5 pb-1.5 border-t border-border-subtle">
           {workers.map((worker) => {
             const visual = workerStatusVisual(worker)
             const activity = worker.currentActivity ?? visual.label
@@ -65,7 +65,7 @@ export const WorkerFleetIndicator = memo(function WorkerFleetIndicator({
                 key={worker.id}
                 type="button"
                 onClick={() => onOpenTranscript?.(worker.id)}
-                className="mt-1 w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors"
+                className="mt-1 w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left hover:bg-surface-hover transition-colors"
               >
                 <AppIcon
                   name={visual.icon}
@@ -73,10 +73,10 @@ export const WorkerFleetIndicator = memo(function WorkerFleetIndicator({
                   className={`${visual.className} ${visual.spin ? 'animate-spin' : ''} shrink-0`}
                 />
                 <WorkerTypeBadge type={worker.type} />
-                <span className="shrink-0 max-w-[40%] truncate text-caption font-medium text-text-primary">
+                <span className="shrink-0 max-w-[40%] truncate text-caption font-medium text-fg-primary">
                   {worker.description}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-caption text-text-secondary">
+                <span className="min-w-0 flex-1 truncate text-caption text-fg-muted">
                   {activity}
                 </span>
               </button>

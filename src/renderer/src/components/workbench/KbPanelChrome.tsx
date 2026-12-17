@@ -35,12 +35,12 @@ export function KbBadgeMenu({ close }: { close: () => void }): JSX.Element {
     const bits: JSX.Element[] = []
     if (panelId && activity[panelId]) {
       bits.push(
-        <span key="busy" className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+        <span key="busy" className="inline-block w-1.5 h-1.5 rounded-full bg-success-fill shrink-0" />
       )
     }
     if (panelId && !isCurrent) {
       bits.push(
-        <span key="cached" className="text-caption text-text-secondary/70 shrink-0">已缓存</span>
+        <span key="cached" className="text-caption text-fg-muted/70 shrink-0">已缓存</span>
       )
     }
     if (isCurrent) {
@@ -62,10 +62,10 @@ export function KbBadgeMenu({ close }: { close: () => void }): JSX.Element {
               key={kind}
               type="button"
               onClick={() => pick(kind)}
-              className="w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-lg text-left hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+              className="w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-lg text-left hover:bg-surface-hover transition-colors"
             >
               <AppIcon name={meta.icon} size={19} className={`shrink-0 ${meta.iconColorClass}`} />
-              <span className="flex-1 min-w-0 text-label font-medium text-text-primary leading-tight">{meta.label}</span>
+              <span className="flex-1 min-w-0 text-label font-medium text-fg-primary leading-tight">{meta.label}</span>
               {trailingFor(cachedId !== kbPrimary.current ? cachedId : undefined, isCurrent)}
             </button>
           )
@@ -77,10 +77,10 @@ export function KbBadgeMenu({ close }: { close: () => void }): JSX.Element {
             key="ai"
             type="button"
             onClick={() => pick('ai')}
-            className="w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-lg text-left hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+            className="w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-lg text-left hover:bg-surface-hover transition-colors"
           >
             <AppIcon name={meta.icon} size={19} className={`shrink-0 ${meta.iconColorClass}`} />
-            <span className="flex-1 min-w-0 text-label font-medium text-text-primary leading-tight">{meta.label}</span>
+            <span className="flex-1 min-w-0 text-label font-medium text-fg-primary leading-tight">{meta.label}</span>
             {trailingFor(cachedId !== kbPrimary.current ? cachedId : undefined, currentPanel?.kind === 'ai')}
           </button>
         )
@@ -91,9 +91,8 @@ export function KbBadgeMenu({ close }: { close: () => void }): JSX.Element {
 
 /** 主栏类型徽章：裸彩色图标（与 dock 同风格不套底色；图标=面板类型而非具体平台——
  *  平台身份归面板内下拉，徽章与菜单条目图标同源同义），点击展开类型切换菜单。
- *  角标绿点 = 后台缓存面板有活动在跑（后台活动可见性）。
- *  darkChrome：终端面板的暗色底（#141414）适配 hover 态。 */
-export function KbPanelBadge({ panel, darkChrome = false }: { panel: KbPanelInstance; darkChrome?: boolean }): JSX.Element {
+ *  角标绿点 = 后台缓存面板有活动在跑（后台活动可见性）。 */
+export function KbPanelBadge({ panel }: { panel: KbPanelInstance }): JSX.Element {
   const kbPrimary = useWorkbenchStore((s) => s.kbPrimary)
   const activity = useKbPanelActivityStore((s) => s.active)
 
@@ -111,16 +110,14 @@ export function KbPanelBadge({ panel, darkChrome = false }: { panel: KbPanelInst
       className="relative shrink-0"
       dropdownWidth="w-56"
       hideArrow
-      buttonClassName={`flex items-center justify-center w-7 h-7 rounded-lg transition-colors ${
-        darkChrome ? 'hover:bg-white/10' : 'hover:bg-black/5 dark:hover:bg-white/10'
-      }`}
+      buttonClassName="flex items-center justify-center w-7 h-7 rounded-lg transition-colors hover:bg-surface-hover"
       renderButton={() => (
         <span className="relative">
           <span title={`${meta.label} · 点击切换面板类型`} className="flex items-center justify-center">
             <AppIcon name={meta.icon} size={19} className={meta.iconColorClass} />
           </span>
           {hiddenBusy && (
-            <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-500" />
+            <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-success-fill" />
           )}
         </span>
       )}
@@ -131,7 +128,7 @@ export function KbPanelBadge({ panel, darkChrome = false }: { panel: KbPanelInst
 
 /** 主栏头部右侧动作组：[分栏切换] [折叠侧边栏 ×]。
  *  × = 折叠整个侧边栏（面板全部保活）——销毁走徽章菜单的「关闭面板」。 */
-export function KbPrimaryPanelActions({ darkChrome = false }: { darkChrome?: boolean }): JSX.Element {
+export function KbPrimaryPanelActions(): JSX.Element {
   const kbSecondary = useWorkbenchStore((s) => s.kbSecondary)
   const toggleSecondaryOpen = useWorkbenchStore((s) => s.toggleSecondaryOpen)
   const toggleSidebar = useWorkbenchStore((s) => s.toggleSidebar)
@@ -139,12 +136,8 @@ export function KbPrimaryPanelActions({ darkChrome = false }: { darkChrome?: boo
   const secondaryHasPanels = kbSecondary.order.length > 0
   const secondaryExpanded = kbSecondary.open && secondaryHasPanels
 
-  const btnBase = darkChrome
-    ? 'text-zinc-400 hover:text-zinc-100 hover:bg-white/10'
-    : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
-  const closeBtn = darkChrome
-    ? 'text-zinc-400 hover:text-white hover:bg-rose-600'
-    : 'text-text-secondary hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10'
+  const btnBase = 'text-fg-muted hover:text-fg-primary hover:bg-surface-hover'
+  const closeBtn = 'text-fg-muted hover:text-danger hover:bg-danger/10'
 
   return (
     <div className="flex items-center gap-0.5 shrink-0">
@@ -187,14 +180,10 @@ export function KbPrimaryPanelActions({ darkChrome = false }: { darkChrome?: boo
 
 /** 副栏头部右侧动作组：[折叠副栏][关闭面板 ×]——折叠是视觉收起（dock 窄条保活），
  *  关闭是销毁该实例（终端/Agent 经确认守卫）。 */
-export function KbSecondaryPanelActions({ panelId, darkChrome = false }: { panelId: string; darkChrome?: boolean }): JSX.Element {
+export function KbSecondaryPanelActions({ panelId }: { panelId: string }): JSX.Element {
   const toggleSecondaryOpen = useWorkbenchStore((s) => s.toggleSecondaryOpen)
-  const btnBase = darkChrome
-    ? 'text-zinc-400 hover:text-zinc-100 hover:bg-white/10'
-    : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
-  const closeBtn = darkChrome
-    ? 'text-zinc-400 hover:text-white hover:bg-rose-600'
-    : 'text-text-secondary hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10'
+  const btnBase = 'text-fg-muted hover:text-fg-primary hover:bg-surface-hover'
+  const closeBtn = 'text-fg-muted hover:text-danger hover:bg-danger/10'
   return (
     <div className="flex items-center gap-0.5 shrink-0">
       <button

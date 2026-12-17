@@ -105,7 +105,7 @@ export function MermaidPreview({
 
   if (!normalized) {
     return (
-      <div className={`flex items-center justify-center gap-2 py-6 px-4 text-caption text-text-secondary select-none ${className}`}>
+      <div className={`flex items-center justify-center gap-2 py-6 px-4 text-caption text-fg-muted select-none ${className}`}>
         <span>Mermaid 代码为空</span>
         {onShowCode && (
           <button
@@ -123,7 +123,7 @@ export function MermaidPreview({
   // 流式输出中尚未完成图表语法：优先展示平静等待态，避免反复闪烁报错
   if (isStreaming && !svg) {
     return (
-      <div className={`flex items-center justify-center gap-2 py-6 px-4 text-caption text-text-secondary select-none ${className}`}>
+      <div className={`flex items-center justify-center gap-2 py-6 px-4 text-caption text-fg-muted select-none ${className}`}>
         <AppIcon name="progress_activity" size={14} className="animate-spin shrink-0" />
         <span>正在生成 Mermaid 图表...</span>
       </div>
@@ -133,7 +133,7 @@ export function MermaidPreview({
   if (error && !isStreaming) {
     return (
       <div className={`p-3 ${className}`}>
-        <div className="rounded-lg border border-red-200/80 bg-red-50/70 px-3 py-2 text-caption text-red-700 dark:border-red-500/25 dark:bg-red-950/30 dark:text-red-300 reader-dark:border-red-500/25 reader-dark:bg-red-950/30 reader-dark:text-red-300">
+        <div className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-caption text-danger">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 font-medium">
               <AppIcon name="warning" size={14} className="shrink-0" />
@@ -157,7 +157,7 @@ export function MermaidPreview({
 
   if (!svg) {
     return (
-      <div className={`flex items-center justify-center gap-2 py-6 px-4 text-caption text-text-secondary select-none ${className}`}>
+      <div className={`flex items-center justify-center gap-2 py-6 px-4 text-caption text-fg-muted select-none ${className}`}>
         {rendering && <AppIcon name="progress_activity" size={14} className="animate-spin shrink-0" />}
         <span>正在渲染图表...</span>
       </div>

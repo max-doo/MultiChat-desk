@@ -465,7 +465,7 @@ export function AgentComposer(): JSX.Element {
 
   const permissionModeLabels: Record<AgentPermissionMode, { label: string; color: string; desc: string; icon: string }> = {
     auto: { label: '自动模式', color: 'text-primary', desc: '工作区内编辑和一般命令自动执行，越权写/高危需确认', icon: 'play_arrow' },
-    bypass: { label: '全放行', color: 'text-rose-600 dark:text-rose-400', desc: '跳过一般确认，密钥/提权/自启动仍需确认', icon: 'warning' }
+    bypass: { label: '全放行', color: 'text-danger', desc: '跳过一般确认，密钥/提权/自启动仍需确认', icon: 'warning' }
   }
 
   const currentModeInfo = permissionModeLabels[permissionMode] || permissionModeLabels.auto
@@ -494,13 +494,13 @@ export function AgentComposer(): JSX.Element {
     <footer className="agent-composer px-5 pb-3 pt-0 shrink-0 bg-transparent relative">
       {modelSwitchNotice && (
         <div className="mb-2 flex justify-end">
-          <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-blue-200/80 bg-blue-50/90 px-2.5 py-1 text-caption text-blue-700 dark:border-primary/30 dark:bg-primary-fill/15 dark:text-blue-300">
+          <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-primary/30 bg-primary-fill/10 px-2.5 py-1 text-caption text-info">
             <AppIcon name="auto_awesome" size={12} className="shrink-0" />
             <span className="truncate">{modelSwitchNotice.text}</span>
             <button
               type="button"
               onClick={clearModelSwitchNotice}
-              className="shrink-0 rounded-full p-0.5 text-blue-500 hover:bg-blue-100 hover:text-blue-700 dark:hover:bg-white/10 dark:hover:text-blue-200"
+              className="shrink-0 rounded-full p-0.5 text-info hover:bg-info/15 hover:text-primary"
               title="关闭提示"
             >
               <AppIcon name="close" size={10} />
@@ -511,9 +511,9 @@ export function AgentComposer(): JSX.Element {
       {workspaceLease?.status === 'waiting' && (
         <div className="mb-2 flex justify-end">
           <span
-            className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full border border-sky-200 bg-sky-50/80 px-2.5 py-1 text-caption text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300"
+            className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full border border-info/30 bg-info/10 px-2.5 py-1 text-caption text-info"
           >
-            <AppIcon name="progress_activity" size={12} className="shrink-0 animate-spin text-sky-500" />
+            <AppIcon name="progress_activity" size={12} className="shrink-0 animate-spin text-accent-sky" />
             <span className="truncate">
               {workspaceLease.toolName || '当前工具'} 等待写入
             </span>
@@ -551,7 +551,7 @@ export function AgentComposer(): JSX.Element {
         {skillMenuOpen && (
           <div
             ref={skillListRef}
-            className="absolute left-0 bottom-full mb-1.5 w-full composer-autocomplete-menu rounded-xl py-1 z-popover text-text-primary text-label max-h-56 overflow-y-auto context-menu-animate context-menu-animate-up"
+            className="absolute left-0 bottom-full mb-1.5 w-full composer-autocomplete-menu rounded-xl py-1 z-popover text-fg-primary text-label max-h-56 overflow-y-auto context-menu-animate context-menu-animate-up"
           >
             {skillSuggestions.map((skill, idx) => (
               <button
@@ -562,14 +562,14 @@ export function AgentComposer(): JSX.Element {
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => applySkill(skill)}
                 className={`w-full text-left px-3 py-1.5 flex items-center gap-2 transition-colors ${
-                  idx === skillIndex ? 'bg-blue-50/80 dark:bg-primary-fill/15' : 'hover:bg-black/[0.045] dark:hover:bg-white/[0.07]'
+                  idx === skillIndex ? 'bg-primary-fill/10' : 'hover:bg-surface-hover'
                 }`}
               >
                 <AppIcon name="bolt" size={14} className="shrink-0 text-primary" />
                 <span className="font-medium text-primary shrink-0">/{skill.name}</span>
-                <span className="truncate text-text-secondary text-caption">{skill.description}</span>
+                <span className="truncate text-fg-muted text-caption">{skill.description}</span>
                 {skill.disableModelInvocation && (
-                  <span className="ml-auto shrink-0 text-caption text-text-secondary/70">显式调用</span>
+                  <span className="ml-auto shrink-0 text-caption text-fg-muted/70">显式调用</span>
                 )}
               </button>
             ))}
@@ -579,7 +579,7 @@ export function AgentComposer(): JSX.Element {
         {atMenuOpen && (
           <div
             ref={atListRef}
-            className="absolute left-0 bottom-full mb-1.5 w-full composer-autocomplete-menu rounded-xl py-1 z-popover text-text-primary text-label max-h-56 overflow-y-auto context-menu-animate context-menu-animate-up"
+            className="absolute left-0 bottom-full mb-1.5 w-full composer-autocomplete-menu rounded-xl py-1 z-popover text-fg-primary text-label max-h-56 overflow-y-auto context-menu-animate context-menu-animate-up"
           >
             {atSuggestions.map((node, idx) => (
               <button
@@ -591,14 +591,14 @@ export function AgentComposer(): JSX.Element {
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => applyAtMention(node)}
                 className={`w-full text-left px-3 py-1.5 flex items-center gap-2 transition-colors ${
-                  idx === atIndex ? 'bg-blue-50/80 dark:bg-primary-fill/15' : 'hover:bg-black/[0.045] dark:hover:bg-white/[0.07]'
+                  idx === atIndex ? 'bg-primary-fill/10' : 'hover:bg-surface-hover'
                 }`}
               >
                 {node.isDirectory ? (
                   <AppIcon
                     name="folder"
                     size={14}
-                    className={`shrink-0 text-amber-500 ${node.gitIgnored ? 'opacity-65' : ''}`}
+                    className={`shrink-0 text-warning ${node.gitIgnored ? 'opacity-65' : ''}`}
                   />
                 ) : (
                   <FileTypeIcon
@@ -606,10 +606,10 @@ export function AgentComposer(): JSX.Element {
                     className={`w-3.5 h-3.5 ${node.gitIgnored ? 'opacity-65' : ''}`}
                   />
                 )}
-                <span className={`truncate ${node.gitIgnored ? 'text-text-secondary' : 'text-text-primary'}`}>
+                <span className={`truncate ${node.gitIgnored ? 'text-fg-muted' : 'text-fg-primary'}`}>
                   {node.name}
                 </span>
-                <span className="truncate text-text-secondary text-caption font-mono">{node.path}</span>
+                <span className="truncate text-fg-muted text-caption font-mono">{node.path}</span>
               </button>
             ))}
           </div>
@@ -618,7 +618,7 @@ export function AgentComposer(): JSX.Element {
         {imageAttachments.length > 0 && (
           <div
             data-agent-composer-images="true"
-            className="mx-3.5 pt-3 pb-2.5 pr-1.5 flex flex-wrap items-center gap-2 max-h-32 overflow-y-auto border-b border-neutral-200/80 dark:border-white/10"
+            className="mx-3.5 pt-3 pb-2.5 pr-1.5 flex flex-wrap items-center gap-2 max-h-32 overflow-y-auto border-b border-border-subtle"
           >
             {imageAttachments.map((img, idx) => (
               <span key={`img-${idx}`} className="relative inline-flex h-12 w-12 shrink-0">
@@ -628,7 +628,7 @@ export function AgentComposer(): JSX.Element {
                     e.stopPropagation()
                     setLightboxIndex(idx)
                   }}
-                  className="h-full w-full cursor-zoom-in overflow-hidden rounded-lg border border-neutral-200/90 bg-neutral-50 dark:border-white/10 dark:bg-white/5"
+                  className="h-full w-full cursor-zoom-in overflow-hidden rounded-lg border border-border-subtle bg-surface-subtle"
                   title="点击查看大图"
                 >
                   <img
@@ -644,7 +644,7 @@ export function AgentComposer(): JSX.Element {
                     e.stopPropagation()
                     removeImageAttachment(idx)
                   }}
-                  className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-neutral-200/90 bg-white text-neutral-500 shadow-sm transition-colors hover:bg-neutral-100 hover:text-neutral-800 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700 dark:hover:text-white"
+                  className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-border-subtle bg-surface-solid text-fg-muted shadow-sm transition-colors hover:bg-surface-hover hover:text-fg-primary"
                   title="移除图片"
                 >
                   <AppIcon name="close" size={12} />
@@ -685,7 +685,7 @@ export function AgentComposer(): JSX.Element {
                 e.stopPropagation()
                 void handleSelectFiles()
               }}
-              className="w-7 h-7 rounded-lg hover:bg-slate-200/70 disabled:opacity-40 text-slate-500 hover:text-slate-800 flex items-center justify-center transition-colors dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-gray-200"
+              className="w-7 h-7 rounded-lg hover:bg-surface-hover disabled:opacity-40 text-fg-muted hover:text-fg-primary flex items-center justify-center transition-colors"
               title="添加附件 / 注入文件路径"
             >
               <AppIcon name="add" size={16} />
@@ -695,8 +695,8 @@ export function AgentComposer(): JSX.Element {
               <button
                 type="button"
                 onClick={() => setAccessMenuOpen(!accessMenuOpen)}
-                className={`flex items-center gap-1 font-medium whitespace-nowrap ${currentModeInfo.color} hover:opacity-80 transition-colors py-1 px-2 rounded-lg hover:bg-slate-200/50 dark:hover:bg-white/10 text-label ${
-                  accessMenuOpen ? 'bg-slate-200/50 dark:bg-white/10' : ''
+                className={`flex items-center gap-1 font-medium whitespace-nowrap ${currentModeInfo.color} hover:opacity-80 transition-colors py-1 px-2 rounded-lg hover:bg-surface-hover text-label ${
+                  accessMenuOpen ? 'bg-surface-hover' : ''
                 }`}
                 title={`${currentModeInfo.label} · ${currentModeInfo.desc}`}
               >
@@ -721,8 +721,8 @@ export function AgentComposer(): JSX.Element {
                           key={mode}
                           className={`w-full rounded-lg flex items-center justify-between transition-colors ${
                             isCurrent
-                              ? 'bg-blue-50/75 dark:bg-primary-fill/15 font-medium'
-                              : 'hover:bg-black/[0.045] dark:hover:bg-white/[0.07]'
+                              ? 'bg-primary-fill/10 font-medium'
+                              : 'hover:bg-surface-hover'
                           }`}
                         >
                           <button
@@ -736,8 +736,8 @@ export function AgentComposer(): JSX.Element {
                             <div
                               className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${
                                 mode === 'auto'
-                                  ? 'bg-blue-50 text-primary dark:bg-primary-fill/15'
-                                  : 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400'
+                                  ? 'bg-primary-fill/10 text-primary'
+                                  : 'bg-danger/10 text-danger'
                               }`}
                             >
                               <AppIcon name={item.icon} size={12} className="shrink-0" />
@@ -746,13 +746,13 @@ export function AgentComposer(): JSX.Element {
                               <div
                                 className={`text-body leading-tight ${
                                   isCurrent
-                                    ? 'text-slate-900 dark:text-white font-semibold'
-                                    : 'text-slate-800 dark:text-gray-200 font-medium'
+                                    ? 'text-fg-primary font-semibold'
+                                    : 'text-fg-primary font-medium'
                                 }`}
                               >
                                 {item.label}
                               </div>
-                              <div className="text-caption text-text-secondary truncate mt-0.5 whitespace-nowrap">
+                              <div className="text-caption text-fg-muted truncate mt-0.5 whitespace-nowrap">
                                 {item.desc}
                               </div>
                             </div>
@@ -769,7 +769,7 @@ export function AgentComposer(): JSX.Element {
                                   setAccessMenuOpen(false)
                                   openSettings('security', 'settings-section-auto-approval')
                                 }}
-                                className="ml-1 flex h-6 w-6 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/[0.06] hover:text-text-primary dark:hover:bg-white/10"
+                                className="ml-1 flex h-6 w-6 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary"
                               >
                                 <AppIcon name="settings" size={13} className="shrink-0" />
                               </button>
@@ -792,8 +792,8 @@ export function AgentComposer(): JSX.Element {
               <button
                 type="button"
                 onClick={() => setModelPickerOpen((prev) => !prev)}
-                className={`flex items-center gap-1.5 text-text-primary hover:bg-slate-100/80 text-label px-2 py-1 rounded-lg disabled:opacity-50 transition-colors min-w-0 dark:text-gray-200 dark:hover:bg-white/10 ${
-                  modelPickerOpen ? 'bg-slate-100 dark:bg-white/10' : ''
+                className={`flex items-center gap-1.5 text-fg-primary hover:bg-surface-hover text-label px-2 py-1 rounded-lg disabled:opacity-50 transition-colors min-w-0 ${
+                  modelPickerOpen ? 'bg-surface-hover' : ''
                 }`}
                 title={
                   supportsThinking
@@ -803,14 +803,14 @@ export function AgentComposer(): JSX.Element {
               >
                 <span
                   className={`font-medium truncate max-w-[140px] ${
-                    hasActiveModel ? '' : 'text-text-secondary dark:text-slate-400'
+                    hasActiveModel ? '' : 'text-fg-muted'
                   }`}
                 >
                   {modelLabel}
                 </span>
                 {supportsThinking && (
                   <>
-                    <span className="text-slate-300 dark:text-slate-600">·</span>
+                    <span className="text-fg-subtle">·</span>
                     <span className="text-primary font-medium text-label shrink-0">
                       {THINKING_LABELS[thinkingLevel] ?? thinkingLevel}
                     </span>
@@ -819,7 +819,7 @@ export function AgentComposer(): JSX.Element {
                 <AppIcon
                   name="expand_more"
                   size={12}
-                  className={`text-text-secondary shrink-0 transition-transform duration-150 ${
+                  className={`text-fg-muted shrink-0 transition-transform duration-150 ${
                     modelPickerOpen ? 'rotate-180 text-primary' : ''
                   }`}
                 />
@@ -850,7 +850,7 @@ export function AgentComposer(): JSX.Element {
                     void abort()
                   }
                 }}
-                className="w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm shrink-0 bg-primary-fill hover:opacity-90 text-white"
+                className="w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm shrink-0 bg-primary-fill hover:opacity-90 text-on-fill"
                 title={
                   hasComposerDraft
                     ? hasActiveModel
@@ -873,7 +873,7 @@ export function AgentComposer(): JSX.Element {
                   if (hasActiveModel) void continueTask()
                   else requestOpenModelPicker()
                 }}
-                className="w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm shrink-0 bg-primary-fill hover:opacity-90 text-white"
+                className="w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm shrink-0 bg-primary-fill hover:opacity-90 text-on-fill"
                 title={
                   hasActiveModel
                     ? `继续未完成的任务（使用 ${modelLabel}）`
@@ -889,10 +889,10 @@ export function AgentComposer(): JSX.Element {
                 disabled={!isWorkspaceReady || !hasComposerDraft}
                 className={`w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm shrink-0 ${
                   !isWorkspaceReady || !hasComposerDraft
-                    ? 'bg-slate-200 text-slate-400 cursor-not-allowed dark:bg-white/10 dark:text-slate-500'
+                    ? 'bg-surface-active text-fg-subtle cursor-not-allowed'
                     : hasActiveModel
-                      ? 'bg-primary-fill hover:opacity-90 text-white'
-                      : 'bg-slate-200 text-slate-500 hover:bg-slate-300 dark:bg-white/10 dark:text-slate-400 dark:hover:bg-white/15'
+                      ? 'bg-primary-fill hover:opacity-90 text-on-fill'
+                      : 'bg-surface-active text-fg-muted hover:bg-surface-active'
                 }`}
                 title={hasActiveModel ? '发送消息' : '请先选择模型'}
               >

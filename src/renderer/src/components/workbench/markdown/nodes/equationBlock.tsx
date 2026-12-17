@@ -313,7 +313,7 @@ export function EquationBlockRender(
             openEditor(false)
           }}
           title="双击或点击编辑公式"
-          className="absolute top-1.5 right-1.5 flex items-center gap-1 rounded-md border border-black/10 bg-white/90 px-2 py-0.5 text-caption text-text-secondary opacity-0 shadow-sm transition-opacity group-hover:opacity-100 hover:text-text-primary reader-dark:border-white/10 reader-dark:bg-neutral-800/90"
+          className="absolute top-1.5 right-1.5 flex items-center gap-1 rounded-md border border-border-subtle bg-surface-panel px-2 py-0.5 text-caption text-fg-muted opacity-0 shadow-sm transition-opacity group-hover:opacity-100 hover:text-fg-primary"
         >
           <AppIcon name="edit" size={12} />
           <span>编辑</span>
@@ -323,20 +323,20 @@ export function EquationBlockRender(
       {!activeSource ? (
         <div
           contentEditable={false}
-          className="flex items-center justify-center py-1 text-label text-text-secondary/75 select-none"
+          className="flex items-center justify-center py-1 text-label text-fg-muted/75 select-none"
         >
           {editable ? '双击输入 LaTeX 公式' : '空公式'}
         </div>
       ) : previewHtml !== null ? (
         <div
           contentEditable={false}
-          className="overflow-x-auto text-center text-text-primary"
+          className="overflow-x-auto text-center text-fg-primary"
           dangerouslySetInnerHTML={{ __html: previewHtml }}
         />
       ) : (
         <div
           contentEditable={false}
-          className="overflow-x-auto text-center font-mono text-sm text-red-500 reader-dark:text-red-400"
+          className="overflow-x-auto text-center font-mono text-sm text-danger"
           title={rendered.error ? `公式语法错误: ${rendered.error}` : undefined}
         >
           {activeSource}

@@ -141,7 +141,7 @@ export default function WorkbenchFootnotePopover({
       style={{ width: position.width, left: position.left, top: position.top }}
     >
       <div className="flex items-center gap-2">
-        <AppIcon name="footnote" size={15} className="shrink-0 text-text-secondary" />
+        <AppIcon name="footnote" size={15} className="shrink-0 text-fg-muted" />
         <input
           ref={idInputRef}
           value={id}
@@ -154,20 +154,20 @@ export default function WorkbenchFootnotePopover({
           placeholder="编号"
           aria-label="脚注编号"
           spellCheck={false}
-          className={`h-8 w-24 shrink-0 rounded-lg border bg-transparent px-2 text-body text-text-primary outline-none transition-colors ${
+          className={`h-8 w-24 shrink-0 rounded-lg border bg-transparent px-2 text-body text-fg-primary outline-none transition-colors ${
             hasInvalidChars || hasOverwriteConflict
-              ? 'border-red-500/70 focus:border-red-500'
-              : 'border-black/10 focus:border-primary/50 dark:border-white/10 reader-dark:border-white/10'
+              ? 'border-danger/70 focus:border-danger'
+              : 'border-border-subtle focus:border-primary/50'
           }`}
         />
-        <span className="text-caption text-text-secondary">
+        <span className="text-caption text-fg-muted">
           {hasExistingDef ? '复用已有编号' : '脚注编号（已自动递增）'}
         </span>
       </div>
 
       {existingIdList.length > 0 && (
         <div className="mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          <span className="shrink-0 text-caption text-text-secondary">复用已有:</span>
+          <span className="shrink-0 text-caption text-fg-muted">复用已有:</span>
           {existingIdList.map((existingId) => {
             const active = trimmedId === existingId
             const preview = existingDefinitions.get(existingId) || '（空内容）'
@@ -182,7 +182,7 @@ export default function WorkbenchFootnotePopover({
                 }}
                 className={`shrink-0 rounded-md px-1.5 py-0.5 text-caption transition-colors ${
                   active
-                    ? 'bg-primary-fill text-white font-medium'
+                    ? 'bg-primary-fill text-on-fill font-medium'
                     : 'bg-primary-fill/10 text-primary hover:bg-primary-fill/20'
                 }`}
               >
@@ -197,7 +197,7 @@ export default function WorkbenchFootnotePopover({
                 setId(defaultId)
                 contentRef.current?.focus()
               }}
-              className="ml-auto shrink-0 rounded-md px-1.5 py-0.5 text-caption text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10 reader-dark:hover:bg-white/10"
+              className="ml-auto shrink-0 rounded-md px-1.5 py-0.5 text-caption text-fg-muted hover:bg-surface-hover hover:text-fg-primary"
             >
               新建 {defaultId}
             </button>
@@ -222,18 +222,18 @@ export default function WorkbenchFootnotePopover({
         aria-label="脚注内容"
         spellCheck={false}
         rows={2}
-        className="mt-2 w-full resize-none rounded-lg border border-black/10 bg-transparent px-2.5 py-2 text-body text-text-primary outline-none focus:border-primary/50 dark:border-white/10 reader-dark:border-white/10"
+        className="mt-2 w-full resize-none rounded-lg border border-border-subtle bg-transparent px-2.5 py-2 text-body text-fg-primary outline-none focus:border-primary/50"
       />
 
       {hasInvalidChars && (
-        <div className="mt-1.5 text-caption text-red-600 dark:text-red-400 reader-dark:text-red-400">
+        <div className="mt-1.5 text-caption text-danger">
           编号不能包含空格、冒号或右方括号 ]。
         </div>
       )}
 
       {hasExistingDef && !hasOverwriteConflict && (
-        <div className="mt-1.5 rounded-lg bg-primary-fill/5 px-2.5 py-1.5 text-caption text-text-secondary">
-          <div className="truncate text-text-primary">
+        <div className="mt-1.5 rounded-lg bg-primary-fill/5 px-2.5 py-1.5 text-caption text-fg-muted">
+          <div className="truncate text-fg-primary">
             已有定义 [^{trimmedId}]：{existingDefText || '（空内容）'}
           </div>
           <div className="mt-0.5">将在光标处插入复用引用，保留原有定义不变。</div>
@@ -241,7 +241,7 @@ export default function WorkbenchFootnotePopover({
       )}
 
       {hasOverwriteConflict && (
-        <div className="mt-1.5 rounded-lg border border-red-500/25 bg-red-500/5 px-2.5 py-1.5 text-caption text-red-600 dark:text-red-400 reader-dark:text-red-400">
+        <div className="mt-1.5 rounded-lg border border-danger/25 bg-danger/5 px-2.5 py-1.5 text-caption text-danger">
           <div>编号 &ldquo;{trimmedId}&rdquo; 已有定义，不能直接覆盖原内容。</div>
           <div className="mt-1 flex items-center gap-2">
             <button
@@ -254,7 +254,7 @@ export default function WorkbenchFootnotePopover({
             <button
               type="button"
               onClick={() => setContent('')}
-              className="rounded bg-black/5 px-2 py-0.5 text-caption text-text-secondary hover:bg-black/10 hover:text-text-primary dark:bg-white/10 dark:hover:bg-white/15 reader-dark:bg-white/10 reader-dark:hover:bg-white/15"
+              className="rounded bg-surface-hover px-2 py-0.5 text-caption text-fg-muted hover:bg-surface-active hover:text-fg-primary"
             >
               清空内容仅引用
             </button>
@@ -263,7 +263,7 @@ export default function WorkbenchFootnotePopover({
       )}
 
       {isDanglingRef && (
-        <div className="mt-1.5 rounded-lg bg-amber-500/10 px-2.5 py-1.5 text-caption text-amber-700 dark:text-amber-300 reader-dark:text-amber-300">
+        <div className="mt-1.5 rounded-lg bg-warning/10 px-2.5 py-1.5 text-caption text-warning">
           <span>正文中已有引用 [^{trimmedId}]（暂无定义），本次将在文末补充定义。</span>
           {trimmedId !== defaultId && (
             <button
@@ -281,7 +281,7 @@ export default function WorkbenchFootnotePopover({
         <button
           type="button"
           onClick={onClose}
-          className="rounded-lg px-3 py-1.5 text-label text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10 reader-dark:hover:bg-white/10"
+          className="rounded-lg px-3 py-1.5 text-label text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary"
         >
           取消
         </button>
@@ -289,7 +289,7 @@ export default function WorkbenchFootnotePopover({
           type="button"
           onClick={apply}
           disabled={!canApply}
-          className="rounded-lg bg-primary-fill px-3 py-1.5 text-label font-medium text-white transition-colors hover:bg-primary-fill/90 disabled:cursor-default disabled:opacity-35"
+          className="rounded-lg bg-primary-fill px-3 py-1.5 text-label font-medium text-on-fill transition-colors hover:bg-primary-fill/90 disabled:cursor-default disabled:opacity-35"
         >
           {submitLabel}
         </button>

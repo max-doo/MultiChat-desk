@@ -841,7 +841,7 @@ const WebTabView = forwardRef<WebTabViewHandle, WebTabViewProps>(
 
     return (
       <div
-        className={htmlFullscreen ? 'fixed inset-0 z-modal bg-black' : 'absolute inset-0'}
+        className={htmlFullscreen ? 'fixed inset-0 z-modal bg-image-canvas-dark' : 'absolute inset-0'}
         style={{ display: visible || htmlFullscreen ? undefined : 'none' }}
       >
         {visible && !htmlFullscreen && (
@@ -854,10 +854,10 @@ const WebTabView = forwardRef<WebTabViewHandle, WebTabViewProps>(
         {isLoading && !loadError && !isHibernated && !hasShownContent && !htmlFullscreen && (
           // 首屏白屏期保留全量居中转圈；已有内容后的加载反馈由标签条转圈与
           // 地址栏停止按钮表达（P0-6），不再叠加悬浮胶囊。
-          <div className="absolute inset-0 flex items-center justify-center bg-white/70 dark:bg-neutral-900/70 z-10">
+          <div className="absolute inset-0 flex items-center justify-center bg-surface-panel z-10">
             <div className="flex flex-col items-center gap-2">
               <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-              <span className="text-caption text-text-secondary">
+              <span className="text-caption text-fg-muted">
                 {elapsedSeconds >= 15 ? '页面加载较慢…' : `已等待 ${elapsedSeconds}s`}
               </span>
             </div>
@@ -868,7 +868,7 @@ const WebTabView = forwardRef<WebTabViewHandle, WebTabViewProps>(
         {showHoverPreview && !htmlFullscreen && (
           <div className="absolute bottom-0 left-0 z-10 pointer-events-none max-w-[60%]">
             <div
-              className="truncate rounded-tr-md border border-b-0 border-l-0 border-black/[0.08] bg-white/95 px-2 py-[3px] text-caption text-text-secondary shadow-sm dark:border-white/10 dark:bg-neutral-800/95"
+              className="truncate rounded-tr-md border border-b-0 border-l-0 border-border-subtle bg-surface-panel px-2 py-[3px] text-caption text-fg-muted shadow-sm"
               style={{ maxWidth: 'min(520px, 100%)' }}
             >
               {hoverTargetUrl}
@@ -877,17 +877,17 @@ const WebTabView = forwardRef<WebTabViewHandle, WebTabViewProps>(
         )}
 
         {loadError && !htmlFullscreen && (
-          <div className="absolute inset-0 flex items-center justify-center bg-white/90 dark:bg-neutral-900/90 z-10">
+          <div className="absolute inset-0 flex items-center justify-center bg-surface-solid/90 z-10">
             <div className="flex flex-col items-center gap-2.5 p-5 max-w-xs">
-              <AppIcon name={loadError.icon} size={32} className="text-red-500" />
-              <p className="text-body text-text-primary text-center font-medium">
+              <AppIcon name={loadError.icon} size={32} className="text-danger" />
+              <p className="text-body text-fg-primary text-center font-medium">
                 {loadError.title}
               </p>
-              <p className="text-caption text-text-secondary text-center">{loadError.subtitle}</p>
+              <p className="text-caption text-fg-muted text-center">{loadError.subtitle}</p>
               <button
                 type="button"
                 onClick={handleRetry}
-                className="mt-1 h-9 px-4 rounded-lg bg-primary-fill text-body font-medium text-white hover:opacity-90 transition-opacity"
+                className="mt-1 h-9 px-4 rounded-lg bg-primary-fill text-body font-medium text-on-fill hover:opacity-90 transition-opacity"
               >
                 重试
               </button>
@@ -896,10 +896,10 @@ const WebTabView = forwardRef<WebTabViewHandle, WebTabViewProps>(
         )}
 
         {isHibernated && !loadError && !htmlFullscreen && (
-          <div className="absolute inset-0 flex items-center justify-center bg-white/85 dark:bg-neutral-900/85 z-10">
+          <div className="absolute inset-0 flex items-center justify-center bg-surface-panel z-10">
             <div className="flex flex-col items-center gap-2">
               <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-              <span className="text-caption text-text-secondary">正在唤醒…</span>
+              <span className="text-caption text-fg-muted">正在唤醒…</span>
             </div>
           </div>
         )}

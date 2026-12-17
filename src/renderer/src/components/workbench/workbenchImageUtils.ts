@@ -34,20 +34,14 @@ export function getImageBackgroundIcon(theme: ImageBackgroundTheme): string {
   return 'dark_mode'
 }
 
-export function getImageBackgroundClass(
-  theme: ImageBackgroundTheme,
-  variant: 'preview' | 'lightbox' = 'preview'
-): string {
+export function getImageBackgroundClass(theme: ImageBackgroundTheme): string {
   if (theme === 'checkerboard') {
-    if (variant === 'lightbox') {
-      return 'bg-[linear-gradient(45deg,#262626_25%,transparent_25%),linear-gradient(-45deg,#262626_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#262626_75%),linear-gradient(-45deg,transparent_75%,#262626_75%)] bg-[size:20px_20px] bg-[position:0_0,0_10px,10px_-10px,-10px_0px] bg-[#1e1e1e]'
-    }
-    return 'bg-[linear-gradient(45deg,#ccc_25%,transparent_25%),linear-gradient(-45deg,#ccc_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#ccc_75%),linear-gradient(-45deg,transparent_75%,#ccc_75%)] bg-[size:20px_20px] bg-[position:0_0,0_10px,10px_-10px,-10px_0px] dark:bg-[linear-gradient(45deg,#242424_25%,transparent_25%),linear-gradient(-45deg,#242424_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#242424_75%),linear-gradient(-45deg,transparent_75%,#242424_75%)]'
+    return 'image-checkerboard'
   }
   if (theme === 'light') {
-    return 'bg-white'
+    return 'bg-image-canvas-light'
   }
-  return 'bg-gray-950'
+  return 'bg-image-canvas-dark'
 }
 
 export function classifyImageSource(src: string): ImageSourceKind {

@@ -24,7 +24,7 @@ export default function WorkbenchDocxCard(): JSX.Element {
   }
 
   return (
-    <div className="flex-1 h-full flex flex-col overflow-hidden bg-slate-50 dark:bg-gray-900 select-none">
+    <div className="flex-1 h-full flex flex-col overflow-hidden bg-surface-solid select-none">
       <PreviewHeader
         left={
           <>
@@ -41,7 +41,7 @@ export default function WorkbenchDocxCard(): JSX.Element {
                 className="w-[19px] h-[19px]"
               />
             )}
-            <span className="font-medium text-text-primary truncate" title={activeFilePath || ''}>
+            <span className="font-medium text-fg-primary truncate" title={activeFilePath || ''}>
               {activeFilePath}
             </span>
           </>
@@ -50,13 +50,13 @@ export default function WorkbenchDocxCard(): JSX.Element {
 
       <div className="flex-1 overflow-auto flex flex-col items-center justify-center px-8 pb-10 relative text-center">
         <AppIcon name="info" size={24} className="text-primary" />
-        <p className="mt-3 max-w-md text-body leading-6 text-text-secondary">
+        <p className="mt-3 max-w-md text-body leading-6 text-fg-muted">
           当前格式暂不支持在工作台内预览，可用本地默认应用打开查看与编辑。
         </p>
         <button
           type="button"
           onClick={handleOpen}
-          className="mt-5 h-9 px-4 rounded-lg bg-primary-fill text-white hover:opacity-90 text-body font-medium flex items-center gap-1.5 shadow-sm transition-colors"
+          className="mt-5 h-9 px-4 rounded-lg bg-primary-fill text-on-fill hover:opacity-90 text-body font-medium flex items-center gap-1.5 shadow-sm transition-colors"
         >
           <AppIcon name="open_in_new" size={19} />
           <span>用本地默认应用打开</span>

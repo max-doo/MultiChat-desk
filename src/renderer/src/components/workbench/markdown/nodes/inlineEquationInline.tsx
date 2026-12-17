@@ -210,18 +210,18 @@ export function InlineEquationRender(
           }
         }}
         onDoubleClick={handleDoubleClick}
-        className={`workbench-equation workbench-equation-inline relative cursor-default rounded px-0.5 select-none transition-colors hover:bg-black/5 reader-dark:hover:bg-white/5 ${
+        className={`workbench-equation workbench-equation-inline relative cursor-default rounded px-0.5 select-none transition-colors hover:bg-surface-subtle ${
           isEditing ? 'mc-equation-inline-editing' : ''
         }`}
         title={rendered.error ? `公式语法错误: ${rendered.error}` : undefined}
       >
         {!activeSource ? (
-          <span className="font-mono text-caption text-text-secondary/70">LaTeX</span>
+          <span className="font-mono text-caption text-fg-muted/70">LaTeX</span>
         ) : previewHtml !== null ? (
           // KaTeX renderToString 输出为可信结构（KaTeX 自身转义输入文本）
           <span dangerouslySetInnerHTML={{ __html: previewHtml }} />
         ) : (
-          <span className="font-mono text-sm text-red-500 reader-dark:text-red-400">{activeSource}</span>
+          <span className="font-mono text-sm text-danger">{activeSource}</span>
         )}
       </span>
 

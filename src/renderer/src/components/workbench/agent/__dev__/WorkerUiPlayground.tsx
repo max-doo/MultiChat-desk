@@ -236,13 +236,13 @@ export function WorkerUiPlayground(): JSX.Element {
     <AgentSessionStoreProvider instanceKey="ai">
     <div className="relative h-full overflow-hidden bg-app text-body">
       <div className="h-full overflow-y-auto p-4 max-w-3xl">
-        <h1 className="text-title font-semibold text-text-primary mb-1">Worker UI Playground</h1>
-        <p className="text-caption text-text-secondary mb-4">
+        <h1 className="text-title font-semibold text-fg-primary mb-1">Worker UI Playground</h1>
+        <p className="text-caption text-fg-muted mb-4">
           覆盖：运行中 / 完成 / 出错 / 排队 / turn 上限 / 提问挂起 / oracle 只读徽章 / 后台指示条 / 抽屉。
         </p>
 
         <section className="mb-6">
-          <h2 className="text-label font-medium text-text-secondary mb-2">后台活动指示（FleetIndicator）</h2>
+          <h2 className="text-label font-medium text-fg-muted mb-2">后台活动指示（FleetIndicator）</h2>
           <WorkerFleetIndicator
             workers={fleetWorkers}
             onOpenTranscript={(id) => {
@@ -253,17 +253,17 @@ export function WorkerUiPlayground(): JSX.Element {
         </section>
 
         <section className="mb-6">
-          <h2 className="text-label font-medium text-text-secondary mb-2">WorkerCard 全状态</h2>
+          <h2 className="text-label font-medium text-fg-muted mb-2">WorkerCard 全状态</h2>
           {workers.map((worker) => (
             <WorkerCard key={worker.id} worker={worker} cwd={undefined} {...cardCallbacks} />
           ))}
-          <h2 className="text-label font-medium text-text-secondary mt-4 mb-2">冻结态（跨重启）</h2>
+          <h2 className="text-label font-medium text-fg-muted mt-4 mb-2">冻结态（跨重启）</h2>
           <WorkerCard worker={workers[1]} frozen {...cardCallbacks} />
         </section>
 
         <section>
-          <h2 className="text-label font-medium text-text-secondary mb-2">操作日志</h2>
-          <div className="text-caption text-text-secondary space-y-0.5 font-mono">
+          <h2 className="text-label font-medium text-fg-muted mb-2">操作日志</h2>
+          <div className="text-caption text-fg-muted space-y-0.5 font-mono">
             {log.length === 0 ? '（尚无操作）' : log.map((line, idx) => <div key={idx}>{line}</div>)}
           </div>
         </section>

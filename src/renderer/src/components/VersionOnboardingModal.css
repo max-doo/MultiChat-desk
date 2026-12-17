@@ -1,17 +1,27 @@
 .vo-hero-stage {
+  --vo-illustration-card-bg: light-dark(#ffffff, #262626);
+  --vo-illustration-card-border: light-dark(#e5e5e5, #404040);
+  --vo-illustration-ink: light-dark(#262626, #f5f5f5);
+  --vo-illustration-muted: light-dark(#a3a3a3, #737373);
+  --vo-illustration-line: light-dark(#d4d4d4, #525252);
+  --vo-illustration-ai-bg: light-dark(#eff6ff, rgb(59 130 246 / 0.16));
+  --vo-illustration-ai-border: light-dark(#93c5fd, rgb(96 165 250 / 0.55));
+  --vo-illustration-doc-border: light-dark(#d4d4d4, #525252);
+  --vo-illustration-teal-bg: light-dark(#f0fdfa, rgb(20 184 166 / 0.14));
+  --vo-illustration-teal-border: light-dark(#5eead4, rgb(45 212 191 / 0.45));
+  --vo-illustration-desktop-start: light-dark(#e0edff, #171717);
+  --vo-illustration-desktop-mid: light-dark(#eef4ff, #172338);
+  --vo-illustration-desktop-end: light-dark(#e6faf8, #0d2129);
+  --vo-illustration-desktop-bar: light-dark(rgb(255 255 255 / 0.72), rgb(38 38 38 / 0.65));
+  --vo-illustration-blue-ink: light-dark(#1d4ed8, #93c5fd);
+  --vo-illustration-amber-ink: light-dark(#b45309, #fcd34d);
+  --vo-illustration-keycap: light-dark(#fafafa, #171717);
+  --vo-illustration-keycap-border: light-dark(#d4d4d4, #525252);
   background:
-    radial-gradient(80% 90% at 20% 15%, rgba(59, 130, 246, 0.08) 0%, rgba(59, 130, 246, 0) 65%),
-    radial-gradient(75% 85% at 85% 85%, rgba(20, 184, 166, 0.06) 0%, rgba(20, 184, 166, 0) 65%),
-    rgba(245, 245, 245, 0.65);
-  border-bottom: 1px solid rgba(38, 38, 38, 0.06);
-}
-
-html[data-app-theme='dark'] .vo-hero-stage {
-  background:
-    radial-gradient(80% 90% at 20% 15%, rgba(59, 130, 246, 0.14) 0%, rgba(59, 130, 246, 0) 65%),
-    radial-gradient(75% 85% at 85% 85%, rgba(20, 184, 166, 0.10) 0%, rgba(20, 184, 166, 0) 65%),
-    rgba(38, 38, 38, 0.48);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    radial-gradient(80% 90% at 20% 15%, rgb(var(--color-primary-rgb) / 0.1) 0%, rgb(var(--color-primary-rgb) / 0) 65%),
+    radial-gradient(75% 85% at 85% 85%, rgb(var(--color-accent-teal-rgb) / 0.08) 0%, rgb(var(--color-accent-teal-rgb) / 0) 65%),
+    rgb(var(--color-surface-elevated-rgb));
+  border-bottom: 1px solid rgb(var(--color-border-subtle-rgb) / var(--color-border-subtle-alpha));
 }
 
 /* ============================================================
@@ -69,9 +79,9 @@ html[data-app-theme='dark'] .vo-hero-stage {
   96%, 100% { opacity: 0; }
 }
 @keyframes vo-free-bar-glow {
-  0%, 4% { stroke: #d4d4d4; stroke-width: 1; }
-  9%, 22% { stroke: #3b82f6; stroke-width: 1.8; }
-  27%, 100% { stroke: #d4d4d4; stroke-width: 1; }
+  0%, 4% { stroke: var(--vo-illustration-line); stroke-width: 1; }
+  9%, 22% { stroke: rgb(var(--color-primary-fill-rgb)); stroke-width: 1.8; }
+  27%, 100% { stroke: var(--vo-illustration-line); stroke-width: 1; }
 }
 @keyframes vo-free-send-beam {
   0%, 5% { opacity: 0; stroke-dashoffset: 140; }
@@ -246,9 +256,9 @@ html[data-app-theme='dark'] .vo-hero-stage {
   32%, 100% { opacity: 0; transform: translateY(-2px) scale(0.97); }
 }
 @keyframes vo-qk-hud-glow {
-  0%, 9% { stroke: #d4d4d4; }
-  15%, 26% { stroke: #3b82f6; }
-  32%, 100% { stroke: #d4d4d4; }
+  0%, 9% { stroke: var(--vo-illustration-line); }
+  15%, 26% { stroke: rgb(var(--color-primary-fill-rgb)); }
+  32%, 100% { stroke: var(--vo-illustration-line); }
 }
 @keyframes vo-qk-win-pop {
   0%, 31% { opacity: 0; transform: translateY(8px) scale(0.92); }
@@ -351,9 +361,9 @@ html[data-app-theme='dark'] .vo-hero-stage {
   90%, 100% { opacity: 0; offset-distance: 100%; }
 }
 @keyframes vo-cli-desk-glow {
-  0%, 38% { stroke: #d4d4d4; }
-  46%, 68% { stroke: #3b82f6; }
-  78%, 100% { stroke: #d4d4d4; }
+  0%, 38% { stroke: var(--vo-illustration-line); }
+  46%, 68% { stroke: rgb(var(--color-primary-fill-rgb)); }
+  78%, 100% { stroke: var(--vo-illustration-line); }
 }
 @keyframes vo-cli-cursor-blink {
   0%, 49% { opacity: 1; }
@@ -371,43 +381,29 @@ html[data-app-theme='dark'] .vo-hero-stage {
 .vo-anim-cli .vo-cli-desk-frame { animation: vo-cli-desk-glow 6s ease-in-out infinite; }
 .vo-anim-cli .vo-cli-cursor { animation: vo-cli-cursor-blink 1s step-end infinite; }
 
-/* SVG adaptive colors */
-.vo-svg-card-bg { fill: #ffffff; stroke: #e5e5e5; }
-html[data-app-theme='dark'] .vo-svg-card-bg { fill: #262626; stroke: #404040; }
-.vo-svg-ink { fill: #262626; }
-html[data-app-theme='dark'] .vo-svg-ink { fill: #f5f5f5; }
-.vo-svg-muted { fill: #a3a3a3; }
-html[data-app-theme='dark'] .vo-svg-muted { fill: #737373; }
-.vo-svg-line { fill: #d4d4d4; }
-html[data-app-theme='dark'] .vo-svg-line { fill: #525252; }
-.vo-svg-ai-bg { fill: #eff6ff; stroke: #93c5fd; }
-html[data-app-theme='dark'] .vo-svg-ai-bg { fill: rgba(59, 130, 246, 0.16); stroke: rgba(96, 165, 250, 0.55); }
-.vo-svg-doc-bg { fill: #ffffff; stroke: #d4d4d4; }
-html[data-app-theme='dark'] .vo-svg-doc-bg { fill: #262626; stroke: #525252; }
-.vo-svg-teal-bg { fill: #f0fdfa; stroke: #5eead4; }
-html[data-app-theme='dark'] .vo-svg-teal-bg { fill: rgba(20, 184, 166, 0.14); stroke: rgba(45, 212, 191, 0.45); }
-.vo-svg-desktop-bg { fill: url(#voQkDesktopLight); stroke: #d4d4d4; }
-html[data-app-theme='dark'] .vo-svg-desktop-bg { fill: url(#voQkDesktopDark); stroke: #404040; }
-.vo-svg-desktop-bar { fill: rgba(255, 255, 255, 0.72); }
-html[data-app-theme='dark'] .vo-svg-desktop-bar { fill: rgba(38, 38, 38, 0.65); }
-.vo-svg-blue-ink { fill: #1d4ed8; }
-html[data-app-theme='dark'] .vo-svg-blue-ink { fill: #93c5fd; }
-.vo-svg-amber-ink { fill: #b45309; }
-html[data-app-theme='dark'] .vo-svg-amber-ink { fill: #fcd34d; }
-.vo-svg-keycap { fill: #fafafa; stroke: #d4d4d4; }
-html[data-app-theme='dark'] .vo-svg-keycap { fill: #171717; stroke: #525252; }
-.vo-svg-divider-fill { fill: #e5e5e5; }
-html[data-app-theme='dark'] .vo-svg-divider-fill { fill: #404040; }
-.vo-svg-divider-stroke { stroke: #e5e5e5; }
-html[data-app-theme='dark'] .vo-svg-divider-stroke { stroke: #404040; }
+/* 插画专用调色板由 color-scheme 解析，不维护第二组主题选择器。 */
+.vo-svg-card-bg { fill: var(--vo-illustration-card-bg); stroke: var(--vo-illustration-card-border); }
+.vo-svg-ink { fill: var(--vo-illustration-ink); }
+.vo-svg-muted { fill: var(--vo-illustration-muted); }
+.vo-svg-line { fill: var(--vo-illustration-line); }
+.vo-svg-ai-bg { fill: var(--vo-illustration-ai-bg); stroke: var(--vo-illustration-ai-border); }
+.vo-svg-doc-bg { fill: var(--vo-illustration-card-bg); stroke: var(--vo-illustration-doc-border); }
+.vo-svg-teal-bg { fill: var(--vo-illustration-teal-bg); stroke: var(--vo-illustration-teal-border); }
+.vo-svg-desktop-bg { fill: url(#voQkDesktop); stroke: var(--vo-illustration-card-border); }
+.vo-svg-desktop-bar { fill: var(--vo-illustration-desktop-bar); }
+.vo-svg-blue-ink { fill: var(--vo-illustration-blue-ink); }
+.vo-svg-amber-ink { fill: var(--vo-illustration-amber-ink); }
+.vo-svg-keycap { fill: var(--vo-illustration-keycap); stroke: var(--vo-illustration-keycap-border); }
+.vo-svg-divider-fill { fill: var(--vo-illustration-card-border); }
+.vo-svg-divider-stroke { stroke: var(--vo-illustration-card-border); }
 
 /* ============================================================
    P5: 问题反馈入口引导 SVG 动画（7.2s 循环）
    ============================================================ */
 @keyframes vo-fb-gear-focus {
-  0%, 6% { stroke: #d4d4d4; fill-opacity: 0.12; }
-  14%, 30% { stroke: #3b82f6; fill-opacity: 0.22; }
-  38%, 100% { stroke: #d4d4d4; fill-opacity: 0.12; }
+  0%, 6% { stroke: var(--vo-illustration-line); fill-opacity: 0.12; }
+  14%, 30% { stroke: rgb(var(--color-primary-fill-rgb)); fill-opacity: 0.22; }
+  38%, 100% { stroke: var(--vo-illustration-line); fill-opacity: 0.12; }
 }
 @keyframes vo-fb-beam-path {
   0%, 10% { opacity: 0; stroke-dashoffset: 160; }
@@ -423,7 +419,7 @@ html[data-app-theme='dark'] .vo-svg-divider-stroke { stroke: #404040; }
 }
 @keyframes vo-fb-footer-highlight {
   0%, 24% { stroke: transparent; fill-opacity: 0; }
-  32%, 62% { stroke: #3b82f6; fill-opacity: 0.14; }
+  32%, 62% { stroke: rgb(var(--color-primary-fill-rgb)); fill-opacity: 0.14; }
   72%, 100% { stroke: transparent; fill-opacity: 0; }
 }
 @keyframes vo-fb-tip-pop {
@@ -437,9 +433,9 @@ html[data-app-theme='dark'] .vo-svg-divider-stroke { stroke: #404040; }
   95%, 100% { fill-opacity: 0; stroke-opacity: 0; }
 }
 @keyframes vo-fb-form-focus {
-  0%, 46% { stroke: #d4d4d4; }
-  54%, 88% { stroke: #3b82f6; }
-  95%, 100% { stroke: #d4d4d4; }
+  0%, 46% { stroke: var(--vo-illustration-line); }
+  54%, 88% { stroke: rgb(var(--color-primary-fill-rgb)); }
+  95%, 100% { stroke: var(--vo-illustration-line); }
 }
 @keyframes vo-fb-form-fill {
   0%, 52% { opacity: 0; transform: scaleX(0.2); }

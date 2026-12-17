@@ -3,7 +3,7 @@ import CustomDropdown from '../../CustomDropdown'
 import { THINKING_LABELS, type AgentThinkingLevel } from '../../../types/agent'
 
 const BUTTON_CLASS =
-  'flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 text-label text-text-secondary transition-colors hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700/80 dark:bg-slate-800/50'
+  'flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-subtle px-2.5 text-label text-fg-muted transition-colors hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50'
 
 interface AgentThinkingLevelPickerProps {
   /** 可选档位来自所选模型的元数据；仅一档（或空）时不渲染。 */
@@ -44,8 +44,8 @@ export function AgentThinkingLevelPicker({
                 onChange(level)
                 onClose()
               }}
-              className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-label transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${
-                level === value ? 'text-primary' : 'text-text-primary'
+              className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-label transition-colors hover:bg-surface-hover ${
+                level === value ? 'text-primary' : 'text-fg-primary'
               }`}
             >
               <span>{THINKING_LABELS[level] ?? level}</span>

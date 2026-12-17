@@ -97,21 +97,21 @@ export default function WorkbenchXlsxToolbar(props: WorkbenchXlsxToolbarProps): 
   const toggleUnderline = useCallback(() => applyStyle({ underline: !anchorStyle?.underline }), [applyStyle, anchorStyle])
 
   const iconBtnClass =
-    'w-8 h-8 flex items-center justify-center rounded-md text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/10 reader-dark:hover:bg-white/10 disabled:opacity-35 disabled:hover:bg-transparent disabled:cursor-not-allowed'
+    'w-8 h-8 flex items-center justify-center rounded-md text-fg-primary transition-colors hover:bg-surface-hover disabled:opacity-35 disabled:hover:bg-transparent disabled:cursor-not-allowed'
   const toggleBtnClass = (active: boolean): string =>
-    `${iconBtnClass} ${active ? 'bg-black/10 dark:bg-white/20 reader-dark:bg-white/20' : ''}`
+    `${iconBtnClass} ${active ? 'bg-surface-active' : ''}`
   const dropBtnClass =
-    'h-8 px-2 flex items-center gap-0.5 rounded-md text-text-primary transition-colors text-body hover:bg-black/5 dark:hover:bg-white/10 reader-dark:hover:bg-white/10 disabled:opacity-35 disabled:hover:bg-transparent disabled:cursor-not-allowed'
+    'h-8 px-2 flex items-center gap-0.5 rounded-md text-fg-primary transition-colors text-body hover:bg-surface-hover disabled:opacity-35 disabled:hover:bg-transparent disabled:cursor-not-allowed'
   const itemClass =
-    'w-full text-left px-3 py-1.5 flex items-center gap-2 transition-colors text-text-primary hover:bg-black/5 dark:hover:bg-white/5 reader-dark:hover:bg-white/5 disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed'
-  const dividerClass = 'w-[1px] h-4 bg-black/10 dark:bg-white/10 reader-dark:bg-white/10 mx-1 shrink-0'
+    'w-full text-left px-3 py-1.5 flex items-center gap-2 transition-colors text-fg-primary hover:bg-surface-hover disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed'
+  const dividerClass = 'w-[1px] h-4 bg-surface-active mx-1 shrink-0'
   const swatchBtnClass =
-    'w-5 h-5 rounded-sm border border-black/15 dark:border-white/15 reader-dark:border-white/15 transition-transform hover:scale-110 disabled:opacity-40'
+    'w-5 h-5 rounded-sm border border-border-strong transition-transform hover:scale-110 disabled:opacity-40'
 
   const mergeActive = selection?.canUnmerge === true
 
   return (
-    <div className="h-12 px-3 flex items-center gap-0.5 shrink-0 overflow-x-auto no-scrollbar backdrop-blur-md border-b bg-white/70 dark:bg-gray-800/70 reader-dark:bg-zinc-900/70 border-black/5 dark:border-white/5 reader-dark:border-white/5 select-none">
+    <div className="h-12 px-3 flex items-center gap-0.5 shrink-0 overflow-x-auto no-scrollbar backdrop-blur-md border-b bg-surface-panel border-border-subtle select-none">
       <button
         type="button"
         onClick={() => void onUndo()}
@@ -200,7 +200,7 @@ export default function WorkbenchXlsxToolbar(props: WorkbenchXlsxToolbarProps): 
             onClick={() => applyStyle({ numberFormat: preset.code })}
           >
             <span>{preset.label}</span>
-            <span className="text-text-secondary text-label">{preset.code === 'General' ? '' : preset.code}</span>
+            <span className="text-fg-muted text-label">{preset.code === 'General' ? '' : preset.code}</span>
           </WorkbenchDropDownItem>
         ))}
       </WorkbenchDropDown>
@@ -340,7 +340,7 @@ export default function WorkbenchXlsxToolbar(props: WorkbenchXlsxToolbarProps): 
           disabled={perms?.insertRows === false}
           onClick={() => grid()?.insertRowsAbove()}
         >
-          <AppIcon name="arrow_up_to_line" size={17} className="text-text-secondary" />
+          <AppIcon name="arrow_up_to_line" size={17} className="text-fg-muted" />
           <span>在上方插入行</span>
         </WorkbenchDropDownItem>
         <WorkbenchDropDownItem
@@ -348,7 +348,7 @@ export default function WorkbenchXlsxToolbar(props: WorkbenchXlsxToolbarProps): 
           disabled={perms?.insertRows === false}
           onClick={() => grid()?.insertRowsBelow()}
         >
-          <AppIcon name="arrow_down_to_line" size={17} className="text-text-secondary" />
+          <AppIcon name="arrow_down_to_line" size={17} className="text-fg-muted" />
           <span>在下方插入行</span>
         </WorkbenchDropDownItem>
         <WorkbenchDropDownDivider />
@@ -357,7 +357,7 @@ export default function WorkbenchXlsxToolbar(props: WorkbenchXlsxToolbarProps): 
           disabled={perms?.insertCols === false}
           onClick={() => grid()?.insertColsLeft()}
         >
-          <AppIcon name="arrow_left_to_line" size={17} className="text-text-secondary" />
+          <AppIcon name="arrow_left_to_line" size={17} className="text-fg-muted" />
           <span>在左侧插入列</span>
         </WorkbenchDropDownItem>
         <WorkbenchDropDownItem
@@ -365,7 +365,7 @@ export default function WorkbenchXlsxToolbar(props: WorkbenchXlsxToolbarProps): 
           disabled={perms?.insertCols === false}
           onClick={() => grid()?.insertColsRight()}
         >
-          <AppIcon name="arrow_right_to_line" size={17} className="text-text-secondary" />
+          <AppIcon name="arrow_right_to_line" size={17} className="text-fg-muted" />
           <span>在右侧插入列</span>
         </WorkbenchDropDownItem>
       </WorkbenchDropDown>
@@ -387,7 +387,7 @@ export default function WorkbenchXlsxToolbar(props: WorkbenchXlsxToolbarProps): 
           disabled={perms?.deleteRows === false}
           onClick={() => grid()?.removeRows()}
         >
-          <AppIcon name="delete_outline" size={17} className="text-text-secondary" />
+          <AppIcon name="delete_outline" size={17} className="text-fg-muted" />
           <span>删除所选行</span>
         </WorkbenchDropDownItem>
         <WorkbenchDropDownItem
@@ -395,7 +395,7 @@ export default function WorkbenchXlsxToolbar(props: WorkbenchXlsxToolbarProps): 
           disabled={perms?.deleteCols === false}
           onClick={() => grid()?.removeCols()}
         >
-          <AppIcon name="delete_outline" size={17} className="text-text-secondary" />
+          <AppIcon name="delete_outline" size={17} className="text-fg-muted" />
           <span>删除所选列</span>
         </WorkbenchDropDownItem>
       </WorkbenchDropDown>

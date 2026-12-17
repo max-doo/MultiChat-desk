@@ -101,33 +101,33 @@ export function AgentSessionNamingAction({
         type="button"
         onClick={() => setMenuOpen((value) => !value)}
         disabled={busy}
-        className="flex h-9 shrink-0 items-center gap-1 rounded-lg px-2.5 text-label text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary disabled:opacity-60 dark:hover:bg-white/10"
+        className="flex h-9 shrink-0 items-center gap-1 rounded-lg px-2.5 text-label text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary disabled:opacity-60"
       >
         <AppIcon name="auto_awesome" size={15} />
         {busy ? '正在命名…' : '自动命名'}
         {!busy && <AppIcon name="expand_more" size={14} />}
       </button>
       {resultMessage && (
-        <span className="max-w-40 truncate text-caption text-text-secondary" title={resultMessage} role="status">
+        <span className="max-w-40 truncate text-caption text-fg-muted" title={resultMessage} role="status">
           {resultMessage}
         </span>
       )}
       {menuOpen && (
-        <div className="absolute bottom-full left-0 z-popover mb-1 min-w-56 rounded-xl border border-white/80 bg-white/95 p-1 shadow-lg backdrop-blur-md dark:border-white/10 dark:bg-neutral-800/95">
+        <div className="absolute bottom-full left-0 z-popover mb-1 min-w-56 rounded-xl border border-border-subtle bg-surface-panel p-1 shadow-lg backdrop-blur-md">
           <button
             type="button"
             onClick={() => void nameUntitledSessions()}
             disabled={untitledCount === 0}
-            className="flex w-full items-center justify-between gap-4 rounded-lg px-2.5 py-2 text-left text-label text-text-primary transition-colors hover:bg-black/5 disabled:cursor-default disabled:text-text-secondary disabled:hover:bg-transparent dark:hover:bg-white/10"
+            className="flex w-full items-center justify-between gap-4 rounded-lg px-2.5 py-2 text-left text-label text-fg-primary transition-colors hover:bg-surface-hover disabled:cursor-default disabled:text-fg-muted disabled:hover:bg-transparent"
           >
             <span>{untitledCount ? '补齐未命名对话' : '没有未命名对话'}</span>
-            {untitledCount > 0 && <span className="text-caption text-text-secondary">{untitledCount}</span>}
+            {untitledCount > 0 && <span className="text-caption text-fg-muted">{untitledCount}</span>}
           </button>
-          <div className="my-1 border-t border-black/5 dark:border-white/10" />
+          <div className="my-1 border-t border-border-subtle" />
           <button
             type="button"
             onClick={goToSettings}
-            className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-label text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+            className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-label text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary"
           >
             命名模型设置
           </button>

@@ -43,11 +43,11 @@ function CodeBlock({ language, code }: CodeBlockProps): JSX.Element {
   }
 
   return (
-    <div className="my-3 overflow-hidden rounded-lg border border-slate-200/90 bg-white shadow-sm select-text dark:border-white/10 dark:bg-gray-800/80">
-      <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-200/80 bg-slate-50/80 select-none dark:border-white/10 dark:bg-white/[0.04]">
-        <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+    <div className="my-3 overflow-hidden rounded-lg border border-border-subtle bg-surface-solid shadow-sm select-text">
+      <div className="flex items-center justify-between px-3 py-1.5 border-b border-border-subtle bg-surface-subtle select-none">
+        <div className="flex items-center gap-1.5 text-fg-muted">
           <AppIcon name="code" size={14} className="shrink-0" />
-          <span className="font-mono text-caption font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <span className="font-mono text-caption font-medium uppercase tracking-wider text-fg-muted">
             {language || 'code'}
           </span>
         </div>
@@ -55,13 +55,13 @@ function CodeBlock({ language, code }: CodeBlockProps): JSX.Element {
         <button
           type="button"
           onClick={handleCopy}
-          className="flex items-center gap-1 text-caption text-slate-500 hover:text-slate-800 px-2 py-0.5 rounded hover:bg-slate-200/60 transition-colors dark:text-slate-400 dark:hover:text-gray-100 dark:hover:bg-white/10"
+          className="flex items-center gap-1 text-caption text-fg-muted hover:text-fg-primary px-2 py-0.5 rounded hover:bg-surface-active transition-colors"
           title="复制代码"
         >
           {copied ? (
             <>
-              <AppIcon name="check" size={12} className="text-emerald-600 dark:text-emerald-400" />
-              <span className="text-emerald-600 dark:text-emerald-400 font-medium">已复制</span>
+              <AppIcon name="check" size={12} className="text-success" />
+              <span className="text-success font-medium">已复制</span>
             </>
           ) : (
             <>
@@ -72,7 +72,7 @@ function CodeBlock({ language, code }: CodeBlockProps): JSX.Element {
         </button>
       </div>
 
-      <div className="p-3 bg-slate-50/40 overflow-x-auto text-caption font-mono text-slate-800 leading-relaxed selection:bg-primary-fill/20 dark:bg-gray-900/50 dark:text-slate-200 dark:selection:bg-primary-fill/30">
+      <div className="p-3 bg-surface-code overflow-x-auto text-caption font-mono text-fg-primary leading-relaxed selection:bg-primary-fill/20">
         <pre className="m-0 p-0 whitespace-pre font-mono text-caption leading-relaxed">
           <code>{code}</code>
         </pre>
@@ -119,7 +119,7 @@ const KatexMath = memo(function KatexMath({ tex, display }: KatexMathProps): JSX
           displayMode: display,
           throwOnError: false,
           strict: 'ignore',
-          errorColor: '#ef4444'
+          errorColor: 'rgb(var(--color-danger-rgb))'
         }),
         failed: false
       }
@@ -130,7 +130,7 @@ const KatexMath = memo(function KatexMath({ tex, display }: KatexMathProps): JSX
 
   if (rendered.failed) {
     return (
-      <code className="font-mono text-caption text-rose-500 dark:text-rose-400">
+      <code className="font-mono text-caption text-danger">
         {display ? `$$${tex}$$` : `$${tex}$`}
       </code>
     )
@@ -170,7 +170,7 @@ const MARKDOWN_COMPONENTS: Components = {
   },
   table({ children }) {
     return (
-      <div className="my-3 overflow-hidden rounded-lg border border-slate-200/90 bg-white shadow-sm dark:border-white/10 dark:bg-gray-800/80">
+      <div className="my-3 overflow-hidden rounded-lg border border-border-subtle bg-surface-solid shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-body border-collapse">
             {children}
@@ -181,35 +181,35 @@ const MARKDOWN_COMPONENTS: Components = {
   },
   thead({ children }) {
     return (
-      <thead className="bg-slate-50/90 border-b border-slate-200/90 text-slate-900 font-semibold select-none dark:bg-white/[0.04] dark:border-white/10 dark:text-gray-100">
+      <thead className="bg-surface-subtle border-b border-border-subtle text-fg-primary font-semibold select-none">
         {children}
       </thead>
     )
   },
   th({ children }) {
     return (
-      <th className="px-3.5 py-2 text-caption font-semibold text-slate-900 tracking-wider uppercase border-b border-slate-200/80 dark:text-gray-100 dark:border-white/10">
+      <th className="px-3.5 py-2 text-caption font-semibold text-fg-primary tracking-wider uppercase border-b border-border-subtle">
         {children}
       </th>
     )
   },
   tbody({ children }) {
     return (
-      <tbody className="divide-y divide-slate-100 bg-white dark:divide-white/5 dark:bg-transparent">
+      <tbody className="divide-y divide-border-subtle bg-surface-solid">
         {children}
       </tbody>
     )
   },
   tr({ children }) {
     return (
-      <tr className="hover:bg-slate-50/60 dark:hover:bg-white/5 transition-colors">
+      <tr className="hover:bg-surface-subtle transition-colors">
         {children}
       </tr>
     )
   },
   td({ children }) {
     return (
-      <td className="px-3.5 py-2 text-body text-slate-800 dark:text-gray-200 leading-relaxed align-top">
+      <td className="px-3.5 py-2 text-body text-fg-primary leading-relaxed align-top">
         {children}
       </td>
     )
@@ -223,7 +223,7 @@ const MARKDOWN_COMPONENTS: Components = {
 
   p({ children }) {
     return (
-      <p className="mb-2.5 last:mb-0 text-body text-slate-800 dark:text-gray-200 leading-relaxed">
+      <p className="mb-2.5 last:mb-0 text-body text-fg-primary leading-relaxed">
         {children}
       </p>
     )
@@ -231,21 +231,21 @@ const MARKDOWN_COMPONENTS: Components = {
 
   h1({ children }) {
     return (
-      <h1 className="mt-5 mb-2 text-title font-semibold text-slate-900 dark:text-white tracking-tight">
+      <h1 className="mt-5 mb-2 text-title font-semibold text-fg-primary tracking-tight">
         {children}
       </h1>
     )
   },
   h2({ children }) {
     return (
-      <h2 className="mt-4 mb-1.5 text-body-lg font-semibold text-slate-900 dark:text-white tracking-tight">
+      <h2 className="mt-4 mb-1.5 text-body-lg font-semibold text-fg-primary tracking-tight">
         {children}
       </h2>
     )
   },
   h3({ children }) {
     return (
-      <h3 className="mt-3 mb-1 text-body font-semibold text-slate-900 dark:text-white">
+      <h3 className="mt-3 mb-1 text-body font-semibold text-fg-primary">
         {children}
       </h3>
     )
@@ -253,14 +253,14 @@ const MARKDOWN_COMPONENTS: Components = {
 
   ul({ children }) {
     return (
-      <ul className="mc-md-ul my-2.5 pl-5 space-y-1.5 text-body text-slate-800 dark:text-gray-200">
+      <ul className="mc-md-ul my-2.5 pl-5 space-y-1.5 text-body text-fg-primary">
         {children}
       </ul>
     )
   },
   ol({ children }) {
     return (
-      <ol className="my-2.5 pl-5 list-decimal space-y-1.5 text-body text-slate-800 dark:text-gray-200 marker:text-blue-600 dark:marker:text-blue-400">
+      <ol className="my-2.5 pl-5 list-decimal space-y-1.5 text-body text-fg-primary marker:text-info">
         {children}
       </ol>
     )
@@ -271,14 +271,14 @@ const MARKDOWN_COMPONENTS: Components = {
 
   blockquote({ children }) {
     return (
-      <blockquote className="my-3 pl-3.5 py-1.5 border-l-2 border-primary/50 text-slate-600 bg-slate-50/50 rounded-r-lg text-body italic dark:text-slate-300 dark:bg-white/5">
+      <blockquote className="my-3 pl-3.5 py-1.5 border-l-2 border-primary/50 text-fg-secondary bg-surface-subtle rounded-r-lg text-body italic">
         {children}
       </blockquote>
     )
   },
 
   hr() {
-    return <hr className="my-4 border-slate-200/80 dark:border-white/10" />
+    return <hr className="my-4 border-border-subtle" />
   },
 
   a({ href, children }) {
@@ -315,7 +315,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
     <MarkdownCwdContext.Provider value={cwd}>
       <MarkdownStreamingContext.Provider value={isStreaming}>
         <MarkdownMermaidThemeContext.Provider value={theme}>
-          <div className="text-body text-slate-800 dark:text-gray-200 leading-relaxed select-text space-y-2.5 selection:bg-primary-fill/20 dark:selection:bg-primary-fill/30">
+          <div className="text-body text-fg-primary leading-relaxed select-text space-y-2.5 selection:bg-primary-fill/20">
             <ReactMarkdown
               remarkPlugins={REMARK_PLUGINS}
               rehypePlugins={rehypePlugins}

@@ -57,7 +57,6 @@ export default function WorkbenchSourceToolbar({
   const setMarkdownBackgroundTheme = useWorkbenchStore((s) => s.setMarkdownBackgroundTheme)
   const appTheme = useAppearanceStore((s) => s.resolvedTheme)
   const readerTheme = resolveReaderTheme(markdownBackgroundTheme, appTheme)
-  const isDark = readerTheme.mode === 'dark'
   const activeFileSize = useWorkbenchStore((s) => s.activeFileSize)
   const largeDocument = (activeFileSize ?? 0) > WYSIWYG_HARD_LIMIT_BYTES
 
@@ -195,31 +194,27 @@ export default function WorkbenchSourceToolbar({
     `w-full text-left px-3 py-1.5 flex items-center gap-2 transition-colors ${
       active
         ? 'bg-primary-fill/10 text-primary font-medium'
-        : 'text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/5'
+        : 'text-fg-primary hover:bg-surface-subtle'
     }`
 
   const iconBtnClass = (active: boolean) =>
     `w-8 h-8 flex items-center justify-center rounded-md transition-colors ${
       active
         ? 'bg-primary-fill/15 text-primary'
-        : 'text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10'
+        : 'text-fg-primary hover:bg-surface-hover'
     }`
 
   return (
     <>
       <div
-        data-reader-toolbar={isDark ? 'dark' : 'light'}
-        className={`h-12 px-3 backdrop-blur-md border-b flex items-center justify-between gap-2 shrink-0 select-none text-body ${
-          isDark
-            ? 'bg-[#262626]/95 border-white/[0.08]'
-            : 'bg-white/70 reader-dark:bg-gray-800/70 border-black/5 reader-dark:border-white/5'
-        }`}
+        data-reader-toolbar={readerTheme.mode}
+        className="h-12 px-3 bg-surface-elevated/95 backdrop-blur-md border-b border-border-subtle flex items-center justify-between gap-2 shrink-0 select-none text-body"
       >
       <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar">
         <button
           type="button"
           onClick={handleUndo}
-          className="w-8 h-8 flex items-center justify-center rounded-md text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10 transition-colors"
+          className="w-8 h-8 flex items-center justify-center rounded-md text-fg-primary hover:bg-surface-hover transition-colors"
           title={`撤销 (${undoShortcutLabel()})`}
         >
           <AppIcon name="undo" size={20} />
@@ -227,18 +222,18 @@ export default function WorkbenchSourceToolbar({
         <button
           type="button"
           onClick={handleRedo}
-          className="w-8 h-8 flex items-center justify-center rounded-md text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10 transition-colors"
+          className="w-8 h-8 flex items-center justify-center rounded-md text-fg-primary hover:bg-surface-hover transition-colors"
           title={`重做 (${redoShortcutLabel()})`}
         >
           <AppIcon name="redo" size={20} />
         </button>
 
-        <div className="w-[1px] h-4 bg-black/10 reader-dark:bg-white/10 mx-1 shrink-0" />
+        <div className="w-[1px] h-4 bg-surface-active mx-1 shrink-0" />
 
         <WorkbenchDropDown
           buttonAriaLabel="段落格式选项"
           buttonTitle="段落格式"
-          buttonClassName="h-8 px-2.5 flex items-center gap-1 rounded-md hover:bg-black/5 reader-dark:hover:bg-white/10 text-text-primary transition-colors font-medium text-body"
+          buttonClassName="h-8 px-2.5 flex items-center gap-1 rounded-md hover:bg-surface-hover text-fg-primary transition-colors font-medium text-body"
           buttonContent={
             <>
               <span className="min-w-[3.5rem] text-left">{SOURCE_BLOCK_LABELS[lastBlockRef.current]}</span>
@@ -247,7 +242,7 @@ export default function WorkbenchSourceToolbar({
           }
         >
           <WorkbenchDropDownItem className={itemClass(false)} onClick={() => applyBlock('paragraph')}>
-            <AppIcon name="notes" size={19} className="text-text-secondary" />
+            <AppIcon name="notes" size={19} className="text-fg-muted" />
             <span>正文段落</span>
           </WorkbenchDropDownItem>
           {(['h1', 'h2', 'h3', 'h4'] as const).map((level) => (
@@ -256,7 +251,7 @@ export default function WorkbenchSourceToolbar({
               className={itemClass(false)}
               onClick={() => applyBlock(level)}
             >
-              <span className="text-label font-mono text-text-secondary w-5">{level.toUpperCase()}</span>
+              <span className="text-label font-mono text-fg-muted w-5">{level.toUpperCase()}</span>
               <span className={level === 'h1' ? 'font-bold' : level === 'h2' ? 'font-semibold' : ''}>
                 {SOURCE_BLOCK_LABELS[level]}
               </span>
@@ -264,29 +259,29 @@ export default function WorkbenchSourceToolbar({
           ))}
           <WorkbenchDropDownDivider />
           <WorkbenchDropDownItem className={itemClass(false)} onClick={() => applyBlock('bullet')}>
-            <AppIcon name="format_list_bulleted" size={19} className="text-text-secondary" />
+            <AppIcon name="format_list_bulleted" size={19} className="text-fg-muted" />
             <span>无序列表</span>
           </WorkbenchDropDownItem>
           <WorkbenchDropDownItem className={itemClass(false)} onClick={() => applyBlock('number')}>
-            <AppIcon name="format_list_numbered" size={19} className="text-text-secondary" />
+            <AppIcon name="format_list_numbered" size={19} className="text-fg-muted" />
             <span>有序列表</span>
           </WorkbenchDropDownItem>
           <WorkbenchDropDownItem className={itemClass(false)} onClick={() => applyBlock('check')}>
-            <AppIcon name="checklist" size={19} className="text-text-secondary" />
+            <AppIcon name="checklist" size={19} className="text-fg-muted" />
             <span>待办清单</span>
           </WorkbenchDropDownItem>
           <WorkbenchDropDownDivider />
           <WorkbenchDropDownItem className={itemClass(false)} onClick={() => applyBlock('quote')}>
-            <AppIcon name="format_quote" size={19} className="text-text-secondary" />
+            <AppIcon name="format_quote" size={19} className="text-fg-muted" />
             <span>引用区块</span>
           </WorkbenchDropDownItem>
           <WorkbenchDropDownItem className={itemClass(false)} onClick={() => applyBlock('code')}>
-            <AppIcon name="terminal" size={19} className="text-text-secondary" />
+            <AppIcon name="terminal" size={19} className="text-fg-muted" />
             <span>代码区块</span>
           </WorkbenchDropDownItem>
         </WorkbenchDropDown>
 
-        <div className="w-[1px] h-4 bg-black/10 reader-dark:bg-white/10 mx-1 shrink-0" />
+        <div className="w-[1px] h-4 bg-surface-active mx-1 shrink-0" />
 
         <button
           type="button"
@@ -347,26 +342,26 @@ export default function WorkbenchSourceToolbar({
         <WorkbenchDropDown
           buttonAriaLabel="上下标"
           buttonTitle="上下标 (<sup>/<sub>)"
-          buttonClassName="h-8 px-1.5 flex items-center justify-center rounded-md text-text-primary transition-colors hover:bg-black/5 reader-dark:hover:bg-white/10 font-medium"
+          buttonClassName="h-8 px-1.5 flex items-center justify-center rounded-md text-fg-primary transition-colors hover:bg-surface-hover font-medium"
           buttonContent={<span className="text-body leading-none">x²</span>}
         >
           <WorkbenchDropDownItem
             className={itemClass(false)}
             onClick={() => apply({ kind: 'wrap', before: '<sup>', after: '</sup>' })}
           >
-            <AppIcon name="format_superscript" size={19} className="text-text-secondary" />
+            <AppIcon name="format_superscript" size={19} className="text-fg-muted" />
             <span>上标</span>
           </WorkbenchDropDownItem>
           <WorkbenchDropDownItem
             className={itemClass(false)}
             onClick={() => apply({ kind: 'wrap', before: '<sub>', after: '</sub>' })}
           >
-            <AppIcon name="format_subscript" size={19} className="text-text-secondary" />
+            <AppIcon name="format_subscript" size={19} className="text-fg-muted" />
             <span>下标</span>
           </WorkbenchDropDownItem>
         </WorkbenchDropDown>
 
-        <div className="w-[1px] h-4 bg-black/10 reader-dark:bg-white/10 mx-1 shrink-0" />
+        <div className="w-[1px] h-4 bg-surface-active mx-1 shrink-0" />
 
         <button
           type="button"
@@ -393,7 +388,7 @@ export default function WorkbenchSourceToolbar({
           <AppIcon name="checklist" size={20} />
         </button>
 
-        <div className="w-[1px] h-4 bg-black/10 reader-dark:bg-white/10 mx-1 shrink-0" />
+        <div className="w-[1px] h-4 bg-surface-active mx-1 shrink-0" />
 
         <button
           type="button"
@@ -432,7 +427,7 @@ export default function WorkbenchSourceToolbar({
         <WorkbenchDropDown
           buttonAriaLabel="插入公式"
           buttonTitle="插入公式"
-          buttonClassName="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 reader-dark:hover:bg-white/10 text-text-primary transition-colors"
+          buttonClassName="w-8 h-8 flex items-center justify-center rounded-md hover:bg-surface-hover text-fg-primary transition-colors"
           buttonContent={
             <span ref={equationButtonRef} className="flex items-center justify-center">
               <AppIcon name="function" size={20} />
@@ -440,11 +435,11 @@ export default function WorkbenchSourceToolbar({
           }
         >
           <WorkbenchDropDownItem className={itemClass(false)} onClick={() => openEquationPopover(true)}>
-            <AppIcon name="function" size={19} className="text-text-secondary" />
+            <AppIcon name="function" size={19} className="text-fg-muted" />
             <span>行内公式</span>
           </WorkbenchDropDownItem>
           <WorkbenchDropDownItem className={itemClass(false)} onClick={() => openEquationPopover(false)}>
-            <AppIcon name="function" size={19} className="text-text-secondary" />
+            <AppIcon name="function" size={19} className="text-fg-muted" />
             <span>块级公式</span>
           </WorkbenchDropDownItem>
         </WorkbenchDropDown>
@@ -462,20 +457,20 @@ export default function WorkbenchSourceToolbar({
         </button>
       </div>
 
-      <div className="flex items-center gap-2 text-text-secondary text-body shrink-0">
+      <div className="flex items-center gap-2 text-fg-muted text-body shrink-0">
         <WorkbenchReaderThemePicker
           value={markdownBackgroundTheme}
           onChange={setMarkdownBackgroundTheme}
         />
-        <div className="flex items-center p-0.5 bg-black/5 reader-dark:bg-white/10 rounded-lg border border-black/5 reader-dark:border-white/10">
+        <div className="flex items-center p-0.5 bg-surface-hover rounded-lg border border-border-subtle">
           <button
             type="button"
             disabled={largeDocument}
             onClick={() => setEditorMode('wysiwyg')}
             className={`px-2.5 py-1 rounded-md text-body font-medium transition-all ${
               editorMode === 'wysiwyg'
-                ? 'bg-white reader-dark:bg-[#323232] text-primary reader-dark:text-blue-300 shadow-sm'
-                : 'text-text-secondary hover:text-text-primary'
+                ? 'bg-surface-elevated text-primary shadow-sm'
+                : 'text-fg-muted hover:text-fg-primary'
             } disabled:cursor-not-allowed disabled:opacity-40`}
             title={largeDocument ? '超过 2MB 的文档固定使用源码模式' : '预览模式'}
           >
@@ -486,8 +481,8 @@ export default function WorkbenchSourceToolbar({
             onClick={() => setEditorMode('source')}
             className={`px-2.5 py-1 rounded-md text-body font-medium transition-all ${
               editorMode === 'source'
-                ? 'bg-white reader-dark:bg-[#323232] text-primary reader-dark:text-blue-300 shadow-sm'
-                : 'text-text-secondary hover:text-text-primary'
+                ? 'bg-surface-elevated text-primary shadow-sm'
+                : 'text-fg-muted hover:text-fg-primary'
             }`}
             title="原始 Markdown 源码模式"
           >

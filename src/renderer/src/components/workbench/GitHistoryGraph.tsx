@@ -1,8 +1,8 @@
 import type { GitGraphRow } from '../../utils/gitGraphLayout'
 import { GIT_GRAPH_LANE_WIDTH, GIT_GRAPH_ROW_HEIGHT } from '../../utils/gitGraphLayout'
 
-const PUSHED_COLOR_CLASS = 'text-slate-400 dark:text-slate-500'
-const UNPUSHED_COLOR_CLASS = 'text-amber-500 dark:text-amber-400'
+const PUSHED_COLOR_CLASS = 'text-fg-subtle'
+const UNPUSHED_COLOR_CLASS = 'text-warning'
 
 const NODE_Y = GIT_GRAPH_ROW_HEIGHT / 2
 

@@ -17,12 +17,12 @@ import { MARKDOWN_EXTENSIONS, type WorkbenchFileNode } from '../../../../../shar
 const TRAILING_PUNCT_RE = /[.,;:!?)\]'’”）】]+$/u
 
 const INLINE_CODE_CLASS =
-  'px-1.5 py-0.5 mx-0.5 rounded bg-slate-100 text-slate-800 font-mono text-caption border border-slate-200/70 inline-block max-w-full break-all align-baseline dark:bg-white/10 dark:text-slate-200 dark:border-white/10'
+  'px-1.5 py-0.5 mx-0.5 rounded bg-surface-hover text-fg-primary font-mono text-caption border border-border-subtle inline-block max-w-full break-all align-baseline'
 
 /**
  * 目录 chip 用文件夹图标（与 @ 菜单一致），文件按扩展名走 FileChipIcon。
- * onPrimary 用于蓝色用户气泡场景：文件树的 md 图标本色 text-blue-500(#3b82f6)
- * 与气泡底色完全相同会直接隐形，取同色系浅蓝保持色调一致又能在蓝底上辨识。
+ * onPrimary 用于实色主按钮/用户气泡场景：图标与正文统一消费 on-fill，
+ * 避免文件类型色与气泡底色冲突。
  */
 const renderFileChipIcon = (
   absPath: string,
@@ -31,17 +31,17 @@ const renderFileChipIcon = (
   onPrimary?: boolean
 ): JSX.Element => {
   if (isDirectory) {
-    return <AppIcon name="folder" size="1em" className="shrink-0 text-amber-500" />
+    return <AppIcon name="folder" size="1em" className={`shrink-0 ${onPrimary ? 'text-on-fill' : 'text-warning'}`} />
   }
   if (onPrimary) {
     const dot = name.lastIndexOf('.')
     const ext = dot !== -1 ? name.slice(dot).toLowerCase() : ''
     // 同色系浅色变体：mindmap 蓝紫底气泡内用浅 indigo，避免深色图标隐身
     if (name.toLowerCase().endsWith('.mindmap.md')) {
-      return <AppIcon name="diagram_flow_horizontal" size="1em" className="shrink-0 text-indigo-200" />
+      return <AppIcon name="diagram_flow_horizontal" size="1em" className="shrink-0 text-on-fill" />
     }
     if (MARKDOWN_EXTENSIONS.has(ext)) {
-      return <AppIcon name="description" size="1em" className="shrink-0 text-blue-200" />
+      return <AppIcon name="description" size="1em" className="shrink-0 text-on-fill" />
     }
   }
   return <FileChipIcon absPath={absPath} name={name} />
@@ -205,14 +205,14 @@ export function InlineMentionText({ text, cwd, tone = 'on-primary' }: InlineMent
           title={`/skill:${seg.value}`}
           className={
             isOnPrimary
-              ? 'mx-0.5 inline-flex items-center gap-1 rounded-md border border-white/25 bg-white/[0.18] px-1.5 py-0.5 align-baseline leading-none font-medium text-white'
-              : 'mx-0.5 inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary-fill/10 px-1.5 py-0.5 align-baseline leading-none font-medium text-primary dark:border-primary/35 dark:bg-primary-fill/20 dark:text-blue-300'
+              ? 'mx-0.5 inline-flex items-center gap-1 rounded-md border border-on-fill/25 bg-on-fill/[0.18] px-1.5 py-0.5 align-baseline leading-none font-medium text-on-fill'
+              : 'mx-0.5 inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary-fill/10 px-1.5 py-0.5 align-baseline leading-none font-medium text-primary'
           }
         >
           <AppIcon
             name="bolt"
             size="1em"
-            className={`shrink-0 ${isOnPrimary ? 'text-blue-100' : 'text-primary dark:text-blue-300'}`}
+            className={`shrink-0 ${isOnPrimary ? 'text-on-fill' : 'text-primary'}`}
           />
           <span>{seg.value}</span>
         </span>
@@ -238,15 +238,15 @@ export function InlineMentionText({ text, cwd, tone = 'on-primary' }: InlineMent
         title={abs}
         className={`group mx-0.5 -my-0.5 inline-flex items-center gap-1 rounded px-1 py-0.5 align-baseline font-normal transition-colors [&_img]:saturate-[1.1] ${
           isOnPrimary
-            ? 'text-white hover:bg-white/[0.12]'
-            : 'text-text-primary hover:bg-primary-fill/10 dark:text-neutral-100 dark:hover:bg-primary-fill/20'
+            ? 'text-on-fill hover:bg-on-fill/[0.12]'
+            : 'text-fg-primary hover:bg-primary-fill/10'
         }`}
       >
         {renderFileChipIcon(abs, name, isDirectory, isOnPrimary)}
         <span
           className={`max-w-52 truncate underline decoration-1 underline-offset-[3px] ${
             isOnPrimary
-              ? 'decoration-white/[0.45] group-hover:decoration-white/[0.85]'
+              ? 'decoration-on-fill/[0.45] group-hover:decoration-on-fill/[0.85]'
               : 'decoration-primary/40 group-hover:decoration-primary/80'
           }`}
         >

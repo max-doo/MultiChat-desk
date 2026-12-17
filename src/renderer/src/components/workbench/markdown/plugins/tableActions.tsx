@@ -179,8 +179,8 @@ function TableHandleMenuContent({ editor, handles, orientation, anchorRect, onCl
   }, [editor, block, onClose])
 
   const itemClass =
-    'w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/5 transition-colors'
-  const dividerClass = 'my-1 border-t border-black/5 reader-dark:border-white/5'
+    'w-full text-left px-3 py-2 text-sm text-fg-primary hover:bg-surface-subtle transition-colors'
+  const dividerClass = 'my-1 border-t border-border-subtle'
 
   const insertLabels: [string, 'above' | 'below' | 'left' | 'right'][] =
     orientation === 'row'
@@ -302,8 +302,8 @@ function MarkdownTableHandle({
         data-mc-table-handle={orientation}
         className={`h-5 w-5 flex items-center justify-center rounded-md border shadow-sm select-none transition-colors ${
           menuOpen || dragging
-            ? 'border-black/[0.16] bg-black/[0.06] reader-dark:border-white/25 reader-dark:bg-white/10'
-            : 'border-black/[0.08] bg-white/90 hover:border-black/[0.14] hover:bg-white reader-dark:border-white/10 reader-dark:bg-gray-800/90 reader-dark:hover:border-white/20 reader-dark:hover:bg-gray-800'
+            ? 'border-border-strong bg-surface-hover'
+            : 'border-border-subtle bg-surface-panel hover:border-border-strong hover:bg-surface-solid'
         } ${draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'}`}
         onClick={() => {
           if (menuOpen) {
@@ -478,7 +478,7 @@ function MarkdownTableExtendButton({
       type="button"
       aria-label={isRows ? '添加行，按住拖拽批量添加' : '添加列，按住拖拽批量添加'}
       data-mc-table-extend={orientation}
-      className={`flex items-center justify-center rounded-md border shadow-sm select-none transition-colors border-black/[0.08] bg-white/90 hover:border-black/[0.14] hover:bg-black/[0.04] reader-dark:border-white/10 reader-dark:bg-gray-800/90 reader-dark:hover:border-white/20 reader-dark:hover:bg-gray-800 text-text-secondary hover:text-text-primary ${
+      className={`flex items-center justify-center rounded-md border shadow-sm select-none transition-colors border-border-subtle bg-surface-panel hover:border-border-strong hover:bg-surface-hover text-fg-muted hover:text-fg-primary ${
         isRows ? 'w-full h-3.5 my-0.5' : 'h-full w-3.5 mx-0.5'
       }`}
       onMouseDown={onMouseDown}

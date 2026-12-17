@@ -164,7 +164,7 @@ export function MermaidLightbox({
   return createPortal(
     <div
     {...readerScopeAttributes}
-    className="fixed inset-0 z-modal flex items-center justify-center bg-black/75 select-none no-drag"
+    className="fixed inset-0 z-modal flex items-center justify-center bg-overlay-scrim select-none no-drag"
       onClick={(event) => {
         if (event.target === event.currentTarget && !movedRef.current) {
           onClose()
@@ -178,7 +178,7 @@ export function MermaidLightbox({
         onClick={onClose}
         title="关闭 (Esc)"
         aria-label="关闭大图"
-        className="fixed top-4 right-4 z-10 w-9 h-9 flex items-center justify-center rounded-full bg-black/50 text-white/90 hover:bg-black/70 hover:text-white transition-colors"
+        className="fixed top-4 right-4 z-10 w-9 h-9 flex items-center justify-center rounded-full bg-overlay-control text-overlay-fg hover:bg-overlay-control-hover hover:text-overlay-fg-strong transition-colors"
       >
         <AppIcon name="close" size={20} />
       </button>
@@ -207,9 +207,7 @@ export function MermaidLightbox({
             transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
             transformOrigin: 'center center'
           }}
-          className={`inline-block rounded-xl p-6 shadow-2xl transition-transform duration-75 ${
-            theme === 'dark' ? 'bg-neutral-900 border border-white/10' : 'bg-white border border-neutral-200'
-          }`}
+          className="reader-canvas-surface inline-block rounded-xl p-6 shadow-2xl transition-transform duration-75 border border-border-subtle"
           onClick={(event) => event.stopPropagation()}
         >
           <div
@@ -221,7 +219,8 @@ export function MermaidLightbox({
 
       {/* 底部居中悬浮胶囊工具栏 */}
       <div
-        className="fixed bottom-5 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 rounded-full bg-neutral-900/85 px-3 py-1.5 text-white shadow-float border border-white/10"
+        data-reader-toolbar="dark"
+        className="fixed bottom-5 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 rounded-full bg-surface-elevated/90 px-3 py-1.5 text-fg-primary shadow-float border border-border-subtle"
         onClick={(event) => event.stopPropagation()}
       >
         <button
@@ -229,11 +228,11 @@ export function MermaidLightbox({
           onClick={() => setScale((prev) => clampScale(prev / ZOOM_STEP))}
           title="缩小"
           aria-label="缩小"
-          className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/15 transition-colors"
+          className="w-7 h-7 flex items-center justify-center rounded-full text-fg-secondary hover:bg-surface-hover hover:text-fg-primary transition-colors"
         >
           <AppIcon name="zoom_out" size={16} />
         </button>
-        <span className="min-w-[44px] text-center text-label tabular-nums text-white/90">
+        <span className="min-w-[44px] text-center text-label tabular-nums text-fg-secondary">
           {Math.round(scale * 100)}%
         </span>
         <button
@@ -241,7 +240,7 @@ export function MermaidLightbox({
           onClick={() => setScale((prev) => clampScale(prev * ZOOM_STEP))}
           title="放大"
           aria-label="放大"
-          className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/15 transition-colors"
+          className="w-7 h-7 flex items-center justify-center rounded-full text-fg-secondary hover:bg-surface-hover hover:text-fg-primary transition-colors"
         >
           <AppIcon name="zoom_in" size={16} />
         </button>
@@ -250,27 +249,27 @@ export function MermaidLightbox({
           onClick={resetView}
           title="重置视图 (100%)"
           aria-label="重置视图"
-          className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/15 transition-colors"
+          className="w-7 h-7 flex items-center justify-center rounded-full text-fg-secondary hover:bg-surface-hover hover:text-fg-primary transition-colors"
         >
           <AppIcon name="restart_alt" size={16} />
         </button>
 
-        <div className="mx-1 h-4 w-px bg-white/15" />
+        <div className="mx-1 h-4 w-px bg-surface-active" />
 
         <button
           type="button"
           onClick={handleCopySource}
           title="复制 Mermaid 源码"
-          className="flex items-center gap-1.5 px-2.5 h-7 rounded-full text-label hover:bg-white/15 transition-colors"
+          className="flex items-center gap-1.5 px-2.5 h-7 rounded-full text-label text-fg-secondary hover:bg-surface-hover hover:text-fg-primary transition-colors"
         >
-          <AppIcon name={copied ? 'check' : 'content_copy'} size={14} className={copied ? 'text-emerald-400' : ''} />
+          <AppIcon name={copied ? 'check' : 'content_copy'} size={14} className={copied ? 'text-success' : ''} />
           <span>{copied ? '已复制' : '复制源码'}</span>
         </button>
         <button
           type="button"
           onClick={handleDownloadSvg}
           title="导出 SVG 文件"
-          className="flex items-center gap-1.5 px-2.5 h-7 rounded-full text-label hover:bg-white/15 transition-colors"
+          className="flex items-center gap-1.5 px-2.5 h-7 rounded-full text-label text-fg-secondary hover:bg-surface-hover hover:text-fg-primary transition-colors"
         >
           <AppIcon name="download" size={14} />
           <span>导出 SVG</span>

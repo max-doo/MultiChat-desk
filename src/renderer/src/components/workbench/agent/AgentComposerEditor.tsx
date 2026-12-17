@@ -501,7 +501,7 @@ export const AgentComposerEditor = forwardRef<AgentComposerEditorHandle, AgentCo
     return (
       <div className="relative">
         {!value && (
-          <div className="pointer-events-none absolute inset-x-0 top-0 text-body leading-relaxed text-text-secondary/70 select-none">
+          <div className="pointer-events-none absolute inset-x-0 top-0 text-body leading-relaxed text-fg-muted/70 select-none">
             {placeholder}
           </div>
         )}
@@ -514,7 +514,7 @@ export const AgentComposerEditor = forwardRef<AgentComposerEditorHandle, AgentCo
           onCompositionEnd={handleCompositionEnd}
           onKeyDown={handleKeyDownInternal}
           onPaste={handlePasteInternal}
-          className={`w-full bg-transparent border-none outline-none text-body leading-relaxed text-text-primary font-normal select-text min-h-[48px] max-h-[140px] overflow-y-auto whitespace-pre-wrap break-words ${
+          className={`w-full bg-transparent border-none outline-none text-body leading-relaxed text-fg-primary font-normal select-text min-h-[48px] max-h-[140px] overflow-y-auto whitespace-pre-wrap break-words ${
             disabled ? 'cursor-not-allowed opacity-60' : 'cursor-text'
           }`}
           style={{ userSelect: 'text' }}
@@ -525,7 +525,7 @@ export const AgentComposerEditor = forwardRef<AgentComposerEditorHandle, AgentCo
             return createPortal(
               <span
                 title={skill?.description ? `/${token} — ${skill.description}` : `/skill:${token}`}
-                className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary-fill/10 px-1.5 py-0.5 align-baseline leading-none font-medium text-primary select-none transition-colors hover:bg-primary-fill/15 dark:border-primary/30 dark:bg-primary-fill/20 dark:text-blue-300 dark:hover:bg-primary-fill/25"
+                className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary-fill/10 px-1.5 py-0.5 align-baseline leading-none font-medium text-primary select-none transition-colors hover:bg-primary-fill/15"
               >
                 <AppIcon name="bolt" size="1em" className="shrink-0" />
                 <span className="truncate max-w-52">{token}</span>
@@ -533,7 +533,7 @@ export const AgentComposerEditor = forwardRef<AgentComposerEditorHandle, AgentCo
                   type="button"
                   tabIndex={-1}
                   aria-label="移除 Skill"
-                  className="-mr-0.5 flex items-center justify-center rounded p-px text-primary/70 transition-colors hover:text-primary dark:text-blue-300/70 dark:hover:text-blue-200"
+                  className="-mr-0.5 flex items-center justify-center rounded p-px text-primary/70 transition-colors hover:text-primary"
                   onMouseDown={(e) => {
                     e.preventDefault()
                     e.stopPropagation()
@@ -555,7 +555,7 @@ export const AgentComposerEditor = forwardRef<AgentComposerEditorHandle, AgentCo
               variant="pill"
               icon={
                 isDirectory ? (
-                  <AppIcon name="folder" size="1em" className="shrink-0 text-amber-500" />
+                  <AppIcon name="folder" size="1em" className="shrink-0 text-warning" />
                 ) : (
                   <FileChipIcon absPath={abs} name={name} />
                 )
@@ -567,7 +567,7 @@ export const AgentComposerEditor = forwardRef<AgentComposerEditorHandle, AgentCo
                 type="button"
                 tabIndex={-1}
                 aria-label="移除文件引用"
-                className="-mr-0.5 flex items-center justify-center rounded p-px text-text-secondary/70 transition-colors hover:text-text-primary dark:hover:text-gray-100"
+                className="-mr-0.5 flex items-center justify-center rounded p-px text-fg-muted/70 transition-colors hover:text-fg-primary"
                 onMouseDown={(e) => {
                   e.preventDefault()
                   e.stopPropagation()

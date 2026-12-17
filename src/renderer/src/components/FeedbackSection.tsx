@@ -8,7 +8,7 @@ interface FeedbackSectionProps {
 }
 
 const secondaryActionClass =
-  'flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3 text-label font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/5'
+  'flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-subtle px-3 text-label font-medium text-fg-primary transition-colors hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50'
 
 /**
  * 设置页 - 关于分页内嵌飞书反馈问卷区块。
@@ -121,8 +121,8 @@ export default function FeedbackSection({ active }: FeedbackSectionProps): JSX.E
         <div className="flex min-w-0 items-center gap-3">
           <AppIcon name="add_comment" size={20} className="shrink-0 text-primary" />
           <div className="min-w-0">
-            <div className="text-body font-medium text-text-primary">反馈建议与问题提交</div>
-            <div className="mt-0.5 text-caption text-text-secondary">
+            <div className="text-body font-medium text-fg-primary">反馈建议与问题提交</div>
+            <div className="mt-0.5 text-caption text-fg-muted">
               直接在下方填写飞书问卷，或通过系统浏览器打开提交
             </div>
           </div>
@@ -155,21 +155,21 @@ export default function FeedbackSection({ active }: FeedbackSectionProps): JSX.E
       </div>
 
       {externalError && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-label text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+        <div className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-label text-danger">
           {externalError}
         </div>
       )}
 
       {!hasUrl ? (
-        <div className="flex h-48 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-black/10 bg-white/40 px-4 text-center dark:border-white/10 dark:bg-white/5">
-          <AppIcon name="link" size={20} className="text-text-secondary" />
-          <div className="text-body font-medium text-text-primary">飞书问卷链接待配置</div>
-          <p className="max-w-md text-caption text-text-secondary">
+        <div className="flex h-48 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle bg-surface-subtle px-4 text-center">
+          <AppIcon name="link" size={20} className="text-fg-muted" />
+          <div className="text-body font-medium text-fg-primary">飞书问卷链接待配置</div>
+          <p className="max-w-md text-caption text-fg-muted">
             提供问卷地址后，将在此区域直接内嵌飞书问卷表单并支持右上角浏览器直达。
           </p>
         </div>
       ) : (
-        <div className="relative h-[720px] w-full overflow-hidden rounded-lg border border-black/10 bg-white dark:border-white/10 dark:bg-gray-900">
+        <div className="relative h-[720px] w-full overflow-hidden rounded-lg border border-border-subtle bg-surface-solid">
           {shouldMountWebview && (
             <webview
               ref={webviewRef}
@@ -181,18 +181,18 @@ export default function FeedbackSection({ active }: FeedbackSectionProps): JSX.E
           )}
 
           {isLoading && !loadError && (
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-white/85 backdrop-blur-sm dark:bg-gray-900/85">
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-surface-solid/85 backdrop-blur-sm">
               <AppIcon name="progress_activity" size={20} className="animate-spin text-primary" />
-              <span className="text-label text-text-secondary">正在加载飞书问卷…</span>
+              <span className="text-label text-fg-muted">正在加载飞书问卷…</span>
             </div>
           )}
 
           {loadError && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-white/95 px-6 text-center dark:bg-gray-900/95">
-              <AppIcon name="cloud_off" size={24} className="text-text-secondary" />
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-surface-solid/95 px-6 text-center">
+              <AppIcon name="cloud_off" size={24} className="text-fg-muted" />
               <div className="space-y-1">
-                <div className="text-body font-medium text-text-primary">问卷页面加载失败</div>
-                <p className="text-caption text-text-secondary">{loadError}</p>
+                <div className="text-body font-medium text-fg-primary">问卷页面加载失败</div>
+                <p className="text-caption text-fg-muted">{loadError}</p>
               </div>
               <div className="flex items-center gap-2">
                 <button type="button" onClick={handleReload} className={secondaryActionClass}>
@@ -204,7 +204,7 @@ export default function FeedbackSection({ active }: FeedbackSectionProps): JSX.E
                   onClick={() => {
                     void handleOpenExternal()
                   }}
-                  className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-primary-fill px-3 text-label font-medium text-white transition-opacity hover:opacity-90"
+                  className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-primary-fill px-3 text-label font-medium text-on-fill transition-opacity hover:opacity-90"
                 >
                   <AppIcon name="open_in_new" size={14} />
                   <span>在浏览器中打开</span>

@@ -2,8 +2,7 @@
  * bnTheme.css —— BlockNote 内核视觉对齐层（既定编辑器观感 1:1 复刻）。
  *
  * 覆盖对象：
- * 1. `--bn-*` 变量：编辑器底色透明（透出画布主题）、文字色继承宿主（复刻目标
- *    ContentEditable text-text-primary 行为），画布主题色接管 light/sepia/green/dark；
+ * 1. `--bn-*` 变量：编辑器底色透明并继承最近阅读边界的语义文字色；
  * 2. 基础排版：text-body-lg（16px/1.7），对齐 DESIGN.md 编辑器大正文 token；
  * 3. 块间距：BN 默认 padding 3px 0 无法满足「折叠 margin」体系，改在
  *    .bn-block-outer 上按类型给 margin（margin collapse 在普通流内自然成立，
@@ -14,9 +13,8 @@
  * 6. 空文档占位提示：复刻目标绝对定位灰字观感（BN 内核级 block 占位见
  *    MarkdownEditor.tsx 的 placeholders 选项，本层负责观感与兜底文案）。
  *
- * 主题通道：`[data-reader-scope][data-reader-theme='dark']`（暗色语义）与
- * `data-reader-canvas`（paper/sepia/green/dark 表面）。复刻目标对各表面均有
- * 逐块覆盖，本层按同一矩阵复刻。
+ * 所有界面颜色只消费 themeTokens.css 的角色变量。应用外观、阅读极性和纸张材质
+ * 由最近的主题边界解析，本文件不维护主题分支或独立色表。
  */
 
 /* 前置依赖：@blocknote/react/style.css（core 编辑器 DOM 样式 + react 组件样式的官方
@@ -27,7 +25,7 @@
  * 经 CSS @import 置顶引入而非 TS import：层叠顺序由 CSS 规范保证（本层全部覆盖规则
  * 天然在其后），不依赖 TS 模块图执行顺序。
  */
-@import '@blocknote/react/style.css';
+@import "@blocknote/react/style.css";
 
 /* ================================ 基础排版与变量 ================================ */
 
@@ -40,56 +38,26 @@
   --bn-colors-editor-background: transparent;
   --bn-colors-editor-text: inherit;
   /* 侧菜单图标用次要文字色（复刻目标拖拽把手灰调） */
-  --bn-colors-side-menu: #a3a3a3;
+  --bn-colors-side-menu: rgb(var(--color-fg-subtle-rgb));
 }
 
 .mc-bn-root .bn-editor {
   background-color: transparent;
-  /* BN 在 .bn-root 上自带 --bn-colors-editor-text:#3f3f3f，父层变量覆盖不到；
-     浅色三主题统一近黑正文色，避免不同画布切换出蓝灰 tint */
-  color: #111111;
+  /* BN 会在 .bn-root 上写入默认字色，这里显式接回当前主题边界。 */
+  color: rgb(var(--color-fg-primary-rgb));
 }
 
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-editor:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-editor:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-.wb-reader-canvas[data-reader-canvas='dark'] .mc-bn-root .bn-editor:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: #e5e5e5;
-}
+
 
 /* ================================ md 编辑区菜单实色底 ================================
  * 编辑区内全部菜单/弹层（右键、slash、侧菜单、表格、图片、链接、公式、脚注、
  * 工具栏下拉）统一实色白底，不使用 liquid-glass-menu 的半透明+backdrop 模糊。
  * 注意：这些浮层多数 portal 到 document.body，类必须全局可用、不依赖 .mc-bn-root 祖先。
- * 暗色沿用 liquid-glass-menu 的探测方式：元素位于
- * [data-reader-scope][data-reader-theme='dark'] 内，或其 portal 根节点自带该属性。 */
+ * 颜色由最近的语义主题边界解析；应用根节点和 portal 根节点都可以提供变量。 */
 .md-solid-menu {
-  background: #ffffff;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  box-shadow:
-    0 0 0 1px rgba(38, 38, 38, 0.045),
-    0 16px 36px -10px rgba(38, 38, 38, 0.16),
-    0 6px 14px -4px rgba(59, 130, 246, 0.06);
-}
-
-[data-reader-scope][data-reader-theme='dark'] .md-solid-menu:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-.md-solid-menu[data-reader-scope][data-reader-theme='dark'] {
-  background: #262626;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.4),
-    0 20px 44px -10px rgba(0, 0, 0, 0.62);
-}
-
-/* 弹层内文字色：text-text-primary/secondary 是固定色 token，暗黑菜单内
-   需显式反转（取值与 [data-reader-scope][data-reader-theme='dark'] 体系一致）。
-   弹层 portal 到 body 时 [data-reader-scope][data-reader-theme='dark'] 由弹层根元素自挂，故选择器同时覆盖两种上下文。 */
-.md-solid-menu[data-reader-scope][data-reader-theme='dark'] .text-text-primary:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .md-solid-menu .text-text-primary:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: #e5e5e5;
-}
-.md-solid-menu[data-reader-scope][data-reader-theme='dark'] .text-text-secondary:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .md-solid-menu .text-text-secondary:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: #a3a3a3;
+  background: var(--solid-menu-bg);
+  border: 1px solid var(--solid-menu-border);
+  box-shadow: var(--solid-menu-shadow);
 }
 
 /* BN 默认 .bn-editor padding-inline 54px 是给原生侧栏/宽边距观感预留的；
@@ -153,25 +121,25 @@
 }
 
 /* 列表 / checklist：复刻目标 li margin 0、行高自成间距（margin 折叠后与段落 8px） */
-.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='bulletListItem']),
-.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='numberedListItem']),
-.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='checkListItem']) {
+.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="bulletListItem"]),
+.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="numberedListItem"]),
+.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="checkListItem"]) {
   margin-bottom: 0;
 }
 
 /* 引用：复刻目标 quote margin 0 0 10px */
-.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='quote']) {
+.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="quote"]) {
   margin-bottom: 10px;
 }
 
 /* 高亮块（callout/GFM alert）：卡片自成间距，上下 10px 与引用同口径 */
-.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='callout']) {
+.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="callout"]) {
   margin-top: 6px;
   margin-bottom: 10px;
 }
 
 /* 代码块：复刻目标 margin 8px 0 */
-.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='codeBlock']) {
+.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="codeBlock"]) {
   margin-top: 8px;
   margin-bottom: 8px;
 }
@@ -180,20 +148,20 @@
    margin 0 0 5px / Notion ≈6-8px 含行距）：通配段距叠加行距半值视觉空白
    ≈12.8px 明显偏松。上方 0 与段落折叠取 8px（行距垫后 ≈13px）、下方 4px
    （行距垫后 ≈9px），上下平衡——0/2px 实测表格下缘几乎贴上后文，过挤 */
-.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='table']) {
+.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="table"]) {
   margin-top: 0;
   margin-bottom: 4px;
 }
 
 /* 分割线（自定义 hr 块）：复刻目标 hr margin 1.5em 0（16px 基准 → 24px） */
-.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='hr']) {
+.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="hr"]) {
   margin-top: 24px;
   margin-bottom: 24px;
 }
 
 /* 自定义 hr 的渲染节点是 .bn-block-content 的 flex 子项；官方 divider 依赖
    `flex: 1` 撑满行宽，这里同样补上，否则宽度塌缩为 0，分隔线不可见。 */
-.mc-bn-root .bn-block-content[data-content-type='hr'] .PlaygroundEditorTheme__hr {
+.mc-bn-root .bn-block-content[data-content-type="hr"] .PlaygroundEditorTheme__hr {
   flex: 1;
   /* 编辑器内块间距统一由 .bn-block-outer 外层 margin 承载（见上文 hr 24px 规则）；
      index.css 的 1.5em 是给静态渲染面的，flex 容器内 margin 不折叠，
@@ -203,7 +171,7 @@
 
 /* 脚注定义：复刻目标 margin 4px 0（FootnoteDefRender 复用 PlaygroundEditorTheme 类，
    但 margin 在 BN 结构里由外层承载——内层 flex 不折叠，双写归一到这里） */
-.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='footnoteDef']) {
+.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="footnoteDef"]) {
   margin-top: 4px;
   margin-bottom: 4px;
 }
@@ -223,31 +191,31 @@
    h3: 1.2em×1.25em 顶 / 0.4em×1.25em 底 → 24px / 8px
    h4: 1em×1.12em 顶 / 0.3em×1.12em 底 → 17.9px / 5.4px
    h5/h6: 1em 顶 / 0.3em 底 → 16px / 4.8px */
-.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='heading'][data-level='1']),
-.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='heading']:not([data-level])) {
+.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="heading"][data-level="1"]),
+.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="heading"]:not([data-level])) {
   margin-top: 38.4px;
   margin-bottom: 12.8px;
 }
-.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='heading'][data-level='2']) {
+.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="heading"][data-level="2"]) {
   margin-top: 33.6px;
   margin-bottom: 12px;
 }
-.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='heading'][data-level='3']) {
+.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="heading"][data-level="3"]) {
   margin-top: 24px;
   margin-bottom: 8px;
 }
-.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='heading'][data-level='4']) {
+.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="heading"][data-level="4"]) {
   margin-top: 17.9px;
   margin-bottom: 5.4px;
 }
-.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='heading'][data-level='5']),
-.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='heading'][data-level='6']) {
+.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="heading"][data-level="5"]),
+.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="heading"][data-level="6"]) {
   margin-top: 16px;
   margin-bottom: 4.8px;
 }
 
 /* 文档开头标题不吃段前距（复刻目标 h1-h6:first-child margin-top 0） */
-.mc-bn-root .bn-block-group > .bn-block-outer:first-child:has(> .bn-block > .bn-block-content[data-content-type='heading']) {
+.mc-bn-root .bn-block-group > .bn-block-outer:first-child:has(> .bn-block > .bn-block-content[data-content-type="heading"]) {
   margin-top: 0;
 }
 
@@ -270,38 +238,38 @@
  * - `data-prev-type` 系动画投影（animations:false 已禁用），:not() 恒真，消费链恒定生效。
  * - padding-top 由上方「块间距体系」的 padding:0 规则清零（与 BN 定义点同层同特异性、后写获胜）。
  */
-.mc-bn-root .bn-block-content[data-content-type='heading'] {
+.mc-bn-root .bn-block-content[data-content-type="heading"] {
   padding-top: 0;
   line-height: 1.4;
 }
 
-.mc-bn-root.mc-bn-root.mc-bn-root.mc-bn-root .bn-block-content[data-content-type='heading'] {
+.mc-bn-root.mc-bn-root.mc-bn-root.mc-bn-root .bn-block-content[data-content-type="heading"] {
   font-weight: 600;
 }
 
-.mc-bn-root .bn-block-content[data-content-type='heading'][data-level='1'],
-.mc-bn-root .bn-block-content[data-content-type='heading']:not([data-level]) {
+.mc-bn-root .bn-block-content[data-content-type="heading"][data-level="1"],
+.mc-bn-root .bn-block-content[data-content-type="heading"]:not([data-level]) {
   --level: 1.8em;
   line-height: 1.3;
-  color: rgb(5, 5, 5);
+  color: rgb(var(--color-fg-primary-rgb));
   padding-bottom: 6px;
-  border-bottom: 1px solid rgb(229, 229, 229);
+  border-bottom: 1px solid rgb(var(--color-border-rgb));
 }
-.mc-bn-root .bn-block-content[data-content-type='heading'][data-level='2'] {
+.mc-bn-root .bn-block-content[data-content-type="heading"][data-level="2"] {
   --level: 1.5em;
   line-height: 1.3;
-  color: rgb(5, 5, 5);
+  color: rgb(var(--color-fg-primary-rgb));
   padding-bottom: 4px;
-  border-bottom: 1px solid rgb(240, 242, 245);
+  border-bottom: 1px solid rgb(var(--color-border-subtle-rgb) / var(--color-border-subtle-alpha));
 }
-.mc-bn-root .bn-block-content[data-content-type='heading'][data-level='3'] {
+.mc-bn-root .bn-block-content[data-content-type="heading"][data-level="3"] {
   --level: 1.25em;
 }
-.mc-bn-root .bn-block-content[data-content-type='heading'][data-level='4'] {
+.mc-bn-root .bn-block-content[data-content-type="heading"][data-level="4"] {
   --level: 1.12em;
 }
-.mc-bn-root .bn-block-content[data-content-type='heading'][data-level='5'],
-.mc-bn-root .bn-block-content[data-content-type='heading'][data-level='6'] {
+.mc-bn-root .bn-block-content[data-content-type="heading"][data-level="5"],
+.mc-bn-root .bn-block-content[data-content-type="heading"][data-level="6"] {
   --level: 1em;
 }
 
@@ -311,7 +279,8 @@
  * （core/extensions/SideMenu/dragging.ts Bn()）——脱离 .mc-bn-root 与
  * [data-reader-scope][data-reader-theme] 祖先链，本层全部复刻规则失效：标题掉回 BN 默认 --level
  * （3em/2em/1.3em 巨字）且字体退化为 Inter。预览克隆会保留 .bn-root 的类与
- * data-color-scheme 属性（cloneNode(false) 复制 attribute），故按此键控暗色变体。
+ * data-color-scheme 属性（cloneNode(false) 复制 attribute）；预览内容消费复制出的
+ * 语义变量，不再按属性另写一套色表。
  * 只复刻预览可见项：字族/行高/块 padding、标题字号字重颜色边框、引用、代码底、
  * 行内 code/mark；块间距在单块预览中不可见，不做。
  * 特异性工程与正文同口径：font-size 走 --level 变量劫持，font-weight 用
@@ -332,54 +301,54 @@
   padding: 0;
   transition: none;
 }
-.bn-drag-preview .bn-block-content[data-content-type='heading'] {
+.bn-drag-preview .bn-block-content[data-content-type="heading"] {
   padding-top: 0;
   line-height: 1.4;
 }
-.bn-drag-preview.bn-drag-preview.bn-drag-preview.bn-drag-preview .bn-block-content[data-content-type='heading'] {
+.bn-drag-preview.bn-drag-preview.bn-drag-preview.bn-drag-preview .bn-block-content[data-content-type="heading"] {
   font-weight: 600;
 }
-.bn-drag-preview .bn-block-content[data-content-type='heading'][data-level='1'],
-.bn-drag-preview .bn-block-content[data-content-type='heading']:not([data-level]) {
+.bn-drag-preview .bn-block-content[data-content-type="heading"][data-level="1"],
+.bn-drag-preview .bn-block-content[data-content-type="heading"]:not([data-level]) {
   --level: 1.8em;
   line-height: 1.3;
-  color: rgb(5, 5, 5);
+  color: rgb(var(--color-fg-primary-rgb));
   padding-bottom: 6px;
-  border-bottom: 1px solid rgb(229, 229, 229);
+  border-bottom: 1px solid rgb(var(--color-border-rgb));
 }
-.bn-drag-preview .bn-block-content[data-content-type='heading'][data-level='2'] {
+.bn-drag-preview .bn-block-content[data-content-type="heading"][data-level="2"] {
   --level: 1.5em;
   line-height: 1.3;
-  color: rgb(5, 5, 5);
+  color: rgb(var(--color-fg-primary-rgb));
   padding-bottom: 4px;
-  border-bottom: 1px solid rgb(240, 242, 245);
+  border-bottom: 1px solid rgb(var(--color-border-subtle-rgb) / var(--color-border-subtle-alpha));
 }
-.bn-drag-preview .bn-block-content[data-content-type='heading'][data-level='3'] {
+.bn-drag-preview .bn-block-content[data-content-type="heading"][data-level="3"] {
   --level: 1.25em;
 }
-.bn-drag-preview .bn-block-content[data-content-type='heading'][data-level='4'] {
+.bn-drag-preview .bn-block-content[data-content-type="heading"][data-level="4"] {
   --level: 1.12em;
 }
-.bn-drag-preview .bn-block-content[data-content-type='heading'][data-level='5'],
-.bn-drag-preview .bn-block-content[data-content-type='heading'][data-level='6'] {
+.bn-drag-preview .bn-block-content[data-content-type="heading"][data-level="5"],
+.bn-drag-preview .bn-block-content[data-content-type="heading"][data-level="6"] {
   --level: 1em;
 }
-.bn-drag-preview .bn-block-content[data-content-type='quote'] blockquote {
+.bn-drag-preview .bn-block-content[data-content-type="quote"] blockquote {
   margin: 0;
   padding-left: 16px;
-  color: rgb(101, 103, 107);
-  border-left: 4px solid rgb(206, 208, 212);
+  color: rgb(var(--color-fg-muted-rgb));
+  border-left: 4px solid rgb(var(--color-border-strong-rgb) / var(--color-border-strong-alpha));
   font-style: normal;
 }
-.bn-drag-preview .bn-block-content[data-content-type='codeBlock'] {
+.bn-drag-preview .bn-block-content[data-content-type="codeBlock"] {
   color: inherit;
-  background-color: rgb(240, 242, 245);
+  background-color: rgb(var(--color-surface-code-rgb) / var(--color-surface-code-alpha));
   border-radius: 8px;
   font-family: Menlo, Consolas, Monaco, monospace;
   font-size: 13px;
 }
 .bn-drag-preview .bn-inline-content code {
-  --wb-inline-code-bg: rgba(38, 38, 38, 0.065);
+  --wb-inline-code-bg: rgb(var(--color-surface-subtle-rgb) / var(--color-surface-subtle-alpha));
   background-color: var(--wb-inline-code-bg);
   box-shadow: -2px 0 0 0 var(--wb-inline-code-bg), 2px 0 0 0 var(--wb-inline-code-bg);
   padding: 1px 0;
@@ -388,38 +357,21 @@
   border-radius: 2px;
 }
 .bn-drag-preview .bn-inline-content mark {
-  --wb-highlight-bg: rgba(255, 212, 0, 0.35);
+  --wb-highlight-bg: rgb(var(--color-highlight-rgb) / 0.55);
   background: var(--wb-highlight-bg);
   box-shadow: -2px 0 0 0 var(--wb-highlight-bg), 2px 0 0 0 var(--wb-highlight-bg);
   padding: 1px 0;
   border-radius: 2px;
-  color: inherit;
-}
-/* 拖拽预览暗色（data-color-scheme 随克隆保留） */
-.bn-drag-preview[data-color-scheme='dark'] .bn-block-content[data-content-type='heading'][data-level='1'],
-.bn-drag-preview[data-color-scheme='dark'] .bn-block-content[data-content-type='heading'][data-level='2'],
-.bn-drag-preview[data-color-scheme='dark'] .bn-block-content[data-content-type='heading']:not([data-level]) {
-  color: #f5f5f5;
-  border-bottom-color: rgba(255, 255, 255, 0.1);
-}
-.bn-drag-preview[data-color-scheme='dark'] .bn-block-content[data-content-type='quote'] blockquote {
-  color: rgb(160, 163, 168);
-  border-left-color: rgb(80, 83, 88);
-}
-.bn-drag-preview[data-color-scheme='dark'] .bn-block-content[data-content-type='codeBlock'] {
-  background-color: #262626;
-}
-.bn-drag-preview[data-color-scheme='dark'] .bn-inline-content code {
-  --wb-inline-code-bg: rgba(255, 255, 255, 0.12);
+  color: rgb(var(--color-on-highlight-rgb));
 }
 
 /* ================================ 引用块 ================================ */
 /* 复刻目标 quote：灰字 + 4px 左边框 + 左 padding 16px，非斜体 */
-.mc-bn-root .bn-block-content[data-content-type='quote'] blockquote {
+.mc-bn-root .bn-block-content[data-content-type="quote"] blockquote {
   margin: 0;
   padding-left: 16px;
-  color: rgb(101, 103, 107);
-  border-left: 4px solid rgb(206, 208, 212);
+  color: rgb(var(--color-fg-muted-rgb));
+  border-left: 4px solid rgb(var(--color-border-strong-rgb) / var(--color-border-strong-alpha));
   font-style: normal;
 }
 
@@ -429,12 +381,14 @@
  * 圆角 8px，同色低透明细描边（飞书卡片形态），内边距偏宽松（12/16）。
  * 色彩语义逐字对齐 GitHub alert
  * （note 蓝 / tip 绿 / important 紫 / warning 黄 / caution 红），
- * 浅色主题 alpha 0.08，暗色主题提亮色值并加强到 0.15。
+ * 类型色直接引用 info / success / warning / danger 与分类色 token，
+ * 透明度在同一规则中消费，不为明暗主题复制声明。
  * 图标与首行文本几何对齐：文本行高 16×1.7=27.2 → 首行中线 13.6，
  * 图标 chip 高 20 → margin-top 3.6（h2 等大字排版时 baseline 对齐更稳）。
  */
 .mc-callout {
-  --mc-callout-alpha: 0.08;
+  --mc-callout-rgb: var(--color-info-rgb);
+  --mc-callout-alpha: 0.09;
   /* .bn-block-content 是 flex 容器：不显式声明 flex 增长会被收缩到内容宽度，
    * 卡片必须占满整行（飞书高亮块通栏形态） */
   flex: 1;
@@ -444,23 +398,23 @@
   gap: 8px;
   padding: 12px 16px;
   border-radius: 8px;
-  border: 1px solid rgb(var(--mc-callout-rgb, 9 105 218) / 0.22);
-  background: rgb(var(--mc-callout-rgb, 9 105 218) / var(--mc-callout-alpha));
+  border: 1px solid rgb(var(--mc-callout-rgb) / 0.24);
+  background: rgb(var(--mc-callout-rgb) / var(--mc-callout-alpha));
 }
-.mc-callout[data-alert-type='note'] {
-  --mc-callout-rgb: 9 105 218;
+.mc-callout[data-alert-type="note"] {
+  --mc-callout-rgb: var(--color-info-rgb);
 }
-.mc-callout[data-alert-type='tip'] {
-  --mc-callout-rgb: 26 127 55;
+.mc-callout[data-alert-type="tip"] {
+  --mc-callout-rgb: var(--color-success-rgb);
 }
-.mc-callout[data-alert-type='important'] {
-  --mc-callout-rgb: 130 80 223;
+.mc-callout[data-alert-type="important"] {
+  --mc-callout-rgb: var(--color-accent-purple-rgb);
 }
-.mc-callout[data-alert-type='warning'] {
-  --mc-callout-rgb: 154 103 0;
+.mc-callout[data-alert-type="warning"] {
+  --mc-callout-rgb: var(--color-warning-rgb);
 }
-.mc-callout[data-alert-type='caution'] {
-  --mc-callout-rgb: 209 36 47;
+.mc-callout[data-alert-type="caution"] {
+  --mc-callout-rgb: var(--color-danger-rgb);
 }
 
 .mc-callout-icon {
@@ -479,7 +433,7 @@
   transition: background-color 0.15s ease;
 }
 .mc-callout-icon:hover {
-  background: rgb(var(--mc-callout-rgb, 9 105 218) / 0.15);
+  background: rgb(var(--mc-callout-rgb) / 0.16);
 }
 /* emoji 图标：块内 16px（20px chip 内居中），自带色彩不吃类型色 */
 .mc-callout-emoji {
@@ -509,7 +463,7 @@
  */
 
 .mc-codeblock {
-  background-color: rgb(240, 242, 245);
+  background-color: rgb(var(--color-surface-code-rgb) / var(--color-surface-code-alpha));
   border: 1px solid transparent;
   border-radius: 8px;
   overflow: hidden;
@@ -518,10 +472,7 @@
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: #262626;
-}
+
 
 .mc-codeblock-header {
   display: flex;
@@ -529,46 +480,34 @@
   gap: 4px;
   height: 30px;
   padding: 0 6px 0 12px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.07);
+  border-bottom: 1px solid rgb(var(--color-border-subtle-rgb) / var(--color-border-subtle-alpha));
   user-select: none;
 }
 
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-header:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-header:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  border-bottom-color: rgba(255, 255, 255, 0.09);
-}
+
 
 .mc-codeblock-lang {
   font-size: 12px;
   line-height: 1;
   padding: 4px 6px;
   border-radius: 5px;
-  color: rgb(90, 94, 99);
+  color: rgb(var(--color-fg-secondary-rgb));
   font-family: inherit;
   cursor: pointer;
 }
 .mc-codeblock-lang:hover {
-  background-color: rgba(0, 0, 0, 0.06);
-  color: rgb(50, 54, 59);
+  background-color: rgb(var(--color-surface-hover-rgb) / var(--color-surface-hover-alpha));
+  color: rgb(var(--color-fg-primary-rgb));
 }
 .mc-codeblock-lang:disabled {
   opacity: 0.55;
   cursor: default;
 }
-.mc-codeblock-lang:disabled:hover,
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-lang:disabled:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-lang:disabled:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
+.mc-codeblock-lang:disabled:hover{
   background-color: transparent;
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-lang:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-lang:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: rgb(150, 154, 160);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-lang:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-lang:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: rgba(255, 255, 255, 0.08);
-  color: rgb(200, 204, 210);
-}
+
+
 
 .mc-codeblock-header-spacer {
   flex: 1;
@@ -584,37 +523,18 @@
   width: 24px;
   height: 24px;
   border-radius: 5px;
-  color: rgb(90, 94, 99);
+  color: rgb(var(--color-fg-secondary-rgb));
   cursor: pointer;
 }
 .mc-codeblock-fold:hover,
 .mc-codeblock-refresh:hover,
 .mc-codeblock-zoom:hover,
 .mc-codeblock-copy:hover {
-  background-color: rgba(0, 0, 0, 0.06);
-  color: rgb(50, 54, 59);
+  background-color: rgb(var(--color-surface-hover-rgb) / var(--color-surface-hover-alpha));
+  color: rgb(var(--color-fg-primary-rgb));
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-fold:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-refresh:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-zoom:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-copy:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-fold:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-refresh:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-zoom:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-copy:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: rgb(150, 154, 160);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-fold:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-refresh:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-zoom:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-copy:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-fold:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-refresh:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-zoom:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-copy:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: rgba(255, 255, 255, 0.08);
-  color: rgb(200, 204, 210);
-}
+
+
 
 .mc-codeblock-fold svg {
   transition: transform 150ms ease;
@@ -633,32 +553,21 @@
   line-height: 1;
   padding: 4px 6px;
   border-radius: 5px;
-  color: rgb(90, 94, 99);
+  color: rgb(var(--color-fg-secondary-rgb));
   font-family: inherit;
   cursor: pointer;
 }
 .mc-codeblock-wrap:hover {
-  background-color: rgba(0, 0, 0, 0.06);
-  color: rgb(50, 54, 59);
+  background-color: rgb(var(--color-surface-hover-rgb) / var(--color-surface-hover-alpha));
+  color: rgb(var(--color-fg-primary-rgb));
 }
 .mc-codeblock-wrap-active {
-  background-color: rgba(0, 0, 0, 0.07);
-  color: rgb(50, 54, 59);
+  background-color: rgb(var(--color-surface-active-rgb) / var(--color-surface-active-alpha));
+  color: rgb(var(--color-fg-primary-rgb));
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-wrap:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-wrap:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: rgb(150, 154, 160);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-wrap:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-wrap:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: rgba(255, 255, 255, 0.08);
-  color: rgb(200, 204, 210);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-wrap-active:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-wrap-active:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: rgba(255, 255, 255, 0.1);
-  color: rgb(200, 204, 210);
-}
+
+
+
 /*
  * 超长单行强制不换行态：chip 不可点（disabled），视觉与语言 chip 的禁用态同族
  * （opacity 0.55 + cursor default + 悬停不响应），不额外加说明文字。
@@ -667,9 +576,7 @@
   opacity: 0.55;
   cursor: default;
 }
-.mc-codeblock-wrap:disabled:hover,
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-wrap:disabled:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-wrap:disabled:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
+.mc-codeblock-wrap:disabled:hover{
   background-color: transparent;
 }
 
@@ -700,9 +607,9 @@
   min-width: 25px;
   padding: 8px 8px 8px 10px;
   margin-right: 10px;
-  border-right: 1px solid #cccccc;
-  background-color: #efefef;
-  color: #777777;
+  border-right: 1px solid rgb(var(--color-border-rgb));
+  background-color: rgb(var(--color-surface-elevated-rgb));
+  color: rgb(var(--color-fg-muted-rgb));
   font-family: Menlo, Consolas, Monaco, monospace;
   font-size: 13px;
   line-height: 1.53;
@@ -710,22 +617,9 @@
   text-align: right;
   user-select: none;
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-gutter:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-gutter:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: #2a2a2a;
-  border-right-color: #4a4a4a;
-  color: #9a9a9a;
-}
-.wb-reader-canvas[data-reader-canvas='sepia'] .mc-codeblock-gutter {
-  background-color: #e9dcc6;
-  border-right-color: rgba(95, 75, 50, 0.25);
-  color: #a08b6d;
-}
-.wb-reader-canvas[data-reader-canvas='green'] .mc-codeblock-gutter {
-  background-color: #d2e2d6;
-  border-right-color: rgba(67, 83, 67, 0.22);
-  color: #7d9683;
-}
+
+
+
 
 /*
  * 换行模式的测量对齐行号槽：数字按 PM coordsAtPos 实测坐标绝对定位
@@ -763,7 +657,7 @@
  * 此处强制透明——否则 BN 默认主题（深底白字 .bn-default-styles）会回归成黑盒；
  * 只保留字体度量（行号槽对齐的基准）与横向滚动。
  */
-.mc-bn-root .bn-block-content[data-content-type='codeBlock'] {
+.mc-bn-root .bn-block-content[data-content-type="codeBlock"] {
   color: inherit;
   background-color: transparent;
   font-family: Menlo, Consolas, Monaco, monospace;
@@ -777,7 +671,7 @@
   tab-size: 2;
 }
 
-.mc-bn-root .bn-block-content[data-content-type='codeBlock'] pre {
+.mc-bn-root .bn-block-content[data-content-type="codeBlock"] pre {
   margin: 0;
   /*
    * BN 默认主题给 pre padding 24px 上下（bn-default-styles）——必须清零：
@@ -797,7 +691,7 @@
  * 不换行模式：pre 硬换行（长行不折叠），内容槽恢复横向滚动；
  * 行号仍按逻辑行计数（wrapped 视觉行无行号，对齐 VS Code 惯例）。
  */
-.mc-codeblock-nowrap .bn-block-content[data-content-type='codeBlock'] pre {
+.mc-codeblock-nowrap .bn-block-content[data-content-type="codeBlock"] pre {
   white-space: pre;
   overflow-wrap: normal;
   word-break: normal;
@@ -810,69 +704,44 @@
   gap: 2px;
   padding: 2px;
   border-radius: 6px;
-  background-color: rgba(0, 0, 0, 0.06);
+  background-color: rgb(var(--color-surface-hover-rgb) / var(--color-surface-hover-alpha));
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-mermaid-tabs:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-mermaid-tabs:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: rgba(255, 255, 255, 0.08);
-}
+
 
 .mc-codeblock-mermaid-tab {
   font-size: 11px;
   line-height: 1;
   padding: 4px 7px;
   border-radius: 4px;
-  color: rgb(90, 94, 99);
+  color: rgb(var(--color-fg-secondary-rgb));
   font-family: inherit;
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
 }
 .mc-codeblock-mermaid-tab:hover {
-  color: rgb(50, 54, 59);
+  color: rgb(var(--color-fg-primary-rgb));
 }
 .mc-codeblock-mermaid-tab-active {
-  background-color: #ffffff;
-  color: rgb(38, 38, 38);
+  background-color: rgb(var(--color-surface-solid-rgb));
+  color: rgb(var(--color-fg-primary-rgb));
   font-weight: 500;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-control);
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-mermaid-tab:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-mermaid-tab:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: rgb(163, 163, 163);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-mermaid-tab:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-mermaid-tab:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: rgb(229, 229, 229);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-mermaid-tab-active:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-mermaid-tab-active:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: #3a3a3a;
-  color: #ffffff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-}
+
+
+
 
 .mc-codeblock-mermaid-preview,
 .mc-codeblock-html-preview {
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  background-color: #ffffff;
+  border: 1px solid rgb(var(--color-border-subtle-rgb) / var(--color-border-subtle-alpha));
+  background-color: rgb(var(--color-surface-solid-rgb));
 }
 .mc-codeblock-mermaid-preview .mc-codeblock-header,
 .mc-codeblock-html-preview .mc-codeblock-header {
-  background-color: rgb(245, 246, 248);
+  background-color: rgb(var(--color-surface-elevated-rgb));
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-mermaid-preview:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-html-preview:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-mermaid-preview:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-html-preview:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background-color: #1c1c1c;
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-mermaid-preview .mc-codeblock-header:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-html-preview .mc-codeblock-header:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-mermaid-preview .mc-codeblock-header:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-html-preview .mc-codeblock-header:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: #262626;
-}
+
+
 
 .mc-codeblock-mermaid-preview .mc-codeblock-body,
 .mc-codeblock-html-preview .mc-codeblock-body {
@@ -880,7 +749,7 @@
 }
 
 .mc-mermaid-stage {
-  background-color: #ffffff;
+  background-color: rgb(var(--color-surface-solid-rgb));
   overflow-x: auto;
   overflow-y: visible;
   user-select: none;
@@ -889,36 +758,13 @@
   max-height: 480px;
   overflow-y: auto;
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-mermaid-stage:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-mermaid-stage:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: #1c1c1c;
-}
-.wb-reader-canvas[data-reader-canvas='sepia'] .mc-codeblock-mermaid-preview,
-.wb-reader-canvas[data-reader-canvas='sepia'] .mc-codeblock-html-preview {
-  border: 1px solid rgba(95, 75, 50, 0.18);
-  background-color: #fbf6ec;
-}
-.wb-reader-canvas[data-reader-canvas='sepia'] .mc-codeblock-mermaid-preview .mc-codeblock-header,
-.wb-reader-canvas[data-reader-canvas='sepia'] .mc-codeblock-html-preview .mc-codeblock-header {
-  background-color: #efe6d5;
-}
-.wb-reader-canvas[data-reader-canvas='sepia'] .mc-mermaid-stage,
-.wb-reader-canvas[data-reader-canvas='sepia'] .mc-html-stage {
-  background-color: #fbf6ec;
-}
-.wb-reader-canvas[data-reader-canvas='green'] .mc-codeblock-mermaid-preview,
-.wb-reader-canvas[data-reader-canvas='green'] .mc-codeblock-html-preview {
-  border: 1px solid rgba(67, 83, 67, 0.18);
-  background-color: #edf5f0;
-}
-.wb-reader-canvas[data-reader-canvas='green'] .mc-codeblock-mermaid-preview .mc-codeblock-header,
-.wb-reader-canvas[data-reader-canvas='green'] .mc-codeblock-html-preview .mc-codeblock-header {
-  background-color: #dce9e1;
-}
-.wb-reader-canvas[data-reader-canvas='green'] .mc-mermaid-stage,
-.wb-reader-canvas[data-reader-canvas='green'] .mc-html-stage {
-  background-color: #edf5f0;
-}
+
+
+
+
+
+
+
 
 /* ================================ HTML 预览视图 ================================ */
 .mc-html-stage {
@@ -926,12 +772,9 @@
   width: 100%;
   contain: layout style;
   overflow: hidden;
-  background-color: #ffffff;
+  background-color: rgb(var(--color-surface-solid-rgb));
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-html-stage:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-html-stage:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: #1c1c1c;
-}
+
 .mc-html-stage-viewport {
   width: 100%;
   overflow: hidden;
@@ -953,14 +796,11 @@
   justify-content: center;
   gap: 6px;
   width: 100%;
-  color: rgb(115, 115, 115);
+  color: rgb(var(--color-fg-muted-rgb));
   font-size: 11px;
   user-select: none;
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-html-placeholder:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-html-placeholder:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: rgb(163, 163, 163);
-}
+
 
 /* ================================ 外部文件嵌入卡片（![[path]]） ================================ */
 .mc-fileembed {
@@ -981,7 +821,7 @@
   border-radius: 5px;
   font-size: 12px;
   line-height: 1;
-  color: rgb(90, 94, 99);
+  color: rgb(var(--color-fg-secondary-rgb));
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
 }
@@ -991,33 +831,22 @@
   flex-shrink: 0;
 }
 .mc-fileembed-title-btn:hover {
-  background-color: rgba(0, 0, 0, 0.06);
-  color: rgb(50, 54, 59);
+  background-color: rgb(var(--color-surface-hover-rgb) / var(--color-surface-hover-alpha));
+  color: rgb(var(--color-fg-primary-rgb));
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-title-btn:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-title-btn:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: rgb(180, 184, 190);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-title-btn:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-title-btn:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: rgba(255, 255, 255, 0.08);
-  color: rgb(229, 229, 229);
-}
+
+
 .mc-fileembed-badge {
   font-family: Menlo, Consolas, Monaco, monospace;
   font-size: 11px;
   line-height: 1;
   padding: 2px 6px;
   border-radius: 9999px;
-  background-color: rgba(59, 130, 246, 0.12);
-  color: rgb(37, 99, 235);
+  background-color: rgb(var(--color-primary-rgb) / 0.12);
+  color: rgb(var(--color-primary-rgb));
   flex-shrink: 0;
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-badge:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-badge:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: rgba(96, 165, 250, 0.18);
-  color: rgb(147, 197, 253);
-}
+
 .mc-fileembed-loading {
   display: flex;
   align-items: center;
@@ -1026,13 +855,10 @@
   min-height: 76px;
   padding: 16px;
   font-size: 11px;
-  color: rgb(115, 115, 115);
+  color: rgb(var(--color-fg-muted-rgb));
   user-select: none;
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-loading:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-loading:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: rgb(163, 163, 163);
-}
+
 .mc-fileembed-code-scroll {
   overflow-x: hidden;
   overflow-y: auto;
@@ -1061,9 +887,9 @@
   min-width: 36px;
   padding: 0 8px 0 10px;
   margin-right: 10px;
-  border-right: 1px solid #cccccc;
-  background-color: #efefef;
-  color: #777777;
+  border-right: 1px solid rgb(var(--color-border-rgb));
+  background-color: rgb(var(--color-surface-elevated-rgb));
+  color: rgb(var(--color-fg-muted-rgb));
   text-align: right;
   user-select: none;
 }
@@ -1075,22 +901,9 @@
 .mc-fileembed-code-row:last-child .mc-fileembed-code-text {
   padding-bottom: 8px;
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-code-ln:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-code-ln:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: #2a2a2a;
-  border-right-color: #4a4a4a;
-  color: #9a9a9a;
-}
-.wb-reader-canvas[data-reader-canvas='sepia'] .mc-fileembed-code-ln {
-  background-color: #e9dcc6;
-  border-right-color: rgba(95, 75, 50, 0.25);
-  color: #a08b6d;
-}
-.wb-reader-canvas[data-reader-canvas='green'] .mc-fileembed-code-ln {
-  background-color: #d2e2d6;
-  border-right-color: rgba(67, 83, 67, 0.22);
-  color: #677e69;
-}
+
+
+
 .mc-fileembed-code-text {
   flex: 1;
   min-width: 0;
@@ -1098,12 +911,9 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;
-  color: #262626;
+  color: rgb(var(--color-fg-primary-rgb));
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-code-text:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-code-text:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: #e4e4e7;
-}
+
 .mc-fileembed-code-nowrap .mc-fileembed-code-row {
   width: max-content;
 }
@@ -1118,43 +928,29 @@
   justify-content: space-between;
   gap: 8px;
   padding: 6px 12px;
-  border-top: 1px solid rgba(0, 0, 0, 0.08);
-  background-color: rgb(245, 246, 248);
+  border-top: 1px solid rgb(var(--color-border-subtle-rgb) / var(--color-border-subtle-alpha));
+  background-color: rgb(var(--color-surface-elevated-rgb));
   font-size: 11px;
-  color: rgb(115, 115, 115);
+  color: rgb(var(--color-fg-muted-rgb));
   user-select: none;
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-truncated-bar:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-truncated-bar:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  border-top-color: rgba(255, 255, 255, 0.08);
-  background-color: #262626;
-  color: rgb(163, 163, 163);
-}
+
 .mc-fileembed-compact,
 .mc-fileembed-missing {
   border-radius: 8px;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  background-color: rgb(245, 246, 248);
+  border: 1px solid rgb(var(--color-border-subtle-rgb) / var(--color-border-subtle-alpha));
+  background-color: rgb(var(--color-surface-elevated-rgb));
   padding: 8px 12px;
   user-select: none;
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-compact:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-compact:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  border-color: rgba(255, 255, 255, 0.12);
-  background-color: #262626;
-}
+
 .mc-fileembed-missing {
   border-style: dashed;
-  border-color: rgba(239, 68, 68, 0.45);
-  background-color: rgba(254, 242, 242, 0.7);
-  color: rgb(185, 28, 28);
+  border-color: rgb(var(--color-danger-rgb) / 0.45);
+  background-color: rgb(var(--color-danger-rgb) / 0.08);
+  color: rgb(var(--color-danger-rgb));
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-missing:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-missing:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  border-color: rgba(248, 113, 113, 0.35);
-  background-color: rgba(127, 29, 29, 0.25);
-  color: rgb(252, 165, 165);
-}
+
 .mc-fileembed-missing-body {
   display: flex;
   align-items: center;
@@ -1178,37 +974,25 @@
   gap: 4px;
   padding: 4px 10px;
   border-radius: 6px;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  background-color: #ffffff;
+  border: 1px solid rgb(var(--color-border-subtle-rgb) / var(--color-border-subtle-alpha));
+  background-color: rgb(var(--color-surface-solid-rgb));
   font-size: 12px;
-  color: rgb(38, 38, 38);
+  color: rgb(var(--color-fg-primary-rgb));
   cursor: pointer;
   flex-shrink: 0;
   transition: background-color 120ms ease;
 }
 .mc-fileembed-open-btn:hover {
-  background-color: rgba(0, 0, 0, 0.04);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-open-btn:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-open-btn:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  border-color: rgba(255, 255, 255, 0.12);
-  background-color: #333333;
-  color: rgb(229, 229, 229);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-open-btn:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-fileembed-open-btn:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: rgba(255, 255, 255, 0.12);
+  background-color: rgb(var(--color-surface-hover-rgb) / var(--color-surface-hover-alpha));
 }
 
+
+
 .mc-codeblock-selected {
-  border-color: #3b82f6 !important;
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.35);
+  border-color: rgb(var(--color-primary-rgb)) !important;
+  box-shadow: 0 0 0 2px rgb(var(--color-primary-rgb) / 0.35);
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-selected:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock-selected:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  border-color: #60a5fa !important;
-  box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.4);
-}
+
 
 /* ================================ LaTeX 公式块与行内公式 ================================ */
 
@@ -1221,33 +1005,23 @@
 }
 
 .mc-equation-block:hover {
-  background-color: rgba(0, 0, 0, 0.025);
+  background-color: rgb(var(--color-surface-subtle-rgb) / var(--color-surface-subtle-alpha));
 }
 
-[data-reader-scope][data-reader-theme='dark'] .mc-equation-block:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-equation-block:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: rgba(255, 255, 255, 0.035);
-}
+
 
 .mc-equation-block-selected,
 .mc-equation-block-selected:hover {
-  background-color: rgba(59, 130, 246, 0.06);
-  border-color: rgba(59, 130, 246, 0.45);
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.16);
+  background-color: rgb(var(--color-primary-rgb) / 0.08);
+  border-color: rgb(var(--color-primary-rgb) / 0.45);
+  box-shadow: 0 0 0 2px rgb(var(--color-primary-rgb) / 0.2);
 }
 
-[data-reader-scope][data-reader-theme='dark'] .mc-equation-block-selected:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-equation-block-selected:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-equation-block-selected:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-equation-block-selected:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: rgba(96, 165, 250, 0.1);
-  border-color: rgba(96, 165, 250, 0.55);
-  box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.2);
-}
+
 
 /* BN 默认会在外层块绘制 ::after 选中遮罩，与 .mc-equation-block-selected 叠在一起会发双层框 */
-.bn-block-content[data-content-type='equationBlock'].ProseMirror-selectednode > *:after,
-.ProseMirror-selectednode > .bn-block-content[data-content-type='equationBlock'] > *:after {
+.bn-block-content[data-content-type="equationBlock"].ProseMirror-selectednode > *:after,
+.ProseMirror-selectednode > .bn-block-content[data-content-type="equationBlock"] > *:after {
   display: none;
 }
 
@@ -1278,15 +1052,11 @@
 }
 
 .mc-equation-inline-editing {
-  background-color: rgba(59, 130, 246, 0.1);
-  box-shadow: 0 0 0 1.5px rgba(59, 130, 246, 0.5);
+  background-color: rgb(var(--color-primary-rgb) / 0.12);
+  box-shadow: 0 0 0 1.5px rgb(var(--color-primary-rgb) / 0.5);
 }
 
-[data-reader-scope][data-reader-theme='dark'] .mc-equation-inline-editing:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-equation-inline-editing:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: rgba(96, 165, 250, 0.16);
-  box-shadow: 0 0 0 1.5px rgba(96, 165, 250, 0.55);
-}
+
 
 /* ================================ 选区整块高亮 ================================ */
 /*
@@ -1299,31 +1069,28 @@
  * 特异性 (0,3,0) 压过 chip 自身的 hover:bg-* 工具类，选中期间不被悬停底色顶掉。
  */
 .wb-reader-canvas {
-  --mc-selection-tint: rgba(59, 130, 246, 0.2);
+  --mc-selection-tint: rgb(var(--color-primary-rgb) / 0.22);
 }
 
-[data-reader-scope][data-reader-theme='dark'] .wb-reader-canvas:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-.wb-reader-canvas[data-reader-canvas='dark'] {
-  --mc-selection-tint: rgba(59, 130, 246, 0.3);
-}
+
 
 /* 行内 chip：wikiLink 的 class 落在 chip 本体，inlineEquation 落在 tiptap 行内包装器；
    公式 chip 编辑中由 .mc-equation-inline-editing 接管，不再叠选区底色 */
-.wb-reader-canvas .mc-inline-chip-selected[data-inline-content-type='wikiLink'],
-.wb-reader-canvas .mc-inline-chip-selected [data-inline-content-type='wikiLink'],
+.wb-reader-canvas .mc-inline-chip-selected[data-inline-content-type="wikiLink"],
+.wb-reader-canvas .mc-inline-chip-selected [data-inline-content-type="wikiLink"],
 .wb-reader-canvas .mc-inline-chip-selected.workbench-equation-inline:not(.mc-equation-inline-editing),
 .wb-reader-canvas .mc-inline-chip-selected .workbench-equation-inline:not(.mc-equation-inline-editing) {
   background-color: var(--mc-selection-tint);
 }
 
 /* 整块命中：分隔线成色带、公式块整卡、代码块整卡（含 header） */
-.wb-reader-canvas .mc-block-selection-tint [data-content-type='hr'],
+.wb-reader-canvas .mc-block-selection-tint [data-content-type="hr"],
 .wb-reader-canvas .mc-block-selection-tint .mc-equation-block,
 .wb-reader-canvas .mc-block-selection-tint .mc-codeblock {
   background-image: linear-gradient(var(--mc-selection-tint), var(--mc-selection-tint));
 }
 
-.wb-reader-canvas .mc-block-selection-tint [data-content-type='hr'] {
+.wb-reader-canvas .mc-block-selection-tint [data-content-type="hr"] {
   border-radius: 2px;
 }
 
@@ -1340,7 +1107,7 @@
 
 /* 图片块：容器底色会被图片本体遮住，用覆盖层给整块（含图片）染上选区色 */
 .wb-reader-canvas .mc-block-selection-tint [data-mc-image-src]::after {
-  content: '';
+  content: "";
   position: absolute;
   inset: 0;
   border-radius: 0.5rem;
@@ -1358,16 +1125,16 @@
 }
 
 /* 表格：单元格填充选区色 + 整表蓝色外框，块内文字不再画文字级碎块 */
-.wb-reader-canvas .mc-block-selection-tint [data-content-type='table'] td,
-.wb-reader-canvas .mc-block-selection-tint [data-content-type='table'] th {
+.wb-reader-canvas .mc-block-selection-tint [data-content-type="table"] td,
+.wb-reader-canvas .mc-block-selection-tint [data-content-type="table"] th {
   background-image: linear-gradient(var(--mc-selection-tint), var(--mc-selection-tint));
 }
 
-.wb-reader-canvas .mc-block-selection-tint [data-content-type='table'] table {
-  outline: 1.5px solid rgba(59, 130, 246, 0.6);
+.wb-reader-canvas .mc-block-selection-tint [data-content-type="table"] table {
+  outline: 1.5px solid rgb(var(--color-primary-rgb) / 0.6);
 }
 
-.wb-reader-canvas .mc-block-selection-tint [data-content-type='table'] *::selection {
+.wb-reader-canvas .mc-block-selection-tint [data-content-type="table"] *::selection {
   background-color: transparent;
 }
 
@@ -1392,12 +1159,12 @@
  * 嵌套层起点 48px（复刻目标 44.8px，差 3.2px）——最小方案微调 marker 列与嵌套缩进：
  * 文本起点收敛到 22px、嵌套 22.4px，层级间距与复刻目标误差 ≤1.6px。
  */
-.mc-bn-root .bn-block-content[data-content-type='bulletListItem']::before,
-.mc-bn-root .bn-block-content[data-content-type='numberedListItem']::before {
+.mc-bn-root .bn-block-content[data-content-type="bulletListItem"]::before,
+.mc-bn-root .bn-block-content[data-content-type="numberedListItem"]::before {
   min-width: 18px;
   padding-right: 4px;
 }
-.mc-bn-root .bn-block-content[data-content-type='bulletListItem']::before {
+.mc-bn-root .bn-block-content[data-content-type="bulletListItem"]::before {
   /*
    * 自绘实心圆点替代 BN 的 •/◦/▪︎ 字符：字符方案把 ::before 拉成 flex 整行高，
    * 多行换行时圆点垂直居中于整个条目而非首行，且 CJK 字形光学中心偏上导致
@@ -1419,7 +1186,7 @@
   margin-top: 9px;
   padding-right: 0;
   border-radius: 9999px;
-  background-color: #2563eb;
+  background-color: rgb(var(--color-primary-rgb));
 }
 .mc-bn-root .bn-block-group .bn-block-group {
   margin-left: 22.4px;
@@ -1435,21 +1202,13 @@
   border-left: none;
 }
 
-/* marker 蓝（复刻目标 ::marker #2563eb / 暗色 #60a5fa）——BN 用 ::before 字符而非原生 marker */
-.mc-bn-root .bn-block-content[data-content-type='bulletListItem']::before,
-.mc-bn-root .bn-block-content[data-content-type='numberedListItem']::before {
-  color: #2563eb;
+/* marker 与交互强调共用 primary 角色；BN 用 ::before 字符而非原生 marker。 */
+.mc-bn-root .bn-block-content[data-content-type="bulletListItem"]::before,
+.mc-bn-root .bn-block-content[data-content-type="numberedListItem"]::before {
+  color: rgb(var(--color-primary-rgb));
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='bulletListItem']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *)::before,
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='numberedListItem']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *)::before,
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='bulletListItem']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *)::before,
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='numberedListItem']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *)::before {
-  color: #60a5fa;
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='bulletListItem']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *)::before,
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='bulletListItem']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *)::before {
-  background-color: #60a5fa;
-}
+
+
 
 /*
  * checklist：交互渲染已恢复 BN 默认形态（contenteditable=false 容器 + 真实
@@ -1460,12 +1219,12 @@
  * data-checked='true'（BN 0.57 内核实测机制，见 frame.ts/domAttributes），
  * 划线由 BN 自带 style.css 规则 [data-checked=true] .bn-inline-content 承担。
  */
-.mc-bn-root .bn-block-content[data-content-type='checkListItem'] > div:has(> input[type='checkbox']) {
+.mc-bn-root .bn-block-content[data-content-type="checkListItem"] > div:has(> input[type="checkbox"]) {
   height: auto;
   align-self: flex-start;
   flex-shrink: 0;
 }
-.mc-bn-root .bn-block-content[data-content-type='checkListItem'] > div:has(> input[type='checkbox']) > input {
+.mc-bn-root .bn-block-content[data-content-type="checkListItem"] > div:has(> input[type="checkbox"]) > input {
   appearance: none;
   -webkit-appearance: none;
   width: 0.9em;
@@ -1474,7 +1233,7 @@
   margin-left: 0;
   margin-right: 6px;
   margin-block: 0.4em 0;
-  border: 1px solid #9a9a9a;
+  border: 1px solid rgb(var(--color-fg-subtle-rgb));
   border-radius: 2px;
   box-sizing: border-box;
   cursor: pointer;
@@ -1482,12 +1241,12 @@
   background-position: center;
   background-size: 100% 100%;
 }
-.mc-bn-root .bn-block-content[data-content-type='checkListItem'] > div:has(> input[type='checkbox']) > input:disabled {
+.mc-bn-root .bn-block-content[data-content-type="checkListItem"] > div:has(> input[type="checkbox"]) > input:disabled {
   cursor: default;
 }
-.mc-bn-root .bn-block-content[data-content-type='checkListItem'] > div:has(> input[type='checkbox']) > input:checked {
-  border-color: rgb(61, 135, 245);
-  background-color: #3d87f5;
+.mc-bn-root .bn-block-content[data-content-type="checkListItem"] > div:has(> input[type="checkbox"]) > input:checked {
+  border-color: rgb(var(--color-primary-fill-rgb));
+  background-color: rgb(var(--color-primary-fill-rgb));
   /* 复刻目标勾号：白色 45° 折线，用 SVG 数据图等效绘制 */
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
@@ -1495,7 +1254,7 @@
 /* ================================ 行内代码与 highlight ================================ */
 /* 复刻目标 textCode：半透明胶囊底 + 扩散阴影留白（行内 padding 会切断选区渲染） */
 .mc-bn-root .bn-inline-content code {
-  --wb-inline-code-bg: rgba(38, 38, 38, 0.065);
+  --wb-inline-code-bg: rgb(var(--color-surface-subtle-rgb) / var(--color-surface-subtle-alpha));
   background-color: var(--wb-inline-code-bg);
   box-shadow: -2px 0 0 0 var(--wb-inline-code-bg), 2px 0 0 0 var(--wb-inline-code-bg);
   padding: 1px 0;
@@ -1506,19 +1265,19 @@
 
 /* 复刻目标 textHighlight：黄色高亮胶囊（BN highlight style 渲染裸 <mark>） */
 .mc-bn-root .bn-inline-content mark {
-  --wb-highlight-bg: rgba(255, 212, 0, 0.35);
+  --wb-highlight-bg: rgb(var(--color-highlight-rgb) / 0.55);
   background: var(--wb-highlight-bg);
   box-shadow: -2px 0 0 0 var(--wb-highlight-bg), 2px 0 0 0 var(--wb-highlight-bg);
   padding: 1px 0;
   border-radius: 2px;
-  color: inherit;
+  color: rgb(var(--color-on-highlight-rgb));
 }
 
 /* ================================ 空文档占位提示 ================================ */
 /*
  * 复刻目标 placeholder：灰色 16px 提示文案，定位在正文起始位。BN 内核级占位经
  * placeholders 选项提供（MarkdownEditor.tsx），本层做两件事：
- * 1. 观感对齐：灰字 #a3a3a3 / 暗色 #737373，与正文同档字号；
+ * 1. 观感使用 fg-subtle，与正文同档字号；
  * 2. 聚焦兜底：BN 规则级联里 default 占位会盖掉 emptyDocument（同特异性后写获胜），
  *    本规则以更高特异性保证空文档聚焦时提示仍在——对齐复刻目标始终可见的行为。
  *
@@ -1529,121 +1288,6 @@
  */
 .mc-bn-root .bn-editor .bn-block-group .bn-block-outer .bn-block .bn-block-content[data-is-only-empty-block]::after,
 .mc-bn-root .bn-editor .bn-block-group .bn-block-outer .bn-block .bn-block-content[data-is-empty-and-focused][data-is-only-empty-block]::after {
-  content: '输入 Markdown 或富文本内容，支持使用 #、-、> 等即时补全语法...';
-  color: #a3a3a3;
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-editor .bn-block-group .bn-block-outer .bn-block .bn-block-content[data-is-only-empty-block]:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *)::after,
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-editor .bn-block-group .bn-block-outer .bn-block .bn-block-content[data-is-empty-and-focused][data-is-only-empty-block]:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *)::after,
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-editor .bn-block-group .bn-block-outer .bn-block .bn-block-content[data-is-only-empty-block]:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *)::after,
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-editor .bn-block-group .bn-block-outer .bn-block .bn-block-content[data-is-empty-and-focused][data-is-only-empty-block]:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *)::after {
-  color: #737373;
-}
-
-/* ================================ 主题矩阵 ================================ */
-/*
- * 主题矩阵逐条对齐 index.css 既定规格：
- * - light（默认）：见上方基准值；
- * - dark：h1/h2 字色 #f5f5f5 + 边框 rgba(255,255,255,.1)（index.css 新规则优先于
- *   老 [data-reader-scope][data-reader-theme='dark'] 规则，按源码级联结论复刻）；quote 160,163,168/80,83,88；
- *   code 底 #262626；inlineCode 白 12%；
- * - sepia：画布 #f7f1e3，h1/h2 #2d2218，quote #6e5d4b，code 底 #efe6d5 等；
- * - green：画布 #eaf3ec，正文 #111111，h1/h2 #182418，quote #435343，code 底 #dce9e1 等。
- * 表格/hr/footnoteDef 等已复用 PlaygroundEditorTheme 类的节点吃既有规则，
- * 不在此重复。
- */
-
-/* —— dark —— */
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='heading'][data-level='1']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='heading'][data-level='2']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='heading']:not([data-level]):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='heading'][data-level='1']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='heading'][data-level='2']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='heading']:not([data-level]):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: #f5f5f5;
-  border-bottom-color: rgba(255, 255, 255, 0.1);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='quote'] blockquote:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='quote'] blockquote:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: rgb(160, 163, 168);
-  border-left-color: rgb(80, 83, 88);
-}
-/* 高亮块暗色：提亮图标/描边色值并加强底色 alpha（GitHub dimmed 配色同口径） */
-[data-reader-scope][data-reader-theme='dark'] .mc-callout:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-callout:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  --mc-callout-alpha: 0.15;
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-callout[data-alert-type='note']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-callout[data-alert-type='note']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  --mc-callout-rgb: 71 139 249;
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-callout[data-alert-type='tip']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-callout[data-alert-type='tip']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  --mc-callout-rgb: 63 185 80;
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-callout[data-alert-type='important']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-callout[data-alert-type='important']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  --mc-callout-rgb: 163 113 247;
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-callout[data-alert-type='warning']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-callout[data-alert-type='warning']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  --mc-callout-rgb: 210 153 34;
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-callout[data-alert-type='caution']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-callout[data-alert-type='caution']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  --mc-callout-rgb: 248 81 73;
-}
-/* 弹层在 body 上，暗色同样提亮 */
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-inline-content code:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-inline-content code:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  --wb-inline-code-bg: rgba(255, 255, 255, 0.12);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-inline-content mark:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root .bn-inline-content mark:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  --wb-highlight-bg: rgba(255, 212, 0, 0.3);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-bn-root:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  --bn-colors-side-menu: #737373;
-}
-
-/* —— sepia（羊皮纸） —— */
-.wb-reader-canvas[data-reader-canvas='sepia'] .mc-bn-root {
-  --bn-colors-editor-text: #3b3026;
-}
-.wb-reader-canvas[data-reader-canvas='sepia'] .mc-bn-root .bn-block-content[data-content-type='heading'][data-level='1'],
-.wb-reader-canvas[data-reader-canvas='sepia'] .mc-bn-root .bn-block-content[data-content-type='heading'][data-level='2'],
-.wb-reader-canvas[data-reader-canvas='sepia'] .mc-bn-root .bn-block-content[data-content-type='heading']:not([data-level]) {
-  color: #2d2218;
-  border-bottom-color: rgba(95, 75, 50, 0.14);
-}
-.wb-reader-canvas[data-reader-canvas='sepia'] .mc-bn-root .bn-block-content[data-content-type='quote'] blockquote {
-  color: #6e5d4b;
-  border-left-color: rgba(95, 75, 50, 0.28);
-}
-.wb-reader-canvas[data-reader-canvas='sepia'] .mc-bn-root .bn-inline-content code {
-  --wb-inline-code-bg: rgba(95, 75, 50, 0.08);
-}
-.wb-reader-canvas[data-reader-canvas='sepia'] .mc-codeblock {
-  background-color: #efe6d5;
-}
-
-/* —— green（护眼绿） —— */
-.wb-reader-canvas[data-reader-canvas='green'] .mc-bn-root {
-  --bn-colors-editor-text: #111111;
-}
-.wb-reader-canvas[data-reader-canvas='green'] .mc-bn-root .bn-block-content[data-content-type='heading'][data-level='1'],
-.wb-reader-canvas[data-reader-canvas='green'] .mc-bn-root .bn-block-content[data-content-type='heading'][data-level='2'],
-.wb-reader-canvas[data-reader-canvas='green'] .mc-bn-root .bn-block-content[data-content-type='heading']:not([data-level]) {
-  color: #182418;
-  border-bottom-color: rgba(38, 38, 38, 0.12);
-}
-.wb-reader-canvas[data-reader-canvas='green'] .mc-bn-root .bn-block-content[data-content-type='quote'] blockquote {
-  color: #435343;
-  border-left-color: rgba(67, 83, 67, 0.26);
-}
-.wb-reader-canvas[data-reader-canvas='green'] .mc-bn-root .bn-inline-content code {
-  --wb-inline-code-bg: rgba(38, 38, 38, 0.07);
-}
-.wb-reader-canvas[data-reader-canvas='green'] .mc-codeblock {
-  background-color: #dce9e1;
+  content: "输入 Markdown 或富文本内容，支持使用 #、-、> 等即时补全语法...";
+  color: rgb(var(--color-fg-subtle-rgb));
 }

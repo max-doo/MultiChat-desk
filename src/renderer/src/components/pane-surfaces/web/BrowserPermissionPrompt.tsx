@@ -145,26 +145,26 @@ export function BrowserPermissionPrompt({
 }): JSX.Element {
   const label = permissionLabel(request.permission, request.mediaTypes)
   return (
-    <div className="absolute left-3 top-2 z-30 w-[300px] rounded-xl liquid-glass-menu shadow-lg border border-black/[0.06] dark:border-white/10 px-3.5 py-3 select-none">
-      <div className="text-body text-gray-800 dark:text-gray-100 leading-snug break-all">
+    <div className="absolute left-3 top-2 z-30 w-[300px] rounded-xl liquid-glass-menu shadow-lg border border-border-subtle px-3.5 py-3 select-none">
+      <div className="text-body text-fg-primary leading-snug break-all">
         <span className="font-medium">{hostOfOrigin(request.origin)}</span>
         <span> 请求{label}</span>
         {request.permission === 'openExternal' && request.detail ? (
-          <div className="mt-1 text-label text-gray-500 dark:text-gray-400 break-all line-clamp-2">{request.detail}</div>
+          <div className="mt-1 text-label text-fg-muted break-all line-clamp-2">{request.detail}</div>
         ) : null}
       </div>
       <div className="mt-3 flex items-center justify-end gap-2">
         <button
           type="button"
           onClick={() => onAnswer(false)}
-          className="h-7 px-3 rounded-md text-label text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+          className="h-7 px-3 rounded-md text-label text-fg-secondary hover:bg-surface-hover transition-colors"
         >
           禁止
         </button>
         <button
           type="button"
           onClick={() => onAnswer(true)}
-          className="h-7 px-3 rounded-md text-label font-medium text-white bg-primary-fill hover:bg-primary-fill/90 transition-colors"
+          className="h-7 px-3 rounded-md text-label font-medium text-on-fill bg-primary-fill hover:bg-primary-fill/90 transition-colors"
         >
           允许
         </button>

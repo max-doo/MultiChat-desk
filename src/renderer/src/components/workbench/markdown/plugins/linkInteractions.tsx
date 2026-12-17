@@ -531,7 +531,7 @@ export function MarkdownLinkInteractions(): JSX.Element | null {
                   placeholder="粘贴或输入链接"
                   aria-label="链接地址"
                   spellCheck={false}
-                  className="h-8 min-w-0 flex-1 bg-transparent px-1 text-body text-text-primary outline-none placeholder:text-text-secondary/70"
+                  className="h-8 min-w-0 flex-1 bg-transparent px-1 text-body text-fg-primary outline-none placeholder:text-fg-muted/70"
                 />
                 <button
                   type="button"
@@ -539,7 +539,7 @@ export function MarkdownLinkInteractions(): JSX.Element | null {
                   aria-label="应用链接"
                   disabled={!normalizedHoverEditUrl}
                   onClick={applyHoverEdit}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary-fill text-white transition-colors hover:bg-primary-fill/90 disabled:cursor-default disabled:opacity-35"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary-fill text-on-fill transition-colors hover:bg-primary-fill/90 disabled:cursor-default disabled:opacity-35"
                 >
                   <AppIcon name="check" size={17} />
                 </button>
@@ -547,7 +547,7 @@ export function MarkdownLinkInteractions(): JSX.Element | null {
             ) : (
               <>
                 <span
-                  className="max-w-[200px] min-w-0 truncate px-1 text-caption leading-relaxed text-text-secondary"
+                  className="max-w-[200px] min-w-0 truncate px-1 text-caption leading-relaxed text-fg-muted"
                   title={tip.href}
                 >
                   {tip.url}
@@ -558,7 +558,7 @@ export function MarkdownLinkInteractions(): JSX.Element | null {
                   aria-label="编辑链接"
                   disabled={tip.pos === null}
                   onClick={() => beginHoverEdit(tip.pos, tip.href)}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary disabled:cursor-default disabled:opacity-35 reader-dark:hover:bg-white/10"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary disabled:cursor-default disabled:opacity-35"
                 >
                   <AppIcon name="edit" size={15} />
                 </button>
@@ -570,7 +570,7 @@ export function MarkdownLinkInteractions(): JSX.Element | null {
               aria-label="移除链接"
               disabled={(hoverEdit?.pos ?? tip.pos) === null}
               onClick={() => removeHoveredLink(hoverEdit?.pos ?? tip.pos)}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary disabled:cursor-default disabled:opacity-35 reader-dark:hover:bg-white/10"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary disabled:cursor-default disabled:opacity-35"
             >
               <AppIcon name="link_off" size={15} />
             </button>
@@ -680,7 +680,7 @@ export function MarkdownUrlInputPopover({
       }`}
       style={{ width: position.width, left: position.left, top: position.top }}
     >
-      <AppIcon name="link" size={16} className="ml-1 shrink-0 text-text-secondary" />
+      <AppIcon name="link" size={16} className="ml-1 shrink-0 text-fg-muted" />
       <input
         ref={inputRef}
         value={url}
@@ -693,7 +693,7 @@ export function MarkdownUrlInputPopover({
         placeholder="粘贴或输入链接"
         aria-label="链接地址"
         spellCheck={false}
-        className="h-8 min-w-0 flex-1 bg-transparent px-1 text-body text-text-primary outline-none placeholder:text-text-secondary/70"
+        className="h-8 min-w-0 flex-1 bg-transparent px-1 text-body text-fg-primary outline-none placeholder:text-fg-muted/70"
       />
       {onRemove && (
         <button
@@ -701,7 +701,7 @@ export function MarkdownUrlInputPopover({
           onClick={removeUrl}
           title="移除链接"
           aria-label="移除链接"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary reader-dark:hover:bg-white/10"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary"
         >
           <AppIcon name="delete" size={16} />
         </button>
@@ -712,7 +712,7 @@ export function MarkdownUrlInputPopover({
         disabled={!normalizedUrl}
         title="应用链接"
         aria-label="应用链接"
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary-fill text-white transition-colors hover:bg-primary-fill/90 disabled:cursor-default disabled:opacity-35"
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary-fill text-on-fill transition-colors hover:bg-primary-fill/90 disabled:cursor-default disabled:opacity-35"
       >
         <AppIcon name="check" size={19} />
       </button>

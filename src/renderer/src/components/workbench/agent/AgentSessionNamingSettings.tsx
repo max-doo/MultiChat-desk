@@ -13,7 +13,7 @@ import type { SessionNamingConfigView, SessionNamingTestResult } from '../../../
 import { AgentThinkingLevelPicker } from './AgentThinkingLevelPicker'
 
 const MODEL_PICKER_BUTTON_CLASS =
-  'flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-3 text-label text-text-primary transition-colors hover:border-primary/40 hover:bg-white focus:border-primary focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700/80 dark:bg-slate-800/50 dark:hover:border-primary/50 dark:hover:bg-slate-800 dark:focus:bg-slate-800'
+  'flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-subtle px-3 text-label text-fg-primary transition-colors hover:border-primary/40 hover:bg-surface-solid focus:border-primary focus:bg-surface-solid focus:outline-none disabled:cursor-not-allowed disabled:opacity-50'
 
 function getAgentApi(): AgentIpcApi {
   return window.api as unknown as AgentIpcApi
@@ -130,7 +130,7 @@ export function AgentSessionNamingSettings(): JSX.Element {
     <div>
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0">
-          <div className="text-caption text-text-secondary">
+          <div className="text-caption text-fg-muted">
             新会话用所选模型生成标题，小型快速模型即可胜任（推理型明显变慢）；未配置或命名失败时用首条消息命名。
           </div>
         </div>
@@ -151,12 +151,12 @@ export function AgentSessionNamingSettings(): JSX.Element {
                 {selected ? (
                   <>
                     <span className="min-w-0 flex-1 truncate font-medium">{selected.model.name}</span>
-                    <span className="max-w-20 shrink-0 truncate rounded bg-black/5 px-1.5 py-0.5 text-caption text-text-secondary dark:bg-white/10">
+                    <span className="max-w-20 shrink-0 truncate rounded bg-surface-hover px-1.5 py-0.5 text-caption text-fg-muted">
                       {selected.provider.name}
                     </span>
                   </>
                 ) : (
-                  <span className="min-w-0 flex-1 truncate text-text-secondary">
+                  <span className="min-w-0 flex-1 truncate text-fg-muted">
                     {selectedRef || '不启用（用首条消息命名）'}
                   </span>
                 )}
@@ -164,7 +164,7 @@ export function AgentSessionNamingSettings(): JSX.Element {
             )}
             renderContent={(onClose) => (
               <div className="flex flex-col">
-                <div className="sticky top-0 z-10 border-b border-gray-100 p-2 dark:border-white/10">
+                <div className="sticky top-0 z-10 border-b border-border-subtle p-2">
                   <input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
@@ -180,8 +180,8 @@ export function AgentSessionNamingSettings(): JSX.Element {
                       void handleSelect(null)
                       onClose()
                     }}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-label transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${
-                      !selectedRef ? 'text-primary' : 'text-text-primary'
+                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-label transition-colors hover:bg-surface-hover ${
+                      !selectedRef ? 'text-primary' : 'text-fg-primary'
                     }`}
                   >
                     <span className="min-w-0 flex-1 truncate">不启用（用首条消息命名）</span>
@@ -189,7 +189,7 @@ export function AgentSessionNamingSettings(): JSX.Element {
                   </button>
                   {groups.map((group) => (
                     <div key={group.provider.id}>
-                      <div className="px-2.5 pb-1 pt-2 text-caption font-medium text-text-secondary">
+                      <div className="px-2.5 pb-1 pt-2 text-caption font-medium text-fg-muted">
                         {group.provider.name}
                       </div>
                       {group.items.map((entry) => {
@@ -202,8 +202,8 @@ export function AgentSessionNamingSettings(): JSX.Element {
                               void handleSelect(entry.ref)
                               onClose()
                             }}
-                            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-label transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${
-                              isSelected ? 'text-primary' : 'text-text-primary'
+                            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-label transition-colors hover:bg-surface-hover ${
+                              isSelected ? 'text-primary' : 'text-fg-primary'
                             }`}
                           >
                             <span className="min-w-0 truncate">{entry.model.name}</span>
@@ -214,7 +214,7 @@ export function AgentSessionNamingSettings(): JSX.Element {
                     </div>
                   ))}
                   {groups.length === 0 && (
-                    <div className="px-2.5 py-3 text-caption text-text-secondary">
+                    <div className="px-2.5 py-3 text-caption text-fg-muted">
                       {entries.length === 0 ? '暂无可用模型，请先配置供应商凭据' : '没有匹配的模型'}
                     </div>
                   )}
@@ -234,7 +234,7 @@ export function AgentSessionNamingSettings(): JSX.Element {
             onClick={() => void handleTest()}
             disabled={!selectedRef || testing}
             title="用样本输入测试该模型的命名效果"
-            className="flex h-9 shrink-0 items-center rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 text-text-secondary transition-colors hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700/80 dark:bg-slate-800/50"
+            className="flex h-9 shrink-0 items-center rounded-lg border border-border-subtle bg-surface-subtle px-2.5 text-fg-muted transition-colors hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
           >
             <AppIcon name="science" size={15} className={testing ? 'animate-pulse' : ''} />
           </button>
@@ -244,8 +244,8 @@ export function AgentSessionNamingSettings(): JSX.Element {
         <div
           className={`mt-2 rounded-lg border px-3 py-2 text-label ${
             testResult.ok
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300'
-              : 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300'
+              ? 'border-success/30 bg-success/10 text-success'
+              : 'border-danger/30 bg-danger/10 text-danger'
           }`}
         >
           {testResult.ok
@@ -254,17 +254,17 @@ export function AgentSessionNamingSettings(): JSX.Element {
         </div>
       )}
       {!testResult && config?.lastFailure && (
-        <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-label text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+        <div className="mt-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-label text-warning">
           最近一次自动命名失败：{config.lastFailure.reason}
         </div>
       )}
       {selectedMissing && (
-        <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-label text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+        <div className="mt-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-label text-warning">
           所选模型当前不可用（供应商已停用或凭据失效），会话名称将一直采用首条消息。
         </div>
       )}
       {error && (
-        <div className="mt-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-label text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+        <div className="mt-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-label text-danger">
           {error}
         </div>
       )}

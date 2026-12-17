@@ -216,18 +216,18 @@ function WorkbenchMindmapPanel({ isVisible = true, headerLeading, headerActions 
         : null
   if (fallbackMessage) {
     return (
-      <div className="w-full min-w-0 h-full flex flex-col min-h-0 bg-white dark:bg-neutral-900 reader-dark:bg-neutral-900">
-        <div className="h-[42px] px-1.5 border-b border-gray-200/70 bg-white dark:border-white/10 dark:bg-neutral-900 reader-dark:border-white/10 reader-dark:bg-neutral-900 flex items-center justify-between gap-1.5 select-none shrink-0">
+      <div className="w-full min-w-0 h-full flex flex-col min-h-0 bg-surface-solid">
+        <div className="h-[42px] px-1.5 border-b border-border-subtle bg-surface-solid flex items-center justify-between gap-1.5 select-none shrink-0">
           {headerLeading}
           <div className="flex items-center gap-2 min-w-0 flex-1">
             {!headerLeading && <AppIcon name="diagram_flow_horizontal" size={20} className="text-primary shrink-0" />}
-            <span className="text-sm font-medium text-text-primary truncate">思维导图</span>
+            <span className="text-sm font-medium text-fg-primary truncate">思维导图</span>
           </div>
           <div className="flex items-center gap-1 shrink-0">
             {headerActions}
           </div>
         </div>
-        <div className="flex-1 min-h-0 flex items-center justify-center p-6 text-body text-text-secondary">{fallbackMessage}</div>
+        <div className="flex-1 min-h-0 flex items-center justify-center p-6 text-body text-fg-muted">{fallbackMessage}</div>
       </div>
     )
   }

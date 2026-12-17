@@ -145,33 +145,33 @@ function KbTerminalConfirmHostInner(): JSX.Element | null {
 
   return (
     <div
-      className="fixed inset-0 z-modal bg-black/25 flex items-center justify-center no-drag"
+      className="fixed inset-0 z-modal bg-overlay-scrim-dim flex items-center justify-center no-drag"
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) settle('cancel')
       }}
     >
-      <div className="w-[380px] rounded-2xl bg-white dark:bg-gray-800 shadow-float border border-black/[0.06] dark:border-white/10 p-5">
+      <div className="w-[380px] rounded-2xl bg-surface-solid shadow-float border border-border-subtle p-5">
         <div className="flex items-center gap-2.5 mb-3">
-          <span className="w-8 h-8 rounded-[9px] bg-zinc-200/80 dark:bg-zinc-500/20 text-zinc-900 dark:text-zinc-100 flex items-center justify-center">
+          <span className="w-8 h-8 rounded-[9px] bg-surface-active text-fg-primary flex items-center justify-center">
             <AppIcon name={pending.icon ?? 'terminal'} size={16} />
           </span>
-          <div className="text-[14px] font-semibold text-text-primary">
+          <div className="text-[14px] font-semibold text-fg-primary">
             {pending.title ?? `关闭${pending.scopeLabel}？`}
           </div>
         </div>
-        <p className="text-body text-text-secondary leading-relaxed mb-2.5">
+        <p className="text-body text-fg-muted leading-relaxed mb-2.5">
           {pending.body ?? '有进程正在运行，关闭将终止它们：'}
         </p>
         {pending.processes.length > 0 && (
-          <div className="rounded-lg bg-zinc-950 text-zinc-300 font-mono text-caption px-3 py-2.5 mb-4 space-y-1 max-h-[180px] overflow-y-auto">
+          <div className="rounded-lg bg-surface-elevated text-fg-subtle font-mono text-caption px-3 py-2.5 mb-4 space-y-1 max-h-[180px] overflow-y-auto">
             {pending.processes.map((proc) => (
               <div key={proc.pid} className="flex items-center gap-2 min-w-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                <span className="w-1.5 h-1.5 rounded-full bg-success-fill shrink-0" />
                 <span className="truncate">
                   {proc.name}
                   {proc.commandLine ? ` · ${proc.commandLine}` : ''}
                 </span>
-                <span className="text-zinc-600 ml-auto shrink-0 pl-2">PID {proc.pid}</span>
+                <span className="text-fg-secondary ml-auto shrink-0 pl-2">PID {proc.pid}</span>
               </div>
             ))}
           </div>
@@ -180,7 +180,7 @@ function KbTerminalConfirmHostInner(): JSX.Element | null {
           <button
             type="button"
             onClick={() => settle('cancel')}
-            className="px-3.5 h-8 rounded-lg text-label font-medium text-text-secondary hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+            className="px-3.5 h-8 rounded-lg text-label font-medium text-fg-muted hover:bg-surface-hover transition-colors"
           >
             取消
           </button>
@@ -189,8 +189,8 @@ function KbTerminalConfirmHostInner(): JSX.Element | null {
             onClick={() => settle('interrupt')}
             className={
               pending.confirmTone === 'ghost-danger'
-                ? 'px-3.5 h-8 rounded-lg text-label font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors'
-                : 'px-3.5 h-8 rounded-lg text-label font-medium text-white bg-rose-500 hover:bg-rose-600 transition-colors'
+                ? 'px-3.5 h-8 rounded-lg text-label font-medium text-danger hover:bg-danger/10 transition-colors'
+                : 'px-3.5 h-8 rounded-lg text-label font-medium text-on-fill bg-danger-fill hover:bg-danger-fill transition-colors'
             }
           >
             {pending.confirmLabel ?? '终止并关闭'}
@@ -199,7 +199,7 @@ function KbTerminalConfirmHostInner(): JSX.Element | null {
             <button
               type="button"
               onClick={() => settle('background')}
-              className="px-3.5 h-8 rounded-lg text-label font-medium text-white bg-primary-fill hover:opacity-90 transition-opacity"
+              className="px-3.5 h-8 rounded-lg text-label font-medium text-on-fill bg-primary-fill hover:opacity-90 transition-opacity"
             >
               {pending.backgroundLabel}
             </button>

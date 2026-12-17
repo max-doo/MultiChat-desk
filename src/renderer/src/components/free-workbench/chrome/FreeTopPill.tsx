@@ -225,7 +225,7 @@ function FreeTopPillInner(): JSX.Element | null {
   if (!initialized) {
     return (
       <div className="flex items-center p-[2px] gap-0.5 glass-panel shadow-soft rounded-full no-drag">
-        <div className="h-6 px-3 text-caption text-text-secondary flex items-center">布局</div>
+        <div className="h-6 px-3 text-caption text-fg-muted flex items-center">布局</div>
       </div>
     )
   }
@@ -251,7 +251,7 @@ function FreeTopPillInner(): JSX.Element | null {
         onMouseLeave={scheduleHoverClose}
         onClick={handleThumbClick}
         className={`h-6 px-2 rounded-full flex items-center justify-center transition-all duration-150 active:scale-95 ${
-          popover === 'manager' ? 'bg-white/90 dark:bg-white/10' : 'hover:bg-white/80 dark:hover:bg-white/10'
+          popover === 'manager' ? 'bg-surface-panel' : 'hover:bg-surface-hover'
         }`}
       >
         <div className="relative w-[26px] h-4">
@@ -267,14 +267,14 @@ function FreeTopPillInner(): JSX.Element | null {
               className={`absolute rounded-[2px] border ${
                 maximizedPaneId === rect.paneId
                   ? 'bg-primary-fill/75 border-primary'
-                  : 'bg-white/95 border-slate-500/60 dark:bg-gray-600 dark:border-gray-400/70'
+                  : 'bg-surface-elevated border-border-strong'
               }`}
             />
           ))}
         </div>
       </button>
 
-      <div className="w-px h-3.5 bg-black/10 dark:bg-white/10 shrink-0" />
+      <div className="w-px h-3.5 bg-surface-active shrink-0" />
 
       {/* 布局名称 + 预设菜单（前无图标） */}
       <button
@@ -291,7 +291,7 @@ function FreeTopPillInner(): JSX.Element | null {
         onMouseLeave={scheduleHoverClose}
         onClick={handlePresetClick}
         className={`h-6 pl-2.5 pr-2 rounded-full flex items-center gap-1.5 text-label font-medium transition-all duration-150 active:scale-95 max-w-[160px] ${
-          popover === 'presets' ? 'bg-white/90 text-gray-900 dark:bg-white/10 dark:text-gray-100' : 'text-gray-700 dark:text-gray-300 hover:bg-white/80 dark:hover:bg-white/10'
+          popover === 'presets' ? 'bg-surface-panel text-fg-primary' : 'text-fg-secondary hover:bg-surface-hover'
         }`}
       >
         <span className="truncate">{activePreset?.name || '未命名'}</span>
@@ -300,12 +300,12 @@ function FreeTopPillInner(): JSX.Element | null {
           name="expand_more"
           size={12}
           className={`shrink-0 transition-transform duration-200 ${
-            popover === 'presets' ? 'rotate-180 text-gray-600 dark:text-gray-300' : 'text-gray-400 dark:text-gray-500'
+            popover === 'presets' ? 'rotate-180 text-fg-secondary' : 'text-fg-subtle'
           }`}
         />
       </button>
 
-      <div className="w-px h-3.5 bg-black/10 dark:bg-white/10 shrink-0" />
+      <div className="w-px h-3.5 bg-surface-active shrink-0" />
 
       {/* 新增面板：根级右侧追加全高列，上限 4 禁用 */}
       <button
@@ -314,8 +314,8 @@ function FreeTopPillInner(): JSX.Element | null {
         disabled={paneCount >= FREE_MAX_PANES}
         title={paneCount >= FREE_MAX_PANES ? '最多 4 个窗口' : '新增面板'}
         onClick={() => setPopover(popover === 'add' ? null : 'add')}
-        className={`w-6 h-6 rounded-full flex items-center justify-center transition-all duration-150 active:scale-90 disabled:text-gray-300 dark:disabled:text-gray-600 disabled:cursor-not-allowed ${
-          popover === 'add' ? 'bg-white/90 dark:bg-white/10 text-primary' : 'text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-white/80 dark:hover:bg-white/10'
+        className={`w-6 h-6 rounded-full flex items-center justify-center transition-all duration-150 active:scale-90 disabled:text-fg-disabled disabled:cursor-not-allowed ${
+          popover === 'add' ? 'bg-surface-panel text-primary' : 'text-fg-muted hover:text-primary hover:bg-surface-hover'
         }`}
       >
         <AppIcon name="add" size={14} />
@@ -349,11 +349,11 @@ function FreeTopPillInner(): JSX.Element | null {
             {creatingLayout ? (
               <div className="space-y-2.5 p-1">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-gray-800 dark:text-gray-100">新建布局</span>
+                  <span className="font-semibold text-fg-primary">新建布局</span>
                   <button
                     type="button"
                     onClick={() => setCreatingLayout(false)}
-                    className="text-caption text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-100"
+                    className="text-caption text-fg-muted hover:text-fg-primary"
                   >
                     返回
                   </button>
@@ -373,7 +373,7 @@ function FreeTopPillInner(): JSX.Element | null {
                     }
                   }}
                   placeholder="布局名称（如：代码审查）"
-                  className="w-full h-8 px-2.5 rounded-lg border border-slate-200 bg-white/90 dark:border-white/10 dark:bg-gray-800/90 dark:text-gray-100 dark:placeholder:text-gray-500 text-label focus:outline-none focus:border-primary"
+                  className="w-full h-8 px-2.5 rounded-lg border border-border-subtle bg-surface-panel text-label text-fg-primary placeholder:text-fg-subtle focus:outline-none focus:border-primary"
                 />
                 <div className="grid grid-cols-4 gap-1.5">
                   {LAYOUT_TEMPLATES.map((tpl) => {
@@ -385,8 +385,8 @@ function FreeTopPillInner(): JSX.Element | null {
                         onClick={() => setNewLayoutTemplate(tpl.id)}
                         className={`p-1.5 rounded-xl border flex flex-col items-center gap-1.5 transition-all ${
                           selected
-                            ? 'bg-blue-50/90 border-primary dark:bg-blue-400/15 dark:border-blue-400/40'
-                            : 'bg-white/60 border-transparent hover:bg-white dark:bg-white/[0.04] dark:hover:bg-white/10'
+                            ? 'bg-info/10 border-primary'
+                            : 'bg-surface-subtle border-transparent hover:bg-surface-hover'
                         }`}
                       >
                         <div className="relative w-[34px] h-[22px]">
@@ -402,14 +402,14 @@ function FreeTopPillInner(): JSX.Element | null {
                               className={`absolute rounded-[2px] ${
                                 selected
                                   ? 'bg-primary-fill/20 border border-primary'
-                                  : 'bg-white border border-slate-400/70 dark:bg-gray-600 dark:border-gray-400/60'
+                                  : 'bg-surface-elevated border border-border-strong'
                               }`}
                             />
                           ))}
                         </div>
                         <span
                           className={`text-caption ${
-                            selected ? 'text-primary font-medium' : 'text-gray-600 dark:text-gray-300'
+                            selected ? 'text-primary font-medium' : 'text-fg-secondary'
                           }`}
                         >
                           {tpl.label}
@@ -427,7 +427,7 @@ function FreeTopPillInner(): JSX.Element | null {
                     setNewLayoutName('')
                     closePopover()
                   }}
-                  className="w-full h-8 rounded-lg bg-primary-fill text-white font-medium text-label hover:opacity-90"
+                  className="w-full h-8 rounded-lg bg-primary-fill text-on-fill font-medium text-label hover:opacity-90"
                 >
                   创建并切换
                 </button>
@@ -442,7 +442,7 @@ function FreeTopPillInner(): JSX.Element | null {
                       return (
                         <div
                           key={preset.id}
-                          className="px-2 py-1.5 rounded-xl bg-blue-50/70 border border-blue-200/80 dark:bg-blue-400/10 dark:border-blue-400/25 flex items-center gap-1.5"
+                          className="px-2 py-1.5 rounded-xl bg-info/10 border border-info/30 flex items-center gap-1.5"
                         >
                           <input
                             type="text"
@@ -460,14 +460,14 @@ function FreeTopPillInner(): JSX.Element | null {
                               }
                             }}
                             onBlur={commitRename}
-                            className="flex-1 min-w-0 h-6 px-2 rounded-md border border-blue-300 bg-white text-label text-gray-800 dark:border-blue-400/40 dark:bg-gray-800 dark:text-gray-100 focus:outline-none"
+                            className="flex-1 min-w-0 h-6 px-2 rounded-md border border-info/40 bg-surface-solid text-label text-fg-primary focus:outline-none"
                           />
                           <button
                             type="button"
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={commitRename}
                             title="确认"
-                            className="w-5 h-5 rounded flex items-center justify-center text-primary hover:bg-blue-100 dark:hover:bg-blue-400/15 shrink-0"
+                            className="w-5 h-5 rounded flex items-center justify-center text-primary hover:bg-info/15 shrink-0"
                           >
                             <AppIcon name="check" size={12} />
                           </button>
@@ -483,13 +483,13 @@ function FreeTopPillInner(): JSX.Element | null {
                         }}
                         className={`group px-2.5 py-2 rounded-xl cursor-pointer flex items-center justify-between gap-2 transition-colors ${
                           isActive
-                            ? 'bg-blue-50/90 text-primary dark:bg-blue-400/15 font-medium'
-                            : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-gray-700 dark:text-gray-300'
+                            ? 'bg-info/10 text-primary font-medium'
+                            : 'hover:bg-surface-hover text-fg-secondary'
                         }`}
                       >
                         <div className="min-w-0 flex items-center gap-2">
                           <span className="truncate text-label">{preset.name}</span>
-                          <span className="text-caption text-gray-400 dark:text-gray-500 shrink-0">
+                          <span className="text-caption text-fg-subtle shrink-0">
                             {countPanes(preset.layout)} 窗
                           </span>
                         </div>
@@ -502,7 +502,7 @@ function FreeTopPillInner(): JSX.Element | null {
                               setRenamingPresetId(preset.id)
                               setRenameDraft(preset.name)
                             }}
-                            className="w-5 h-5 rounded flex items-center justify-center text-gray-400 dark:text-gray-500 hover:bg-black/10 dark:hover:bg-white/10 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+                            className="w-5 h-5 rounded flex items-center justify-center text-fg-subtle hover:bg-surface-active hover:text-fg-primary transition-colors"
                           >
                             <AppIcon name="edit" size={12} />
                           </button>
@@ -516,7 +516,7 @@ function FreeTopPillInner(): JSX.Element | null {
                                   .getState()
                                   .setConfirmRequest({ kind: 'deletePreset', id: preset.id })
                               }}
-                              className="w-5 h-5 rounded flex items-center justify-center text-gray-400 dark:text-gray-500 hover:bg-rose-50 dark:hover:bg-rose-500/15 hover:text-rose-600 dark:hover:text-rose-300 transition-colors"
+                              className="w-5 h-5 rounded flex items-center justify-center text-fg-subtle hover:bg-danger/10 hover:text-danger transition-colors"
                             >
                               <AppIcon name="close" size={12} />
                             </button>
@@ -527,10 +527,10 @@ function FreeTopPillInner(): JSX.Element | null {
                   })}
                 </div>
 
-                <div className="border-t border-black/[0.06] dark:border-white/[0.08] mt-1.5 pt-2 space-y-1.5">
+                <div className="border-t border-border-subtle mt-1.5 pt-2 space-y-1.5">
                   {aiPaneCount >= 2 && (
-                    <label className="px-2 py-1 rounded-lg hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-between cursor-pointer">
-                      <span className="text-caption text-gray-700 dark:text-gray-300">显示底部统一发送栏</span>
+                    <label className="px-2 py-1 rounded-lg hover:bg-surface-hover flex items-center justify-between cursor-pointer">
+                      <span className="text-caption text-fg-secondary">显示底部统一发送栏</span>
                       <input
                         type="checkbox"
                         checked={unifiedBarVisible}
@@ -549,7 +549,7 @@ function FreeTopPillInner(): JSX.Element | null {
                           useFreeWorkbenchStore.getState().savePresetUpdate()
                           closePopover()
                         }}
-                        className="flex-1 h-7 rounded-lg bg-primary-fill text-white font-medium hover:opacity-90 text-caption"
+                        className="flex-1 h-7 rounded-lg bg-primary-fill text-on-fill font-medium hover:opacity-90 text-caption"
                       >
                         保存更新
                       </button>
@@ -559,7 +559,7 @@ function FreeTopPillInner(): JSX.Element | null {
                           useFreeWorkbenchStore.getState().revertPreset()
                           closePopover()
                         }}
-                        className="h-7 px-2.5 rounded-lg border border-gray-200 bg-white/80 text-gray-600 hover:bg-gray-100 dark:border-white/10 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/10 text-caption"
+                        className="h-7 px-2.5 rounded-lg border border-border-subtle bg-surface-panel text-fg-secondary hover:bg-surface-hover text-caption"
                       >
                         还原
                       </button>
@@ -568,7 +568,7 @@ function FreeTopPillInner(): JSX.Element | null {
                   <button
                     type="button"
                     onClick={() => setCreatingLayout(true)}
-                    className="w-full h-7 rounded-lg border border-dashed border-blue-300/80 bg-blue-50/40 hover:bg-blue-50 dark:border-blue-400/30 dark:bg-blue-400/10 dark:hover:bg-blue-400/15 text-primary font-medium text-caption flex items-center justify-center gap-1 transition-colors"
+                    className="w-full h-7 rounded-lg border border-dashed border-info/30 bg-info/10 hover:bg-info/15 text-primary font-medium text-caption flex items-center justify-center gap-1 transition-colors"
                   >
                     <AppIcon name="add" size={12} />
                     <span>新建布局</span>
@@ -585,7 +585,7 @@ function FreeTopPillInner(): JSX.Element | null {
         createPortal(
           <div
             data-free-popover="add"
-            className="fixed w-44 rounded-2xl liquid-glass-menu p-1.5 z-popover context-menu-animate context-menu-origin-top-center text-label text-gray-700 dark:text-gray-200"
+            className="fixed w-44 rounded-2xl liquid-glass-menu p-1.5 z-popover context-menu-animate context-menu-origin-top-center text-label text-fg-primary"
             style={{
               top: addRect.bottom + 8,
               left: Math.min(window.innerWidth - 190, Math.max(12, addRect.left - 64))
@@ -602,7 +602,7 @@ function FreeTopPillInner(): JSX.Element | null {
                     useFreeWorkbenchStore.getState().addPane(type)
                     closePopover()
                   }}
-                  className="w-full px-3 py-2 rounded-xl hover:bg-black/[0.05] dark:hover:bg-white/[0.07] flex items-center gap-2.5 text-left transition-colors"
+                  className="w-full px-3 py-2 rounded-xl hover:bg-surface-hover flex items-center gap-2.5 text-left transition-colors"
                 >
                   <AppIcon name={meta.icon} size={18} className={`shrink-0 ${meta.iconColorClass}`} />
                   <span className="font-medium">{label}</span>

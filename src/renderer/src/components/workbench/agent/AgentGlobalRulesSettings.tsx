@@ -76,10 +76,10 @@ export function AgentGlobalRulesSettings({ compact = false }: { compact?: boolea
   return (
     <div>
       {state === 'loading' ? (
-        <div className="px-1 py-2 text-caption text-text-secondary">加载中…</div>
+        <div className="px-1 py-2 text-caption text-fg-muted">加载中…</div>
       ) : state === 'error' ? (
         <div className="flex items-center gap-3 px-1 py-2">
-          <span className="text-caption text-rose-600 dark:text-rose-400">{error}</span>
+          <span className="text-caption text-danger">{error}</span>
           <button
             type="button"
             onClick={() => void load()}
@@ -95,17 +95,17 @@ export function AgentGlobalRulesSettings({ compact = false }: { compact?: boolea
             onChange={(e) => setDraft(e.target.value)}
             spellCheck={false}
             placeholder={'# 适用于所有 Agent 会话的规则\n# 与项目内 AGENTS.md 叠加生效'}
-            className={`w-full resize-y rounded-lg border border-white/70 bg-white/55 px-3 py-2.5 font-mono text-label leading-relaxed text-text-primary placeholder:text-text-secondary/50 focus:border-primary/40 focus:outline-none dark:border-white/10 dark:bg-white/5 ${
+            className={`w-full resize-y rounded-lg border border-border-subtle bg-surface-panel px-3 py-2.5 font-mono text-label leading-relaxed text-fg-primary placeholder:text-fg-muted/50 focus:border-primary/40 focus:outline-none ${
               compact ? 'min-h-32' : 'min-h-52'
             }`}
           />
           <div className="mt-1.5 flex items-center gap-2 px-1">
-            <span className="min-w-0 flex-1 truncate font-mono text-caption text-text-secondary/70" title={rulesPath}>
+            <span className="min-w-0 flex-1 truncate font-mono text-caption text-fg-muted/70" title={rulesPath}>
               {rulesPath}
             </span>
-            {error && <span className="shrink-0 text-caption text-rose-600 dark:text-rose-400">{error}</span>}
+            {error && <span className="shrink-0 text-caption text-danger">{error}</span>}
             {savedTick && !error && (
-              <span className="shrink-0 text-caption text-emerald-600 dark:text-emerald-400">已保存</span>
+              <span className="shrink-0 text-caption text-success">已保存</span>
             )}
             <Button
               variant="primary"

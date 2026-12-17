@@ -80,7 +80,7 @@ export interface WorkbenchDataTableProps {
   /** 矩形化后的二维文本；全部行都是数据行，首行没有特殊表头地位（Excel 语义） */
   rows: string[][]
   colCount: number
-  /** 外层表面权威：阅读画布只由 reader-dark 驱动，应用编辑界面只由 dark 驱动。 */
+  /** 外层表面类型：普通应用表面或阅读画布表面；颜色均由最近语义边界解析。 */
   surface?: 'app' | 'reader'
   /** 合并区域（仅小表全量渲染生效；大表虚拟滚动忽略合并） */
   merges?: TableMergeRange[]
@@ -1693,15 +1693,15 @@ function WorkbenchDataTable(props, ref): JSX.Element {
   const cellBaseClass =
     `border ${
       readerSurface
-        ? 'border-black/10 reader-dark:border-white/10'
-        : 'border-black/10 dark:border-white/10'
+        ? 'border-border-subtle'
+        : 'border-border-subtle'
     } px-2 py-1 text-body whitespace-nowrap overflow-hidden text-ellipsis cursor-cell`
   const chromeBaseClass =
     `border ${
       readerSurface
-        ? 'border-black/10 reader-dark:border-white/10'
-        : 'border-black/10 dark:border-white/10'
-    } px-1 py-1 text-label text-center text-text-secondary font-normal select-none cursor-cell relative`
+        ? 'border-border-subtle'
+        : 'border-border-subtle'
+    } px-1 py-1 text-label text-center text-fg-muted font-normal select-none cursor-cell relative`
 
   const dataCellProps = useCallback(
     (r: number, c: number): { rc: string; className: string; boxShadow?: string; inline?: React.CSSProperties } => {
@@ -1722,14 +1722,12 @@ function WorkbenchDataTable(props, ref): JSX.Element {
       return {
         rc: `${r}:${c}`,
         className: `${cellBaseClass} ${
-          readerSurface
-            ? selected && !anchor
-              ? 'bg-[#e9e9e9] reader-dark:bg-white/[0.14]'
-              : 'bg-transparent'
-            : selected && !anchor
-              ? 'bg-[#e9e9e9] dark:bg-white/[0.14]'
-              : 'bg-white dark:bg-gray-900'
-        }${locked ? (readerSurface ? ' text-black/35 reader-dark:text-white/35' : ' text-black/35 dark:text-white/35') : ''}`,
+          selected && !anchor
+            ? 'bg-surface-active'
+            : readerSurface
+              ? 'bg-transparent'
+              : 'bg-surface-solid'
+        }${locked ? ' text-fg-disabled' : ''}`,
         boxShadow: shadow || undefined,
         inline
       }
@@ -1740,36 +1738,25 @@ function WorkbenchDataTable(props, ref): JSX.Element {
   const colHeaderClass = useCallback(
     (c: number): string =>
       `${chromeBaseClass} sticky top-0 z-10 ${
-        readerSurface
-          ? colHeaderSelected(c)
-            ? 'bg-[#d4d4d4] text-[#107c41] font-semibold reader-dark:bg-white/[0.18]'
-            : 'bg-[#f3f3f3] text-text-secondary reader-dark:bg-gray-800'
-          : colHeaderSelected(c)
-            ? 'bg-[#d4d4d4] text-[#107c41] font-semibold dark:bg-white/[0.18]'
-            : 'bg-[#f3f3f3] dark:bg-gray-800'
+        colHeaderSelected(c)
+          ? 'bg-surface-active text-success font-semibold'
+          : 'bg-surface-elevated text-fg-muted'
       }`,
-    [colHeaderSelected, chromeBaseClass, readerSurface]
+    [colHeaderSelected, chromeBaseClass]
   )
 
   const rowHeaderClass = useCallback(
     (r: number): string =>
       `${chromeBaseClass} sticky left-0 z-[5] ${
-        readerSurface
-          ? rowHeaderSelected(r)
-            ? 'bg-[#d4d4d4] text-[#107c41] font-semibold reader-dark:bg-white/[0.18]'
-            : 'bg-[#f3f3f3] text-text-secondary reader-dark:bg-gray-800'
-          : rowHeaderSelected(r)
-            ? 'bg-[#d4d4d4] text-[#107c41] font-semibold dark:bg-white/[0.18]'
-            : 'bg-[#f3f3f3] dark:bg-gray-800'
+        rowHeaderSelected(r)
+          ? 'bg-surface-active text-success font-semibold'
+          : 'bg-surface-elevated text-fg-muted'
       }`,
-    [rowHeaderSelected, chromeBaseClass, readerSurface]
+    [rowHeaderSelected, chromeBaseClass]
   )
 
-  const cornerClass = `border ${
-    readerSurface
-      ? 'border-black/10 reader-dark:border-white/10 bg-[#f3f3f3] reader-dark:bg-gray-800'
-      : 'border-black/10 dark:border-white/10 bg-[#f3f3f3] dark:bg-gray-800'
-  } sticky left-0 top-0 z-20 cursor-cell select-none`
+  const cornerClass =
+    'border border-border-subtle bg-surface-elevated sticky left-0 top-0 z-20 cursor-cell select-none'
 
   const largeTableComponents = useMemo(
     () => ({
@@ -1794,7 +1781,7 @@ function WorkbenchDataTable(props, ref): JSX.Element {
     <div
       ref={contentRef}
       className={`w-full h-full select-none relative ${
-        readerSurface ? 'reader-canvas-surface' : 'bg-white dark:bg-gray-900'
+        readerSurface ? 'reader-canvas-surface' : 'bg-surface-solid'
       }`}
       data-workbench-editor="true"
       onMouseDown={handleGridMouseDown}
@@ -1923,7 +1910,7 @@ function WorkbenchDataTable(props, ref): JSX.Element {
             data-cell-editor="true"
             className={
               editingCell
-                ? 'absolute text-body px-1.5 py-0.5 bg-white dark:bg-gray-900 reader-dark:bg-[#1e1e1e] outline-none border-2 border-[#107c41] box-border pointer-events-auto z-20'
+                ? 'absolute text-body px-1.5 py-0.5 bg-surface-solid outline-none border-2 border-success box-border pointer-events-auto z-20'
                 : 'absolute opacity-0 pointer-events-none left-0 top-0 h-px w-px p-0 border-0'
             }
             onInput={() => {
@@ -1973,7 +1960,7 @@ function WorkbenchDataTable(props, ref): JSX.Element {
       {editing && sizeModal && (
         <Modal open onClose={() => setSizeModal(null)} size="sm" variant="glass" className="p-5 text-body">
           <div>
-            <h3 className="text-title font-semibold text-text-primary">
+            <h3 className="text-title font-semibold text-fg-primary">
               {sizeModal.axis === 'row' ? '行高' : '列宽'}
             </h3>
             <input
@@ -1987,20 +1974,20 @@ function WorkbenchDataTable(props, ref): JSX.Element {
                 submitSizeModal()
               }}
               placeholder={sizeModal.axis === 'row' ? '磅，留空恢复默认' : '字符宽，留空恢复默认'}
-              className="mt-3 w-full rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-body outline-none focus:border-primary dark:border-white/10 dark:bg-gray-900"
+              className="mt-3 w-full rounded-lg border border-border-subtle bg-surface-solid px-2.5 py-1.5 text-body outline-none focus:border-primary"
             />
             <div className="mt-4 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setSizeModal(null)}
-                className="rounded-lg px-3 py-1.5 text-body font-medium text-text-secondary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                className="rounded-lg px-3 py-1.5 text-body font-medium text-fg-muted transition-colors hover:bg-surface-hover"
               >
                 取消
               </button>
               <button
                 type="button"
                 onClick={submitSizeModal}
-                className="rounded-lg bg-primary-fill px-3 py-1.5 text-body font-medium text-white shadow-sm transition-colors hover:bg-primary-fill/90"
+                className="rounded-lg bg-primary-fill px-3 py-1.5 text-body font-medium text-on-fill shadow-sm transition-colors hover:bg-primary-fill/90"
               >
                 确定
               </button>

@@ -321,7 +321,7 @@ const PdfPage = memo(function PdfPage({
     <div
       ref={pageRef}
       data-pdf-page={pageNumber}
-      className="relative mx-auto overflow-hidden bg-white shadow-[0_2px_10px_rgba(38, 38, 38,0.14)]"
+      className="relative mx-auto overflow-hidden bg-white shadow-page"
       style={{ width: outerWidth, height: outerHeight }}
       onContextMenu={(event) => onSelect(event.nativeEvent, event.currentTarget)}
     >

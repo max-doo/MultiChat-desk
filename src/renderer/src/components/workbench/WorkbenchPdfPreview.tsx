@@ -27,7 +27,6 @@ export default function WorkbenchPdfPreview(): JSX.Element {
   const setPdfBackgroundTheme = useWorkbenchStore((s) => s.setPdfBackgroundTheme)
   const appTheme = useAppearanceStore((s) => s.resolvedTheme)
   const readerTheme = resolveReaderTheme(pdfBackgroundTheme, appTheme)
-  const isDark = readerTheme.mode === 'dark'
 
   const [reloadKey, setReloadKey] = useState(0)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -62,19 +61,18 @@ export default function WorkbenchPdfPreview(): JSX.Element {
     extension: '.pdf'
   }), [activeFilePath])
 
-  const headerIconBtnClass = isDark
-    ? 'w-8 h-8 flex items-center justify-center rounded-md hover:bg-white/10 text-[#D4D4D4] hover:text-white transition-colors'
-    : 'w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 reader-dark:hover:bg-white/10 hover:text-text-primary transition-colors'
+  const headerIconBtnClass =
+    'w-8 h-8 flex items-center justify-center rounded-md text-fg-muted hover:bg-surface-hover hover:text-fg-primary transition-colors'
 
   return (
     <ReaderCanvasProvider theme={readerTheme}>
-    <div className={`reader-canvas-surface flex-1 h-full flex flex-col overflow-hidden ${isDark ? 'bg-[#1E1E1E]' : ''}`} data-reader-scope="" data-reader-theme={readerTheme.mode} data-reader-canvas={readerTheme.surface}>
+    <div className="reader-canvas-surface flex-1 h-full flex flex-col overflow-hidden" data-reader-scope="" data-reader-theme={readerTheme.mode} data-reader-canvas={readerTheme.surface}>
       <PreviewHeader
-        theme={isDark ? 'dark' : 'light'}
+        theme={readerTheme.mode}
         left={
           <>
             <FileTypeIcon node={pdfNode} className="w-[19px] h-[19px]" />
-            <span className="font-medium text-text-primary truncate" title={activeFilePath || ''}>
+            <span className="font-medium text-fg-primary truncate" title={activeFilePath || ''}>
               {activeFilePath}
             </span>
           </>
@@ -82,7 +80,6 @@ export default function WorkbenchPdfPreview(): JSX.Element {
         right={
           <>
             <PreviewZoomControls
-              theme={isDark ? 'dark' : 'light'}
               zoom={zoom}
               minZoom={ZOOM_MIN}
               maxZoom={ZOOM_MAX}
@@ -96,7 +93,7 @@ export default function WorkbenchPdfPreview(): JSX.Element {
               onChange={setPdfBackgroundTheme}
             />
 
-            <div className={`h-5 w-px mx-0.5 ${isDark ? 'bg-white/10' : 'bg-black/10 reader-dark:bg-white/10'}`} />
+            <div className="h-5 w-px mx-0.5 bg-surface-active" />
 
             <button
               type="button"
@@ -135,16 +132,15 @@ export default function WorkbenchPdfPreview(): JSX.Element {
       <div className="reader-canvas-surface flex-1 w-full h-full relative overflow-hidden">
         {activeFileOversized ? (
           <PreviewFallbackState
-            theme={isDark ? 'dark' : 'light'}
             icon={
-              <div className="w-16 h-16 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-500 mb-4">
+              <div className="w-16 h-16 rounded-2xl bg-warning/10 flex items-center justify-center text-warning mb-4">
                 <FileTypeIcon node={pdfNode} className="w-[30px] h-[30px]" />
               </div>
             }
             title="PDF 文档超出内嵌预览上限"
             description={
               <>
-                该文件大小为 <span className="font-semibold text-text-primary">{formattedSize}</span>，超出工作台内嵌 50MB 预览上限。建议直接使用系统默认的专业 PDF 阅读器（如 Edge、Adobe Acrobat 或 Foxit）查看与批注。
+                该文件大小为 <span className="font-semibold text-fg-primary">{formattedSize}</span>，超出工作台内嵌 50MB 预览上限。建议直接使用系统默认的专业 PDF 阅读器（如 Edge、Adobe Acrobat 或 Foxit）查看与批注。
               </>
             }
             actionLabel="在系统阅读器中打开"
@@ -154,8 +150,7 @@ export default function WorkbenchPdfPreview(): JSX.Element {
           />
         ) : loadState === 'error' || !workspacePath || !activeFilePath || !activeFileSize ? (
           <PreviewFallbackState
-            theme={isDark ? 'dark' : 'light'}
-            icon={<AppIcon name="error" size={24} className="text-rose-400 mb-2" />}
+            icon={<AppIcon name="error" size={24} className="text-danger mb-2" />}
             title="未能加载 PDF 数据或文件已损坏"
             description={loadError || '缺少可加载的文件路径'}
             actionLabel="在外部阅读器中打开"

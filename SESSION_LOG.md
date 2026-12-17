@@ -2,6 +2,65 @@
 
 ## 2026-12-17
 
+### 16:07 | Codex
+
+- done: 按语义颜色主题提交当前工作区改动
+- context: 当前 225 个改动均属于明暗主题边界、语义 Token 收敛与复审收尾；提交前 lint、Web tsc、themeTokens 7 项测试和 git diff --check 均通过。
+- decision: 通用 UI 统一消费主题边界语义 Token，内容调色板留在各渲染模块；本次按单一功能主题提交，不推送。
+- added:
+  - `src/renderer/src/styles/themeTokens.css`
+  - `src/renderer/src/styles/themeTokens.test.ts`
+- modified:
+  - `DESIGN.md`
+  - `SESSION_LOG.md`
+  - `tailwind.config.js`
+  - `vitest.config.markdown.ts`
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/components`
+  - `src/renderer/src/hooks/useMindmapCanvas.ts`
+  - `src/renderer/src/pages`
+  - `src/renderer/src/utils/mindmapExport.ts`
+- unresolved: 未验安装包或 macOS；未切换 Windows 全局主题设置。
+
+### 15:25 | Codex
+
+- done: 完成暗色模式复审收尾：修复 HTML 编辑状态栏和历史遮罩、校正状态与主按钮对比度、恢复选择卡悬停，区分输入和浮层表面，公式弹层继承阅读画布。Windows 隔离实例核验五组画布、四组公式弹层、HTML 底栏、历史遮罩、悬停、查找焦点、双窗口和冷启动；10 项测试、Web tsc、lint 通过。
+- decision: 沿用语义色与应用/阅读双作用域；不改内容色、不覆盖其他进行中的变更。
+- added:
+  - `src/renderer/src/styles/themeTokens.test.ts`
+- modified:
+  - `DESIGN.md`
+  - `tailwind.config.js`
+  - `vitest.config.markdown.ts`
+  - `src/renderer/src/styles/themeTokens.css`
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/components/HistoryDrawer.tsx`
+  - `src/renderer/src/components/RenameModal.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchHtmlVisualEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFindReplaceBar.tsx`
+  - `src/renderer/src/components/workbench/shared/CompanionMenu.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentProviderSettings.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentGatewayEditorModal.tsx`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+- unresolved: 未验安装包或 macOS；未切换 Windows 全局主题设置。
+
+### 13:39 | Codex
+
+- done: 将明暗主题收敛为单一主题边界与语义颜色角色，并清理剩余组件主题分支和固定色
+- context: 用户要求优化为适合长期维护的颜色架构，避免在各组件中硬编码明暗数值
+- decision: 通用 UI 只消费主题边界解析后的语义 Token；代码高亮、插画、媒体、终端和用户文档保留各自局部内容色板
+- added:
+  - `src/renderer/src/styles/themeTokens.css`
+- modified:
+  - `tailwind.config.js`
+  - `src/renderer/src/assets/index.css`
+  - `DESIGN.md`
+  - `src/renderer/src/components`
+  - `src/renderer/src/hooks/useMindmapCanvas.ts`
+  - `src/renderer/src/utils/mindmapExport.ts`
+  - `src/renderer/src/pages`
+
 ### 12:23 | Codex
 
 - done: 按主题分组本地提交暗黑模式、Agent Shell 提示词、快捷窗口显示排队与日志归档，并重新打包 Windows NSIS 安装包

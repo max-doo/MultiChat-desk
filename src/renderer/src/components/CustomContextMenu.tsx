@@ -112,28 +112,28 @@ function appendWorkbenchAiItems(
       key: 'ask_ai',
       label: '向 AI 提问',
       icon: 'chat',
-      color: 'text-blue-500',
+      color: 'text-primary',
       action: () => askAi(selectedText, 'ask')
     },
     {
       key: 'explain_ai',
       label: '解释此内容',
       icon: 'psychology',
-      color: 'text-purple-500',
+      color: 'text-accent-purple',
       action: () => askAi(selectedText, 'explain')
     },
     {
       key: 'polish_ai',
       label: '语言润色',
       icon: 'auto_fix_high',
-      color: 'text-emerald-500',
+      color: 'text-success',
       action: () => askAi(selectedText, 'polish')
     },
     {
       key: 'summarize_ai',
       label: '提取关键要点',
       icon: 'format_list_bulleted',
-      color: 'text-cyan-500',
+      color: 'text-accent-cyan',
       action: () => askAi(selectedText, 'summarize')
     }
   )
@@ -335,7 +335,7 @@ export default function CustomContextMenu(): JSX.Element | null {
                   key: 'annotate',
                   label: '标注',
                   icon: 'annotation',
-                  color: 'text-amber-500',
+                  color: 'text-warning',
                   run: annotateAction
                 }
               ]
@@ -346,7 +346,7 @@ export default function CustomContextMenu(): JSX.Element | null {
             key: 'annotate',
             label: '标注',
             icon: 'annotation',
-            color: 'text-amber-500',
+            color: 'text-warning',
             action: annotateAction
           })
           items.push({ type: 'separator' })
@@ -371,7 +371,7 @@ export default function CustomContextMenu(): JSX.Element | null {
             key: 'send_image_to_ai',
             label: '发送到 AI 侧边栏',
             icon: 'send',
-            color: 'text-blue-500',
+            color: 'text-primary',
             action: () => {
               requestSendImageToAi({ srcURL: image.srcURL })
             }
@@ -452,7 +452,7 @@ export default function CustomContextMenu(): JSX.Element | null {
           key: 'append_to_agent',
           label: '添加到对话',
           icon: 'annotation',
-          color: 'text-emerald-500',
+          color: 'text-success',
           action: () => {
             // 与「发送到 Agent」/ 划词胶囊同一引号包装格式
             getAgentSessionStore(agentInstance as AgentInstanceKey).getState().appendPromptText(formatCompanionQuote(selectionText))
@@ -468,7 +468,7 @@ export default function CustomContextMenu(): JSX.Element | null {
           key: 'ask_in_webview',
           label: '在侧边聊天中提问',
           icon: 'chat',
-          color: 'text-blue-500',
+          color: 'text-primary',
           action: () => {
             // 目标解析收敛为路由：AI 面板矩阵定位（主栏零打扰），没有则副栏创建
             const targetPanel = useWorkbenchStore.getState().routeKbPanel('ai')
@@ -578,7 +578,7 @@ export default function CustomContextMenu(): JSX.Element | null {
             key: 'attach_image_to_agent',
             label: '添加到当前输入框',
             icon: 'annotation',
-            color: 'text-blue-500',
+            color: 'text-primary',
             action: () => {
               const mimeMatch = imgEl.src.match(/^data:([^;]+);/i)
               const hostInstance = imgEl.closest('[data-agent-instance]') as HTMLElement | null
@@ -598,7 +598,7 @@ export default function CustomContextMenu(): JSX.Element | null {
             key: 'send_image_to_ai',
             label: '发送到 AI 侧边栏',
             icon: 'send',
-            color: 'text-blue-500',
+            color: 'text-primary',
             action: () => {
               requestSendImageToAi({ srcURL: imgEl.src })
             }
@@ -817,8 +817,8 @@ export default function CustomContextMenu(): JSX.Element | null {
                 key={`sep-${idx}`}
                 className={`my-1 border-t ${
                   menuState.workbenchStyle
-                    ? 'border-black/5 dark:border-white/5'
-                    : 'border-gray-100 dark:border-gray-700/60 mx-1'
+                    ? 'border-border-subtle'
+                    : 'border-border-subtle mx-1'
                 }`}
                 role="separator"
               />
@@ -837,12 +837,12 @@ export default function CustomContextMenu(): JSX.Element | null {
               }}
               className={
                 menuState.workbenchStyle
-                  ? `group w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary transition-colors ${
+                  ? `group w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary transition-colors ${
                       item.disabled
                         ? 'opacity-40 cursor-not-allowed'
-                        : 'hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer'
+                        : 'hover:bg-surface-hover cursor-pointer'
                     }`
-                  : `group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-xs sm:text-sm text-text-primary transition-all duration-150 ${
+                  : `group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-xs sm:text-sm text-fg-primary transition-all duration-150 ${
                       item.disabled
                         ? 'opacity-40 cursor-not-allowed'
                         : 'hover:bg-primary-fill/10 hover:text-primary active:scale-[0.98] cursor-pointer'
@@ -854,15 +854,15 @@ export default function CustomContextMenu(): JSX.Element | null {
                 size={menuState.workbenchStyle ? 19 : 18}
                 className={
                   menuState.workbenchStyle
-                    ? `shrink-0 ${item.color ?? 'text-text-secondary'}`
-                    : 'text-text-secondary group-hover:text-primary transition-colors shrink-0'
+                    ? `shrink-0 ${item.color ?? 'text-fg-muted'}`
+                    : 'text-fg-muted group-hover:text-primary transition-colors shrink-0'
                 }
               />
               <span className={menuState.workbenchStyle ? 'font-medium' : 'flex-1 text-left font-medium truncate'}>
                 {item.label}
               </span>
               {item.shortcut && !menuState.workbenchStyle && (
-                <span className="text-caption font-mono text-text-secondary/60 group-hover:text-primary/70 tracking-wider">
+                <span className="text-caption font-mono text-fg-muted/60 group-hover:text-primary/70 tracking-wider">
                   {item.shortcut}
                 </span>
               )}

@@ -671,18 +671,18 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
   }, [allNotes, findAnnotationDom, selectedId])
 
   const anchorTrigger = (
-    <div className="flex items-center gap-1 h-9 rounded-lg border border-black/10 bg-white/95 reader-dark:bg-gray-800/95 reader-dark:border-white/10 shadow-sm pl-1.5 pr-1 select-none">
+    <div className="flex items-center gap-1 h-9 rounded-lg border border-border-subtle bg-surface-panel shadow-sm pl-1.5 pr-1 select-none">
       <button
         type="button"
         onClick={compactMode ? handleOpenCompactNote : handleToggleMarginNotes}
-        className="h-7 px-1.5 rounded-md text-amber-600 reader-dark:text-amber-400 hover:text-amber-700 hover:bg-amber-500/10 reader-dark:hover:bg-amber-400/10 flex items-center gap-1 transition-colors"
+        className="h-7 px-1.5 rounded-md text-warning hover:bg-warning/10 flex items-center gap-1 transition-colors"
         title={`${compactMode ? '打开' : '展开'}标注 (${totalCount})${unresolvedCount ? `，未解决 ${unresolvedCount}` : ''}`}
         aria-label={`${compactMode ? '打开' : '展开'}标注，共 ${totalCount} 条，未解决 ${unresolvedCount} 条`}
       >
         <AppIcon name="annotation" size={16} />
         <span className="text-label font-semibold">{allNotes.length}</span>
         {unresolvedCount > 0 && (
-          <span className="text-label font-semibold text-rose-600 reader-dark:text-rose-400">
+          <span className="text-label font-semibold text-danger">
             · {unresolvedCount}
           </span>
         )}
@@ -692,7 +692,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
           <button
             type="button"
             onClick={() => handleNavigateNote(-1)}
-            className="h-7 w-6 rounded-md text-text-secondary/70 hover:text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10 flex items-center justify-center transition-colors"
+            className="h-7 w-6 rounded-md text-fg-muted/70 hover:text-fg-primary hover:bg-surface-hover flex items-center justify-center transition-colors"
             title="上一条标注"
             aria-label="上一条标注"
           >
@@ -701,7 +701,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
           <button
             type="button"
             onClick={() => handleNavigateNote(1)}
-            className="h-7 w-6 rounded-md text-text-secondary/70 hover:text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10 flex items-center justify-center transition-colors"
+            className="h-7 w-6 rounded-md text-fg-muted/70 hover:text-fg-primary hover:bg-surface-hover flex items-center justify-center transition-colors"
             title="下一条标注"
             aria-label="下一条标注"
           >
@@ -716,22 +716,22 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
     unresolvedCount > 0 ? (
       <div
         ref={unresolvedPanelRef}
-        className="rounded-lg border border-rose-500/30 border-l-[3px] border-l-rose-500/70 bg-white p-2.5 text-left shadow-sm reader-dark:bg-gray-800 reader-dark:border-rose-400/30 reader-dark:border-l-rose-400/60"
+        className="rounded-lg border border-danger/30 border-l-[3px] border-l-danger/70 bg-surface-solid p-2.5 text-left shadow-sm"
       >
-        <div className="text-caption font-semibold text-rose-600 reader-dark:text-rose-400">
+        <div className="text-caption font-semibold text-danger">
           未解决 {unresolvedCount}
           {unresolvedDocumentNotes.length > 0 && (
             <button
               type="button"
               onClick={openCleanup}
-              className="ml-2 rounded px-1.5 py-0.5 text-caption font-normal text-rose-600/80 hover:bg-rose-100 reader-dark:text-rose-400/80 reader-dark:hover:bg-rose-900/40"
+              className="ml-2 rounded px-1.5 py-0.5 text-caption font-normal text-danger hover:bg-danger/15"
             >
               清理未解决
             </button>
           )}
         </div>
         {showCleanup && (
-          <div className="mt-1.5 rounded-md border border-rose-500/20 bg-rose-50/60 p-1.5 text-caption reader-dark:bg-rose-950/20">
+          <div className="mt-1.5 rounded-md border border-danger/20 bg-danger/10 p-1.5 text-caption">
             {unresolvedDocumentNotes.map(item => (
               <label key={item.id} className="flex items-start gap-2 py-0.5">
                 <input
@@ -746,7 +746,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
                   }}
                   className="mt-0.5"
                 />
-                <span className="line-clamp-2 break-words text-text-secondary">
+                <span className="line-clamp-2 break-words text-fg-muted">
                   {item.originalQuote || item.quote}
                 </span>
               </label>
@@ -755,7 +755,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
               <button
                 type="button"
                 onClick={() => setShowCleanup(false)}
-                className="rounded px-1.5 py-0.5 text-caption text-text-secondary hover:bg-black/5 reader-dark:hover:bg-white/10"
+                className="rounded px-1.5 py-0.5 text-caption text-fg-muted hover:bg-surface-hover"
               >
                 取消
               </button>
@@ -763,7 +763,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
                 type="button"
                 disabled={!cleanupIds.length || Boolean(busyId)}
                 onClick={() => void cleanupUnresolved()}
-                className="rounded bg-rose-600 px-1.5 py-0.5 text-caption font-semibold text-white hover:bg-rose-700 disabled:opacity-40"
+                className="rounded bg-danger-fill px-1.5 py-0.5 text-caption font-semibold text-on-fill hover:opacity-90 disabled:opacity-40"
               >
                 删除
               </button>
@@ -776,13 +776,13 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
             return (
               <div
                 key={item.id}
-                className="rounded-md bg-rose-50/70 p-1.5 text-caption reader-dark:bg-rose-950/30"
+                className="rounded-md bg-danger/10 p-1.5 text-caption"
               >
-                <div className="line-through decoration-rose-400/60 break-words text-text-secondary/70">
+                <div className="line-through decoration-danger/60 break-words text-fg-muted/70">
                   {item.originalQuote || item.quote}
                 </div>
-                <div className="mt-0.5 break-words text-text-primary">{item.comment || '点击添加标注...'}</div>
-                <div className="mt-0.5 text-rose-600/90 reader-dark:text-rose-400/90">
+                <div className="mt-0.5 break-words text-fg-primary">{item.comment || '点击添加标注...'}</div>
+                <div className="mt-0.5 text-danger">
                   {resolution?.reason === 'cross-block'
                     ? '跨段落暂不支持'
                     : resolution?.reason === 'overlap'
@@ -806,7 +806,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
                     type="button"
                     disabled={busyId === item.id}
                     onClick={event => void handleDeleteNote(event, item)}
-                    className="rounded px-1.5 py-0.5 text-caption text-rose-600 hover:bg-rose-100 disabled:opacity-40 reader-dark:text-rose-400 reader-dark:hover:bg-rose-900/40"
+                    className="rounded px-1.5 py-0.5 text-caption text-danger hover:bg-danger/15 disabled:opacity-40"
                   >
                     删除
                   </button>
@@ -822,13 +822,13 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
             return (
               <div
                 key={item.id}
-                className="rounded-md bg-amber-50/70 p-1.5 text-caption reader-dark:bg-amber-950/30"
+                className="rounded-md bg-warning/10 p-1.5 text-caption"
               >
-                <div className="line-through decoration-amber-400/60 break-words text-text-secondary/70">
+                <div className="line-through decoration-warning/60 break-words text-fg-muted/70">
                   {item.originalQuote || item.quote}
                 </div>
-                <div className="mt-0.5 break-words text-text-primary">{item.comment || '点击添加标注...'}</div>
-                <div className="mt-0.5 text-amber-700/90 reader-dark:text-amber-400/90">
+                <div className="mt-0.5 break-words text-fg-primary">{item.comment || '点击添加标注...'}</div>
+                <div className="mt-0.5 text-warning">
                   {resolution?.reason === 'overlap'
                     ? '与另一条标注重叠；原文高亮仍有效'
                     : '文档投影未找到；原文高亮仍有效'}
@@ -854,7 +854,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
                     // 派发 workbench:markdown-imported 触发全量重投影；
                     // 新内核等价物为 bridge.notifyDocumentReplaced（强制重建投影与解析状态）
                     onClick={() => bridge?.notifyDocumentReplaced()}
-                    className="rounded px-1.5 py-0.5 text-caption text-text-secondary hover:bg-black/5 reader-dark:hover:bg-white/10"
+                    className="rounded px-1.5 py-0.5 text-caption text-fg-muted hover:bg-surface-hover"
                   >
                     刷新投影
                   </button>
@@ -862,7 +862,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
                     type="button"
                     disabled={busyId === item.id}
                     onClick={event => void handleDeleteNote(event, item)}
-                    className="rounded px-1.5 py-0.5 text-caption text-rose-600 hover:bg-rose-100 disabled:opacity-40 reader-dark:text-rose-400 reader-dark:hover:bg-rose-900/40"
+                    className="rounded px-1.5 py-0.5 text-caption text-danger hover:bg-danger/15 disabled:opacity-40"
                   >
                     删除原文标注
                   </button>
@@ -904,7 +904,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
                 <button
                   type="button"
                   onClick={() => setShowCompactUnresolved(previous => !previous)}
-                  className="h-7 rounded-md border border-rose-500/30 bg-white/95 px-2 text-caption font-semibold text-rose-600 shadow-sm hover:bg-rose-50 reader-dark:border-rose-400/30 reader-dark:bg-gray-800/95 reader-dark:text-rose-400"
+                  className="h-7 rounded-md border border-danger/30 bg-surface-panel px-2 text-caption font-semibold text-danger shadow-sm hover:bg-danger/10"
                 >
                   未解决 {unresolvedCount}
                 </button>
@@ -937,17 +937,17 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
             className="absolute z-dropdown select-none"
             style={{ left: `${headerBox.left}px`, top: `${headerBox.top}px` }}
           >
-            <div className="flex items-center gap-1 h-9 rounded-lg border border-black/10 bg-white/95 reader-dark:bg-gray-800/95 reader-dark:border-white/10 shadow-sm pl-1.5 pr-1">
+            <div className="flex items-center gap-1 h-9 rounded-lg border border-border-subtle bg-surface-panel shadow-sm pl-1.5 pr-1">
               <button
                 type="button"
                 onClick={handleToggleMarginNotes}
-                className="h-7 px-1.5 rounded-md text-amber-600 reader-dark:text-amber-400 hover:text-amber-700 hover:bg-amber-500/10 reader-dark:hover:bg-amber-400/10 flex items-center gap-1 transition-colors"
+                className="h-7 px-1.5 rounded-md text-warning hover:bg-warning/10 flex items-center gap-1 transition-colors"
                 title="收起标注"
                 aria-label="收起标注"
               >
                 <AppIcon name="annotation" size={16} />
                 <span className="text-label font-semibold">标注</span>
-                <span className="text-label font-semibold text-amber-600/70 reader-dark:text-amber-400/70">
+                <span className="text-label font-semibold text-warning/80">
                   {totalCount}
                 </span>
               </button>
@@ -957,7 +957,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
                     <button
                       type="button"
                       onClick={() => handleNavigateNote(-1)}
-                      className="h-7 w-6 rounded-md text-text-secondary/70 hover:text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10 flex items-center justify-center transition-colors"
+                      className="h-7 w-6 rounded-md text-fg-muted/70 hover:text-fg-primary hover:bg-surface-hover flex items-center justify-center transition-colors"
                       title="上一条标注"
                       aria-label="上一条标注"
                     >
@@ -966,7 +966,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
                     <button
                       type="button"
                       onClick={() => handleNavigateNote(1)}
-                      className="h-7 w-6 rounded-md text-text-secondary/70 hover:text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10 flex items-center justify-center transition-colors"
+                      className="h-7 w-6 rounded-md text-fg-muted/70 hover:text-fg-primary hover:bg-surface-hover flex items-center justify-center transition-colors"
                       title="下一条标注"
                       aria-label="下一条标注"
                     >
@@ -978,7 +978,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
                   <button
                     type="button"
                     onClick={() => setShowExportModal(true)}
-                    className="h-7 w-6 rounded-md text-text-secondary/70 hover:text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10 flex items-center justify-center transition-colors"
+                    className="h-7 w-6 rounded-md text-fg-muted/70 hover:text-fg-primary hover:bg-surface-hover flex items-center justify-center transition-colors"
                     title="导出标注为脚注"
                     aria-label="导出标注为脚注"
                   >
@@ -988,7 +988,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
                 <button
                   type="button"
                   onClick={handleToggleMarginNotes}
-                  className="h-7 w-6 rounded-md text-text-secondary/70 hover:text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10 flex items-center justify-center transition-colors"
+                  className="h-7 w-6 rounded-md text-fg-muted/70 hover:text-fg-primary hover:bg-surface-hover flex items-center justify-center transition-colors"
                   title="隐藏标注"
                   aria-label="隐藏标注"
                 >
@@ -1010,13 +1010,13 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
         aria-label="文档原位旁注"
       >
       {totalCount === 0 && (
-        <div className="pt-8 text-center text-label text-text-secondary/50 leading-relaxed px-2">
+        <div className="pt-8 text-center text-label text-fg-muted/50 leading-relaxed px-2">
           选中文本后点击“标注”<br />标注将直接停靠在文字右侧
         </div>
       )}
 
       {documentAnnotationCount >= ANNOTATION_CLEANUP_THRESHOLD && (
-        <div className="mb-2 rounded-lg border border-amber-500/30 bg-amber-50/80 p-2 text-caption text-amber-700 reader-dark:border-amber-400/30 reader-dark:bg-amber-950/40 reader-dark:text-amber-300">
+        <div className="mb-2 rounded-lg border border-warning/30 bg-warning/10 p-2 text-caption text-warning">
           当前文档标注 {documentAnnotationCount} 条，建议清理未解决标注
         </div>
       )}
@@ -1041,10 +1041,10 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
             }}
             style={{ top: `${top}px` }}
             onClick={() => handleSelectNote(item.id)}
-            className={`absolute left-0 w-full rounded-lg border border-amber-500/60 bg-white text-left shadow-sm transition-all duration-200 cursor-pointer reader-dark:border-amber-500/50 ${
+            className={`absolute left-0 w-full rounded-lg border border-warning/30 bg-surface-panel text-left shadow-sm transition-all duration-200 cursor-pointer ${
               isSelected
-                ? 'border-amber-500 shadow-md ring-1 ring-amber-500/30 reader-dark:border-amber-400 reader-dark:bg-gray-800 reader-dark:ring-amber-400/30'
-                : 'hover:shadow-md reader-dark:bg-gray-800'
+                ? 'border-warning shadow-md ring-1 ring-warning/30 bg-surface-elevated'
+                : 'hover:shadow-md hover:bg-surface-elevated'
             } p-3 z-10`}
           >
             {isEditing ? (
@@ -1063,23 +1063,23 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
                       setEditingId(null)
                     }
                   }}
-                  className="w-full h-24 resize-none rounded-lg border border-black/10 bg-white p-2.5 text-body text-text-primary outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 reader-dark:bg-gray-900 reader-dark:border-white/10"
+                  className="w-full h-24 resize-none rounded-lg border border-border-subtle bg-surface-solid p-2.5 text-body text-fg-primary outline-none focus:border-primary focus:ring-2 focus:ring-primary/10"
                   placeholder="写下你的标注笔记 (Enter 保存)..."
                 />
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-caption text-text-secondary/60">Enter 保存 / Esc 取消</span>
+                  <span className="text-caption text-fg-muted/60">Enter 保存 / Esc 取消</span>
                   <div className="flex shrink-0 gap-2">
                     <button
                       type="button"
                       onClick={() => setEditingId(null)}
-                      className="h-8 rounded-lg px-3 text-label text-text-secondary hover:bg-black/5 reader-dark:hover:bg-white/10"
+                      className="h-8 rounded-lg px-3 text-label text-fg-muted hover:bg-surface-hover"
                     >
                       取消
                     </button>
                     <button
                       type="button"
                       onClick={() => void handleSaveComment(item.id, draftComment)}
-                      className="h-8 rounded-lg bg-primary-fill px-4 text-label font-medium text-white hover:bg-primary-fill/90 shadow-sm"
+                      className="h-8 rounded-lg bg-primary-fill px-4 text-label font-medium text-on-fill hover:bg-primary-fill/90 shadow-sm"
                     >
                       保存
                     </button>
@@ -1089,7 +1089,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
             ) : (
               <div>
                 <div
-                  className="text-body leading-relaxed text-text-primary break-words whitespace-pre-wrap"
+                  className="text-body leading-relaxed text-fg-primary break-words whitespace-pre-wrap"
                   title="点击可编辑标注"
                   onClick={e => {
                     e.stopPropagation()
@@ -1101,11 +1101,11 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
                   {item.comment ? (
                     item.comment
                   ) : (
-                    <span className="text-text-secondary/50 italic">点击添加标注...</span>
+                    <span className="text-fg-muted/50 italic">点击添加标注...</span>
                   )}
                 </div>
 
-                <div className="mt-2 flex items-center justify-between text-caption text-text-secondary/60">
+                <div className="mt-2 flex items-center justify-between text-caption text-fg-muted/60">
                   <span>{formatTime(item.updatedAt || item.createdAt)}</span>
                   <div className="flex items-center gap-1 opacity-60 hover:opacity-100 transition-opacity">
                     <button
@@ -1116,7 +1116,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
                         setDraftComment(item.comment || '')
                         setSelected(item.id)
                       }}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-black/5 reader-dark:hover:bg-white/10 text-text-secondary hover:text-text-primary"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-surface-hover text-fg-muted hover:text-fg-primary"
                       title="编辑标注"
                     >
                       <AppIcon name="edit" size={12} />
@@ -1125,7 +1125,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
                       type="button"
                       disabled={busyId === item.id}
                       onClick={e => void handleDeleteNote(e, item)}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-rose-100 reader-dark:hover:bg-rose-900/40 text-text-secondary hover:text-rose-600"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-danger/15 text-fg-muted hover:text-danger"
                       title="删除标注"
                     >
                       <AppIcon name="delete" size={12} />

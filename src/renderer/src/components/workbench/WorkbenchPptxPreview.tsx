@@ -67,7 +67,6 @@ export default function WorkbenchPptxPreview(): JSX.Element {
   const pptxBackgroundTheme = useWorkbenchStore((s) => s.pptxBackgroundTheme)
   const appTheme = useAppearanceStore((s) => s.resolvedTheme)
   const readerTheme = resolveReaderTheme(pptxBackgroundTheme, appTheme)
-  const isReaderDark = readerTheme.mode === 'dark'
   const setPptxBackgroundTheme = useWorkbenchStore((s) => s.setPptxBackgroundTheme)
   const loadFileTree = useWorkbenchStore((s) => s.loadFileTree)
 
@@ -458,13 +457,13 @@ export default function WorkbenchPptxPreview(): JSX.Element {
 
   return (
     <ReaderCanvasProvider theme={readerTheme}>
-    <div className={`reader-canvas-surface flex-1 h-full flex flex-col overflow-hidden ${isReaderDark ? 'bg-[#1E1E1E]' : ''}`} data-reader-scope="" data-reader-theme={readerTheme.mode} data-reader-canvas={readerTheme.surface}>
+    <div className="reader-canvas-surface flex-1 h-full flex flex-col overflow-hidden" data-reader-scope="" data-reader-theme={readerTheme.mode} data-reader-canvas={readerTheme.surface}>
       <PreviewHeader
-        theme={isReaderDark ? 'dark' : 'light'}
+        theme={readerTheme.mode}
         left={
           <>
             <FileTypeIcon node={pptxNode} className="w-[19px] h-[19px]" />
-            <span className="font-medium text-text-primary truncate" title={activeFilePath || ''}>
+            <span className="font-medium text-fg-primary truncate" title={activeFilePath || ''}>
               {activeFilePath}
             </span>
           </>
@@ -474,7 +473,6 @@ export default function WorkbenchPptxPreview(): JSX.Element {
             {hiFi && (
               <>
                 <PreviewZoomControls
-                  theme={isReaderDark ? 'dark' : 'light'}
                   zoom={zoom}
                   minZoom={ZOOM_MIN}
                   maxZoom={ZOOM_MAX}
@@ -486,14 +484,14 @@ export default function WorkbenchPptxPreview(): JSX.Element {
                   value={pptxBackgroundTheme}
                   onChange={setPptxBackgroundTheme}
                 />
-                <div className="h-5 w-px mx-0.5 bg-black/10 reader-dark:bg-white/10" />
+                <div className="h-5 w-px mx-0.5 bg-surface-active" />
               </>
             )}
             <button
               type="button"
               onClick={() => void handleExportPdf()}
               disabled={!workspacePath || !activeFilePath || exportPhase !== 'idle'}
-              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 reader-dark:hover:bg-white/10 hover:text-text-primary transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
+              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-surface-hover hover:text-fg-primary transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
               title="导出为 PDF"
               aria-label="导出为 PDF"
             >
@@ -506,7 +504,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
             <button
               type="button"
               onClick={() => setReloadKey((k) => k + 1)}
-              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 reader-dark:hover:bg-white/10 hover:text-text-primary transition-colors"
+              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-surface-hover hover:text-fg-primary transition-colors"
               title="刷新文档渲染"
             >
               <AppIcon name="refresh" size={19} />
@@ -516,7 +514,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
               onClick={() => {
                 if (activeFilePath) void openInSystem(activeFilePath)
               }}
-              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 reader-dark:hover:bg-white/10 hover:text-text-primary transition-colors"
+              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-surface-hover hover:text-fg-primary transition-colors"
               title="使用系统默认程序打开"
             >
               <AppIcon name="open_in_new" size={19} />
@@ -526,7 +524,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
               onClick={() => {
                 if (activeFilePath) void revealFile(activeFilePath)
               }}
-              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 reader-dark:hover:bg-white/10 hover:text-text-primary transition-colors"
+              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-surface-hover hover:text-fg-primary transition-colors"
               title="在系统资源管理器中定位"
             >
               <AppIcon name="folder_open" size={19} />
@@ -554,9 +552,8 @@ export default function WorkbenchPptxPreview(): JSX.Element {
         ) : oversized ? (
           hiFiFailed && (
             <PreviewFallbackState
-              theme={isReaderDark ? 'dark' : 'light'}
               icon={
-                <div className="w-16 h-16 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-500 mb-4">
+                <div className="w-16 h-16 rounded-2xl bg-warning/10 flex items-center justify-center text-warning mb-4">
                   <FileTypeIcon node={pptxNode} className="w-[30px] h-[30px]" />
                 </div>
               }
@@ -569,8 +566,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
           )
         ) : loadState === 'error' ? (
           <PreviewFallbackState
-            theme={isReaderDark ? 'dark' : 'light'}
-            icon={<AppIcon name="error" size={24} className="text-rose-400 mb-2" />}
+            icon={<AppIcon name="error" size={24} className="text-danger mb-2" />}
             title="未能渲染这份演示文稿"
             description={loadError || '文件已损坏或格式不受支持'}
             actionLabel="在本地打开"
@@ -592,7 +588,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
                 {parsed.slides.map((slide, slideIdx) => (
                   <div key={slideIdx} className="mb-5 last:mb-0">
                     <div
-                      className="relative bg-white shadow-[0_1px_3px_rgba(38, 38, 38,0.12),0_10px_28px_-16px_rgba(38, 38, 38,0.35)] overflow-hidden"
+                      className="relative bg-white shadow-page overflow-hidden"
                       style={{ height: slideMetrics.scaledHeight }}
                     >
                       <div
@@ -609,7 +605,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
                         {slide.shapes.map((shape, shapeIdx) => renderShape(shape, shapeIdx))}
                       </div>
                     </div>
-                    <div className="mt-1 pr-1 text-right text-caption text-text-secondary/50 select-none tabular-nums">
+                    <div className="mt-1 pr-1 text-right text-caption text-fg-muted/50 select-none tabular-nums">
                       {slideIdx + 1} / {parsed.slides.length}
                     </div>
                   </div>
@@ -622,7 +618,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
         {(oversized ? !hiFiFailed && !hiFi?.ready : !hiFi && loadState === 'loading') && (
           <div
             role="status"
-            className="absolute inset-0 flex items-center justify-center text-text-secondary text-body bg-slate-100/80 reader-dark:bg-gray-900/80"
+            className="absolute inset-0 flex items-center justify-center text-fg-muted text-body bg-surface-panel"
           >
             <AppIcon name="refresh" size={19} className="animate-spin mr-2" />
             正在加载预览…
@@ -634,7 +630,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
         {exportPhase === 'exporting' && (
           <div
             role="status"
-            className="pointer-events-none absolute bottom-14 left-1/2 z-popover -translate-x-1/2 flex items-center gap-2 rounded-full bg-neutral-900/90 px-3.5 py-1.5 text-label text-white shadow-lg"
+              className="pointer-events-none absolute bottom-14 left-1/2 z-popover -translate-x-1/2 flex items-center gap-2 rounded-full bg-overlay-control px-3.5 py-1.5 text-label text-overlay-fg-strong shadow-lg"
           >
             <AppIcon name="progress_activity" size={16} className="animate-spin shrink-0" />
             <span className="whitespace-nowrap">正在导出 PDF…</span>
@@ -647,9 +643,9 @@ export default function WorkbenchPptxPreview(): JSX.Element {
               role="status"
               onMouseEnter={clearNoticeTimer}
               onMouseLeave={scheduleAutoDismiss}
-              className="absolute bottom-14 left-1/2 z-popover -translate-x-1/2 flex items-center gap-2 rounded-xl bg-neutral-900/90 px-3 py-2 text-label text-white shadow-lg max-w-[90%]"
+              className="absolute bottom-14 left-1/2 z-popover -translate-x-1/2 flex items-center gap-2 rounded-xl bg-overlay-control px-3 py-2 text-label text-overlay-fg-strong shadow-lg max-w-[90%]"
             >
-              <AppIcon name="check_circle" size={16} className="text-emerald-400 shrink-0" />
+              <AppIcon name="check_circle" size={16} className="text-success shrink-0" />
               <span className="truncate max-w-[220px]" title={exportNotice.outputPath}>
                 已导出 {exportNotice.fileName}
               </span>
@@ -658,7 +654,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
                 onClick={() => {
                   void window.api.workbench.revealExportedPptxPdf(exportNotice.outputPath)
                 }}
-                className="shrink-0 rounded-md bg-white/15 px-2 py-0.5 text-caption font-medium text-white hover:bg-white/25 transition-colors"
+                className="shrink-0 rounded-md border border-overlay-border bg-overlay-control px-2 py-0.5 text-caption font-medium text-overlay-fg-strong hover:bg-overlay-control-hover transition-colors"
               >
                 在文件夹中显示
               </button>
@@ -668,7 +664,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
                   clearNoticeTimer()
                   setExportNotice(null)
                 }}
-                className="shrink-0 rounded p-0.5 text-white/70 hover:bg-white/15 hover:text-white transition-colors"
+                className="shrink-0 rounded p-0.5 text-overlay-fg hover:bg-overlay-control-hover hover:text-overlay-fg-strong transition-colors"
                 title="关闭"
                 aria-label="关闭提示"
               >
@@ -678,14 +674,14 @@ export default function WorkbenchPptxPreview(): JSX.Element {
           ) : (
             <div
               role="status"
-              className="absolute bottom-14 left-1/2 z-popover -translate-x-1/2 flex items-center gap-2 rounded-xl bg-red-600/95 px-3 py-2 text-label text-white shadow-lg max-w-[90%]"
+              className="absolute bottom-14 left-1/2 z-popover -translate-x-1/2 flex items-center gap-2 rounded-xl bg-danger-fill px-3 py-2 text-label text-on-fill shadow-lg max-w-[90%]"
             >
               <AppIcon name="error" size={16} className="shrink-0" />
               <span className="line-clamp-2">导出失败：{exportNotice.text}</span>
               <button
                 type="button"
                 onClick={() => setExportNotice(null)}
-                className="shrink-0 rounded p-0.5 text-white/80 hover:bg-white/15 hover:text-white transition-colors"
+                className="shrink-0 rounded p-0.5 text-on-fill/80 hover:bg-on-fill/15 hover:text-on-fill transition-colors"
                 title="关闭"
                 aria-label="关闭提示"
               >

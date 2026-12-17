@@ -381,8 +381,8 @@ export default function WorkbenchArchivePreview({
           }}
           className={`flex h-8 w-full items-center gap-1.5 pr-2 text-left text-label transition-colors ${
             selectedEntry === node.path
-              ? 'bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300'
-              : 'text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/5 dark:hover:text-gray-100'
+              ? 'bg-info/10 text-info'
+              : 'text-fg-muted hover:bg-surface-subtle hover:text-fg-primary'
           }`}
           style={{ paddingLeft: `${8 + depth * 14}px` }}
           title={node.path}
@@ -397,7 +397,7 @@ export default function WorkbenchArchivePreview({
               <AppIcon
                 name={expanded ? 'folder_open' : 'folder'}
                 size={16}
-                className="shrink-0 text-amber-500"
+                className="shrink-0 text-warning"
               />
             </>
           ) : (
@@ -440,8 +440,8 @@ export default function WorkbenchArchivePreview({
         onClick={() => void handleExtract(mode)}
         className={`flex h-8 items-center gap-1.5 rounded-md px-2.5 text-label font-medium transition-colors disabled:cursor-default disabled:opacity-50 ${
           primary
-            ? 'bg-primary-fill text-white hover:opacity-90'
-            : 'border border-black/5 bg-white/80 text-text-secondary hover:bg-white hover:text-text-primary dark:border-white/10 dark:bg-gray-800/80 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white'
+            ? 'bg-primary-fill text-on-fill hover:opacity-90'
+            : 'border border-border-subtle bg-surface-panel text-fg-muted hover:bg-surface-hover hover:text-fg-primary'
         }`}
       >
         <AppIcon
@@ -462,7 +462,7 @@ export default function WorkbenchArchivePreview({
           className="w-[19px] h-[19px]"
         />
       )}
-      <span className="truncate font-medium text-text-primary" title={activeFilePath || ''}>
+      <span className="truncate font-medium text-fg-primary" title={activeFilePath || ''}>
         {archiveName}
       </span>
     </>
@@ -477,7 +477,7 @@ export default function WorkbenchArchivePreview({
 
   if (activeFileOversized) {
     return (
-      <div className="flex h-full flex-1 flex-col overflow-hidden bg-white dark:bg-gray-900">
+      <div className="flex h-full flex-1 flex-col overflow-hidden bg-surface-solid">
         <PreviewHeader left={headerLeft} />
         <PreviewFallbackState
           icon={<AppIcon name="inventory_2" size={36} className="mb-4 text-primary" />}
@@ -493,18 +493,18 @@ export default function WorkbenchArchivePreview({
   }
 
   return (
-    <div className="relative flex h-full flex-1 flex-col overflow-hidden bg-slate-50 select-none dark:bg-gray-900">
+    <div className="relative flex h-full flex-1 flex-col overflow-hidden bg-surface-solid select-none">
       <PreviewHeader left={headerLeft} right={headerRight} />
 
       <div className="min-h-0 flex-1">
         {listLoading ? (
-          <div className="flex h-full items-center justify-center gap-2 text-label text-text-secondary">
+          <div className="flex h-full items-center justify-center gap-2 text-label text-fg-muted">
             <AppIcon name="progress_activity" size={18} className="animate-spin" />
             <span>正在读取压缩包…</span>
           </div>
         ) : listError ? (
           <PreviewFallbackState
-            icon={<AppIcon name="file_warning" size={36} className="mb-4 text-amber-500" />}
+            icon={<AppIcon name="file_warning" size={36} className="mb-4 text-warning" />}
             title="无法打开压缩包"
             description={listError}
             actionLabel="用系统默认应用打开"
@@ -519,38 +519,38 @@ export default function WorkbenchArchivePreview({
           />
         ) : (
           <div className="grid h-full min-h-0 grid-cols-[minmax(210px,42%)_minmax(0,1fr)]">
-            <div className="min-h-0 overflow-auto border-r border-black/5 bg-white/70 dark:border-white/5 dark:bg-gray-900/50">
+            <div className="min-h-0 overflow-auto border-r border-border-subtle bg-surface-subtle">
               {renderRows(archiveTree)}
             </div>
 
-            <div className="min-h-0 overflow-hidden bg-white dark:bg-[#1e1e1e]">
+            <div className="min-h-0 overflow-hidden bg-surface-solid">
               {preview.kind === 'none' ? (
                 <div className="flex h-full flex-col items-center justify-center gap-2 px-8 text-center text-label text-text-tertiary">
                   <AppIcon name="inventory_2" size={32} />
                   <span>选择左侧文件以预览</span>
                 </div>
               ) : preview.kind === 'loading' ? (
-                <div className="flex h-full items-center justify-center gap-2 text-label text-text-secondary">
+                <div className="flex h-full items-center justify-center gap-2 text-label text-fg-muted">
                   <AppIcon name="progress_activity" size={18} className="animate-spin" />
                   <span>正在读取条目…</span>
                 </div>
               ) : preview.kind === 'text' ? (
                 <div className="flex h-full min-h-0 flex-col">
-                  <div className="flex h-9 shrink-0 items-center gap-2 border-b border-black/5 px-3 text-caption text-text-secondary dark:border-white/10">
+                  <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border-subtle px-3 text-caption text-fg-muted">
                     <FileTypeIcon node={fileNodeForEntry(preview.name)} className="h-4 w-4" />
                     <span className="truncate" title={preview.name}>{preview.name}</span>
                   </div>
-                  <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-label leading-relaxed text-text-primary selection:bg-blue-200/60 dark:text-[#d4d4d4] dark:selection:bg-blue-500/30">
+                  <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-label leading-relaxed text-fg-primary selection:bg-primary/20">
                     {preview.text}
                   </pre>
                 </div>
               ) : preview.kind === 'image' ? (
                 <div className="flex h-full min-h-0 flex-col">
-                  <div className="flex h-9 shrink-0 items-center gap-2 border-b border-black/5 px-3 text-caption text-text-secondary dark:border-white/10">
+                  <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border-subtle px-3 text-caption text-fg-muted">
                     <FileTypeIcon node={fileNodeForEntry(preview.name)} className="h-4 w-4" />
                     <span className="truncate" title={preview.name}>{preview.name}</span>
                   </div>
-                  <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-slate-100 p-6 dark:bg-[#171717]">
+                  <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-surface-elevated p-6">
                     <img
                       src={preview.url}
                       alt={preview.name}
@@ -567,7 +567,7 @@ export default function WorkbenchArchivePreview({
                       <AppIcon
                         name={preview.kind === 'error' ? 'history' : 'info'}
                         size={28}
-                        className={preview.kind === 'error' ? 'text-amber-500' : 'text-primary'}
+                        className={preview.kind === 'error' ? 'text-warning' : 'text-primary'}
                       />
                     }
                     title={preview.name}

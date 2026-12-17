@@ -51,11 +51,11 @@ function DockIcon({ panel, active }: { panel: KbPanelInstance; active: boolean }
       }}
       title={`${label}${active ? '（显示中）' : '（点击切换 · 右键更多操作）'}`}
       className={`dock-icon relative w-7 h-7 rounded-[8px] flex items-center justify-center transition-colors ${
-        active ? 'bg-white dark:bg-gray-700 shadow-[0_1px_4px_rgba(15,23,42,0.14)]' : 'hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
+        active ? 'bg-surface-elevated shadow-xs' : 'hover:bg-surface-hover'
       }`}
     >
       {active && (
-        <span className="absolute left-[-4px] top-1/2 -translate-y-1/2 w-[2.5px] h-[14px] rounded-full bg-blue-500" />
+        <span className="absolute left-[-4px] top-1/2 -translate-y-1/2 w-[2.5px] h-[14px] rounded-full bg-primary-fill" />
       )}
       {// 图标直显不套底色方块：嵌套徽章在 36px 窄条里有效像素太小（11/36），
       // 彩色图标本体直接承载身份（AI 用平台官方 logo）
@@ -63,14 +63,14 @@ function DockIcon({ panel, active }: { panel: KbPanelInstance; active: boolean }
         platformModel?.logo ? (
           <img src={platformModel.logo} alt="" className="w-[20px] h-[20px]" draggable={false} />
         ) : (
-          <AppIcon name="auto_awesome" size={19} className="text-blue-600 dark:text-blue-300" />
+          <AppIcon name="auto_awesome" size={19} className="text-info" />
         )
       ) : (
         <AppIcon name={meta.icon} size={19} className={meta.iconColorClass} />
       )}
       {busy && (
         <span
-          className={`absolute bottom-0 right-0 w-[7px] h-[7px] rounded-full bg-emerald-500 border border-white dark:border-gray-900 ${
+          className={`absolute bottom-0 right-0 w-[7px] h-[7px] rounded-full bg-success border border-surface-solid ${
             panel.kind === 'agent' ? 'animate-pulse' : ''
           }`}
         />
@@ -141,7 +141,7 @@ function KbSecondaryDockInner(): JSX.Element | null {
 
   return (
     <div
-      className="absolute right-0 top-0 bottom-0 w-[36px] flex flex-col items-center pt-1.5 pb-1.5 bg-white dark:bg-gray-900 border-l border-black/[0.05] dark:border-white/5 z-10 select-none"
+      className="absolute right-0 top-0 bottom-0 w-[36px] flex flex-col items-center pt-1.5 pb-1.5 bg-surface-solid border-l border-border-subtle z-10 select-none"
       data-kb-dock
     >
       <div className="flex flex-col items-center gap-1 w-full overflow-y-auto" style={{ scrollbarWidth: 'none' }}>
@@ -156,7 +156,7 @@ function KbSecondaryDockInner(): JSX.Element | null {
         dropdownWidth="w-52"
         direction="up"
         hideArrow
-        buttonClassName="w-7 h-7 mt-1 rounded-[8px] flex items-center justify-center text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-colors"
+        buttonClassName="w-7 h-7 mt-1 rounded-[8px] flex items-center justify-center text-fg-muted hover:text-fg-primary hover:bg-surface-hover transition-colors"
         renderButton={() => <AppIcon name="add" size={15} />}
         renderContent={(close) => renderKbNewPanelMenu(close)}
       />
@@ -164,7 +164,7 @@ function KbSecondaryDockInner(): JSX.Element | null {
         type="button"
         onClick={() => toggleSecondaryOpen()}
         title={kbSecondary.open ? '收起副侧边栏（面板保活）' : '展开副侧边栏'}
-        className="w-7 h-7 mt-auto shrink-0 rounded-[8px] flex items-center justify-center text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-colors"
+        className="w-7 h-7 mt-auto shrink-0 rounded-[8px] flex items-center justify-center text-fg-muted hover:text-fg-primary hover:bg-surface-hover transition-colors"
       >
         <AppIcon name={kbSecondary.open ? 'chevron_right' : 'chevron_left'} size={16} />
       </button>
@@ -192,14 +192,14 @@ function KbSecondaryDockInner(): JSX.Element | null {
               <button
                 type="button"
                 onClick={handleMoveToPrimary}
-                className="w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-lg text-left hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                className="w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-lg text-left hover:bg-surface-hover transition-colors"
               >
-                <span className="w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0 bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300">
+                <span className="w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0 bg-info/10 text-info">
                   <AppIcon name="swap_horiz" size={12} />
                 </span>
                 <span className="flex-1 min-w-0">
-                  <span className="block text-label font-medium text-gray-800 dark:text-gray-100 leading-tight">移至主侧边栏</span>
-                  <span className="block text-caption text-gray-400 leading-tight mt-0.5">
+                  <span className="block text-label font-medium text-fg-primary leading-tight">移至主侧边栏</span>
+                  <span className="block text-caption text-fg-muted leading-tight mt-0.5">
                     {primaryPanel ? `与「${kbPanelLabel(primaryPanel)}」交换` : '主栏当前为空，直接移入'}
                   </span>
                 </span>
@@ -207,14 +207,14 @@ function KbSecondaryDockInner(): JSX.Element | null {
               <button
                 type="button"
                 onClick={handleClose}
-                className="w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-lg text-left hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors group"
+                className="w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-lg text-left hover:bg-danger/10 transition-colors group"
               >
-                <span className="w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0 bg-red-50 text-rose-500 dark:bg-red-500/15">
+                <span className="w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0 bg-danger/10 text-danger">
                   <AppIcon name="close" size={12} />
                 </span>
                 <span className="flex-1 min-w-0">
-                  <span className="block text-label font-medium text-gray-800 dark:text-gray-100 leading-tight group-hover:text-rose-600">关闭面板</span>
-                  <span className="block text-caption text-gray-400 leading-tight mt-0.5">销毁该实例</span>
+                  <span className="block text-label font-medium text-fg-primary leading-tight group-hover:text-danger">关闭面板</span>
+                  <span className="block text-caption text-fg-muted leading-tight mt-0.5">销毁该实例</span>
                 </span>
               </button>
             </div>

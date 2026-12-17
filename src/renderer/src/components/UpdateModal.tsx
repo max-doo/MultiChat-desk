@@ -21,11 +21,11 @@ import type { UpdatePhase, UpdateState } from '../../../shared/types/update'
 const RELEASES_URL = 'https://github.com/max-doo/MultiChat-desk/releases'
 
 const primaryActionClass =
-  'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary-fill px-4 text-label font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50'
+  'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary-fill px-4 text-label font-medium text-on-fill transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50'
 const secondaryActionClass =
-  'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3 text-label font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/5'
+  'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface-subtle px-3 text-label font-medium text-fg-primary transition-colors hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50'
 const linkActionClass =
-  'inline-flex items-center gap-1 text-label text-text-secondary transition-colors hover:text-primary'
+  'inline-flex items-center gap-1 text-label text-fg-muted transition-colors hover:text-primary'
 
 function isAllowedGitHubUrl(value: string): boolean {
   try {
@@ -117,68 +117,68 @@ const MARKDOWN_COMPONENTS: Components = {
         </button>
       )
     }
-    return <span className="break-words text-text-secondary">{children}</span>
+    return <span className="break-words text-fg-muted">{children}</span>
   },
   img() {
     return null
   },
   p({ children }) {
-    return <p className="mb-3 break-words text-body leading-relaxed text-text-primary last:mb-0">{children}</p>
+    return <p className="mb-3 break-words text-body leading-relaxed text-fg-primary last:mb-0">{children}</p>
   },
   h1({ children }) {
-    return <h1 className="mb-2 mt-5 break-words text-title font-semibold text-text-primary first:mt-0">{children}</h1>
+    return <h1 className="mb-2 mt-5 break-words text-title font-semibold text-fg-primary first:mt-0">{children}</h1>
   },
   h2({ children }) {
-    return <h2 className="mb-2 mt-5 break-words text-body-lg font-semibold text-text-primary first:mt-0">{children}</h2>
+    return <h2 className="mb-2 mt-5 break-words text-body-lg font-semibold text-fg-primary first:mt-0">{children}</h2>
   },
   h3({ children }) {
-    return <h3 className="mb-1.5 mt-4 break-words text-body font-semibold text-text-primary first:mt-0">{children}</h3>
+    return <h3 className="mb-1.5 mt-4 break-words text-body font-semibold text-fg-primary first:mt-0">{children}</h3>
   },
   ul({ children }) {
-    return <ul className="mb-3 list-disc space-y-1 pl-5 text-body text-text-primary">{children}</ul>
+    return <ul className="mb-3 list-disc space-y-1 pl-5 text-body text-fg-primary">{children}</ul>
   },
   ol({ children }) {
-    return <ol className="mb-3 list-decimal space-y-1 pl-5 text-body text-text-primary">{children}</ol>
+    return <ol className="mb-3 list-decimal space-y-1 pl-5 text-body text-fg-primary">{children}</ol>
   },
   li({ children }) {
     return <li className="break-words leading-relaxed">{children}</li>
   },
   blockquote({ children }) {
     return (
-      <blockquote className="my-3 border-l-2 border-primary/40 pl-3 text-text-secondary">
+      <blockquote className="my-3 border-l-2 border-primary/40 pl-3 text-fg-muted">
         {children}
       </blockquote>
     )
   },
   hr() {
-    return <hr className="my-4 border-black/10 dark:border-white/10" />
+    return <hr className="my-4 border-border-subtle" />
   },
   table({ children }) {
     return (
-      <div className="my-3 overflow-x-auto rounded-lg border border-black/10 dark:border-white/10">
+      <div className="my-3 overflow-x-auto rounded-lg border border-border-subtle">
         <table className="w-full border-collapse text-left text-body">{children}</table>
       </div>
     )
   },
   thead({ children }) {
     return (
-      <thead className="border-b border-black/10 bg-black/[0.03] text-text-primary dark:border-white/10 dark:bg-white/[0.04]">
+      <thead className="border-b border-border-subtle bg-surface-subtle text-fg-primary">
         {children}
       </thead>
     )
   },
   th({ children }) {
-    return <th className="whitespace-nowrap px-3 py-2 text-caption font-semibold text-text-primary">{children}</th>
+    return <th className="whitespace-nowrap px-3 py-2 text-caption font-semibold text-fg-primary">{children}</th>
   },
   td({ children }) {
-    return <td className="px-3 py-2 align-top text-body text-text-primary">{children}</td>
+    return <td className="px-3 py-2 align-top text-body text-fg-primary">{children}</td>
   },
   tr({ children }) {
-    return <tr className="border-b border-black/5 last:border-b-0 dark:border-white/5">{children}</tr>
+    return <tr className="border-b border-border-subtle last:border-b-0">{children}</tr>
   },
   pre({ children }) {
     return (
-      <pre className="my-3 overflow-x-auto rounded-lg border border-black/10 bg-black/[0.04] p-3 text-caption leading-relaxed text-text-primary dark:border-white/10 dark:bg-white/[0.04]">
+      <pre className="my-3 overflow-x-auto rounded-lg border border-border-subtle bg-surface-subtle p-3 text-caption leading-relaxed text-fg-primary">
         {children}
       </pre>
     )
@@ -188,7 +188,7 @@ const MARKDOWN_COMPONENTS: Components = {
       return <code className={`${className} whitespace-pre font-mono`}>{children}</code>
     }
     return (
-      <code className="break-words rounded bg-black/[0.06] px-1 py-0.5 font-mono text-caption text-text-primary dark:bg-white/10">
+      <code className="break-words rounded bg-surface-hover px-1 py-0.5 font-mono text-caption text-fg-primary">
         {children}
       </code>
     )
@@ -200,10 +200,10 @@ function progressSummary(state: UpdateState): JSX.Element {
   const progress = state.progress
   if (percent === null) {
     return (
-      <div className="flex items-center justify-between gap-3 text-label text-text-primary">
+      <div className="flex items-center justify-between gap-3 text-label text-fg-primary">
         <span className="font-medium">下载中</span>
         {progress && progress.received > 0 && (
-          <span className="tabular-nums text-caption text-text-secondary">{formatBytes(progress.received)}</span>
+          <span className="tabular-nums text-caption text-fg-muted">{formatBytes(progress.received)}</span>
         )}
       </div>
     )
@@ -211,13 +211,13 @@ function progressSummary(state: UpdateState): JSX.Element {
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-3 text-label">
-        <span className="font-medium text-text-primary">正在下载 {percent}%</span>
-        <span className="tabular-nums text-caption text-text-secondary">
+        <span className="font-medium text-fg-primary">正在下载 {percent}%</span>
+        <span className="tabular-nums text-caption text-fg-muted">
           {progress ? `${formatBytes(progress.received)} / ${formatBytes(progress.total ?? 0)}` : ''}
         </span>
       </div>
       <div
-        className="h-1.5 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10"
+        className="h-1.5 w-full overflow-hidden rounded-full bg-surface-active"
         role="progressbar"
         aria-label="下载进度"
         aria-valuemin={0}
@@ -370,7 +370,7 @@ export default function UpdateModal(): JSX.Element | null {
       onClick={handleClose}
       disabled={locked}
       aria-label="关闭"
-      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-white/10"
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary disabled:cursor-not-allowed disabled:opacity-40"
     >
       <AppIcon name="close" size={20} />
     </button>
@@ -395,7 +395,7 @@ export default function UpdateModal(): JSX.Element | null {
 
   if (state.phase === 'available' && candidate) {
     detail = (
-      <p className="text-label leading-relaxed text-text-secondary">
+      <p className="text-label leading-relaxed text-fg-muted">
         {isMac ? '下载完成后将打开 DMG，请手动替换应用。' : '先下载并校验安装包，安装时间由你决定。'}
       </p>
     )
@@ -412,7 +412,7 @@ export default function UpdateModal(): JSX.Element | null {
     detail = (
       <div className="space-y-2">
         {progressSummary(state)}
-        <p className="text-caption text-text-secondary">
+        <p className="text-caption text-fg-muted">
           {isMac
             ? '下载完成后将打开 DMG，请手动替换应用。'
             : '下载完成后由你选择何时安装。'}
@@ -427,8 +427,8 @@ export default function UpdateModal(): JSX.Element | null {
   } else if (state.phase === 'verifying') {
     detail = (
       <div className="space-y-2">
-        <p className="text-label font-medium text-text-primary">正在校验更新包…</p>
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
+        <p className="text-label font-medium text-fg-primary">正在校验更新包…</p>
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-active">
           <div className="h-full w-full rounded-full bg-primary-fill" />
         </div>
       </div>
@@ -441,8 +441,8 @@ export default function UpdateModal(): JSX.Element | null {
   } else if (state.phase === 'readyToInstall') {
     detail = (
       <div className="space-y-1.5">
-        <p className="text-label font-medium text-text-primary">更新已下载并校验，重启后安装。</p>
-        {problemReason && <p className="text-label leading-relaxed text-amber-700 dark:text-amber-300">{problemReason}</p>}
+        <p className="text-label font-medium text-fg-primary">更新已下载并校验，重启后安装。</p>
+        {problemReason && <p className="text-label leading-relaxed text-warning">{problemReason}</p>}
       </div>
     )
     actions = (
@@ -455,25 +455,25 @@ export default function UpdateModal(): JSX.Element | null {
       </>
     )
   } else if (state.phase === 'preparingQuit') {
-    detail = <p className="text-label text-text-secondary">正在准备退出…</p>
+    detail = <p className="text-label text-fg-muted">正在准备退出…</p>
     actions = null
   } else if (state.phase === 'installing') {
-    detail = <p className="text-label text-text-secondary">正在启动 MultiDeck 安装程序…</p>
+    detail = <p className="text-label text-fg-muted">正在启动 MultiDeck 安装程序…</p>
     actions = (
       <button type="button" disabled className={primaryActionClass}>安装中…</button>
     )
   } else if (state.phase === 'openingDmg') {
-    detail = <p className="text-label text-text-secondary">正在打开 DMG…</p>
+    detail = <p className="text-label text-fg-muted">正在打开 DMG…</p>
     actions = (
       <button type="button" disabled className={primaryActionClass}>打开中…</button>
     )
   } else if (state.phase === 'dmgReady') {
     detail = (
       <div className="space-y-1.5">
-        <p className="text-label leading-relaxed text-text-primary">
+        <p className="text-label leading-relaxed text-fg-primary">
           DMG 已下载。打开 DMG 后，请退出 MultiDeck，将新版拖入「应用程序」并替换旧版。
         </p>
-        {problemReason && <p className="text-label leading-relaxed text-amber-700 dark:text-amber-300">{problemReason}</p>}
+        {problemReason && <p className="text-label leading-relaxed text-warning">{problemReason}</p>}
       </div>
     )
     actions = (
@@ -503,8 +503,8 @@ export default function UpdateModal(): JSX.Element | null {
         : '重新检查'
     detail = (
       <div className="space-y-1.5">
-        <p className="text-label font-medium text-red-600 dark:text-red-400">更新未完成</p>
-        <p className="text-label leading-relaxed text-text-secondary">{problemReason ?? '请稍后重试。'}</p>
+        <p className="text-label font-medium text-danger">更新未完成</p>
+        <p className="text-label leading-relaxed text-fg-muted">{problemReason ?? '请稍后重试。'}</p>
       </div>
     )
     actions = (
@@ -523,7 +523,7 @@ export default function UpdateModal(): JSX.Element | null {
   } else if (state.phase === 'unavailable') {
     detail = (
       <div className="space-y-1.5">
-        <p className="text-label leading-relaxed text-text-secondary">
+        <p className="text-label leading-relaxed text-fg-muted">
           {problemReason ?? '当前无法获取可用更新。'}
         </p>
       </div>
@@ -538,13 +538,13 @@ export default function UpdateModal(): JSX.Element | null {
       </>
     )
   } else if (state.phase === 'upToDate') {
-    detail = <p className="text-label text-text-secondary">当前已是最新版本。</p>
+    detail = <p className="text-label text-fg-muted">当前已是最新版本。</p>
     actions = <button type="button" onClick={handleClose} className={primaryActionClass}>关闭</button>
   } else if (state.phase === 'checking') {
-    detail = <p className="text-label text-text-secondary">正在检查更新…</p>
+    detail = <p className="text-label text-fg-muted">正在检查更新…</p>
     actions = <button type="button" onClick={handleClose} className={secondaryActionClass}>关闭</button>
   } else {
-    detail = <p className="text-label text-text-secondary">{problemReason ?? '当前没有可用的更新。'}</p>
+    detail = <p className="text-label text-fg-muted">{problemReason ?? '当前没有可用的更新。'}</p>
     actions = (
       <>
         <button type="button" onClick={handleClose} className={secondaryActionClass}>关闭</button>
@@ -571,18 +571,18 @@ export default function UpdateModal(): JSX.Element | null {
       ariaDescribedBy="update-modal-detail"
     >
       <div role="status" aria-live="polite" className="sr-only">{announcement}</div>
-      <header className="flex shrink-0 items-center gap-3 border-b border-black/5 px-5 py-4 dark:border-white/10">
+      <header className="flex shrink-0 items-center gap-3 border-b border-border-subtle px-5 py-4">
         <img src={logo} alt="" className="h-9 w-9 shrink-0 object-contain" />
         <div className="min-w-0 flex-1">
-          <h2 id="update-modal-title" className="truncate text-title font-semibold text-text-primary">{title}</h2>
-          <p className="mt-0.5 truncate text-caption text-text-secondary">{metaParts.join(' · ')}</p>
+          <h2 id="update-modal-title" className="truncate text-title font-semibold text-fg-primary">{title}</h2>
+          <p className="mt-0.5 truncate text-caption text-fg-muted">{metaParts.join(' · ')}</p>
         </div>
         {closeButton}
       </header>
 
       <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         {candidate?.name && (
-          <p className="mb-3 text-label font-medium text-text-secondary">{candidate.name}</p>
+          <p className="mb-3 text-label font-medium text-fg-muted">{candidate.name}</p>
         )}
         {candidate?.body ? (
           <div className="break-words">
@@ -595,7 +595,7 @@ export default function UpdateModal(): JSX.Element | null {
             </ReactMarkdown>
           </div>
         ) : (
-          <p className="text-body text-text-secondary">
+          <p className="text-body text-fg-muted">
             {candidate
               ? '此版本未填写发布说明'
               : state.phase === 'checking'
@@ -609,12 +609,12 @@ export default function UpdateModal(): JSX.Element | null {
 
       <div
         id="update-modal-detail"
-        className="shrink-0 border-t border-black/5 px-5 py-3 dark:border-white/10"
+        className="shrink-0 border-t border-border-subtle px-5 py-3"
       >
         {detail}
       </div>
 
-      <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-black/5 px-5 py-4 dark:border-white/10">
+      <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border-subtle px-5 py-4">
         <div>{releaseLink}</div>
         <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>
       </footer>

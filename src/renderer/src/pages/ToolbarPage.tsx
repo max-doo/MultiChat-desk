@@ -33,12 +33,12 @@ export default function ToolbarPage(): JSX.Element {
 
   return (
     <div className="w-full h-full flex items-center justify-center bg-transparent overflow-hidden select-none">
-      <div className="flex items-center gap-0.5 px-2.5 py-1.5 bg-white/95 dark:bg-neutral-900/95 border border-black/10 dark:border-white/10 shadow-md rounded-xl transition-all duration-200">
+      <div className="flex items-center gap-0.5 px-2.5 py-1.5 bg-surface-solid/95 border border-border-subtle shadow-md rounded-xl transition-all duration-200">
         {/* 快捷窗口 (问问) */}
         <button
           type="button"
           onPointerDown={(event) => handleAction(event, 'quick')}
-          className="flex items-center gap-1 px-2 py-0.5 rounded-lg text-neutral-700 dark:text-neutral-200 hover:text-neutral-950 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors duration-150 cursor-pointer"
+          className="flex items-center gap-1 px-2 py-0.5 rounded-lg text-fg-primary hover:text-fg-primary hover:bg-surface-hover transition-colors duration-150 cursor-pointer"
           title="问问"
         >
           <img src={logo} alt="问问" className="w-5 h-5 object-contain" />
@@ -49,7 +49,7 @@ export default function ToolbarPage(): JSX.Element {
         <button
           type="button"
           onPointerDown={(event) => handleAction(event, 'search')}
-          className="flex items-center gap-1 px-2 py-0.5 rounded-lg text-neutral-700 dark:text-neutral-200 hover:text-neutral-950 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors duration-150 cursor-pointer"
+          className="flex items-center gap-1 px-2 py-0.5 rounded-lg text-fg-primary hover:text-fg-primary hover:bg-surface-hover transition-colors duration-150 cursor-pointer"
           title="搜索"
         >
           <AppIcon name="search" size={20} />
@@ -60,7 +60,7 @@ export default function ToolbarPage(): JSX.Element {
         <button
           type="button"
           onPointerDown={(event) => handleAction(event, 'summarize')}
-          className="flex items-center gap-1 px-2 py-0.5 rounded-lg text-neutral-700 dark:text-neutral-200 hover:text-neutral-950 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors duration-150 cursor-pointer"
+          className="flex items-center gap-1 px-2 py-0.5 rounded-lg text-fg-primary hover:text-fg-primary hover:bg-surface-hover transition-colors duration-150 cursor-pointer"
           title="总结"
         >
           <AppIcon name="compress" size={20} />
@@ -71,7 +71,7 @@ export default function ToolbarPage(): JSX.Element {
         <button
           type="button"
           onPointerDown={(event) => handleAction(event, 'translate')}
-          className="flex items-center gap-1 px-2 py-0.5 rounded-lg text-neutral-700 dark:text-neutral-200 hover:text-neutral-950 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors duration-150 cursor-pointer"
+          className="flex items-center gap-1 px-2 py-0.5 rounded-lg text-fg-primary hover:text-fg-primary hover:bg-surface-hover transition-colors duration-150 cursor-pointer"
           title="翻译"
         >
           <AppIcon name="translate" size={20} />
@@ -82,7 +82,7 @@ export default function ToolbarPage(): JSX.Element {
         <button
           type="button"
           onPointerDown={(event) => handleAction(event, 'copy')}
-          className="flex items-center gap-1 px-2 py-0.5 rounded-lg text-neutral-700 dark:text-neutral-200 hover:text-neutral-950 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors duration-150 cursor-pointer"
+          className="flex items-center gap-1 px-2 py-0.5 rounded-lg text-fg-primary hover:text-fg-primary hover:bg-surface-hover transition-colors duration-150 cursor-pointer"
           title="复制"
         >
           <AppIcon name="content_copy" size={20} />

@@ -200,13 +200,13 @@ function CustomDropdown<T = string>({
     }
   }, [isOpen, disabled, direction, dropdownWidth])
 
-  const defaultButtonClass = `w-full px-3 py-2 bg-sidebar border border-black/10 dark:border-white/10 reader-dark:border-white/10 rounded-md text-text-secondary text-sm focus:outline-none flex items-center justify-between hover:bg-black/5 dark:hover:bg-white/[0.08] reader-dark:hover:bg-white/[0.08] transition-colors ${disabled ? 'opacity-50 cursor-not-allowed' : ''
+  const defaultButtonClass = `w-full px-3 py-2 bg-sidebar border border-border-subtle rounded-md text-fg-muted text-sm focus:outline-none flex items-center justify-between hover:bg-surface-hover transition-colors ${disabled ? 'opacity-50 cursor-not-allowed' : ''
     }`
 
   return (
     <div className={`relative ${className}`} ref={dropdownRef}>
       {label && (
-        <label className="block text-xs text-text-secondary mb-1">{label}</label>
+        <label className="block text-xs text-fg-muted mb-1">{label}</label>
       )}
 
       <button
@@ -219,14 +219,14 @@ function CustomDropdown<T = string>({
           <>
             {renderButton()}
             {!hideArrow && (
-              <AppIcon name={isOpen ? (direction === 'up' ? 'expand_more' : 'expand_less') : (direction === 'up' ? 'expand_less' : 'expand_more')} size={16} className="text-text-secondary" />
+              <AppIcon name={isOpen ? (direction === 'up' ? 'expand_more' : 'expand_less') : (direction === 'up' ? 'expand_less' : 'expand_more')} size={16} className="text-fg-muted" />
             )}
           </>
         ) : (
           <>
             <span>{displayText}</span>
             {!hideArrow && (
-              <AppIcon name={isOpen ? (direction === 'up' ? 'expand_more' : 'expand_less') : (direction === 'up' ? 'expand_less' : 'expand_more')} size={16} className="text-text-secondary" />
+              <AppIcon name={isOpen ? (direction === 'up' ? 'expand_more' : 'expand_less') : (direction === 'up' ? 'expand_less' : 'expand_more')} size={16} className="text-fg-muted" />
             )}
           </>
         )}
@@ -274,9 +274,9 @@ function CustomDropdown<T = string>({
                       key={String(option.value)}
                       type="button"
                       onClick={() => handleSelect(option.value)}
-                      className="w-full flex items-center gap-3 px-3 py-2 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] reader-dark:hover:bg-white/[0.08] transition-colors text-left"
+                      className="w-full flex items-center gap-3 px-3 py-2 hover:bg-surface-hover transition-colors text-left"
                     >
-                      <span className={`text-sm ${isSelected ? 'text-primary' : 'text-text-secondary'}`}>
+                      <span className={`text-sm ${isSelected ? 'text-primary' : 'text-fg-muted'}`}>
                         {option.label}
                       </span>
                       {isSelected && (

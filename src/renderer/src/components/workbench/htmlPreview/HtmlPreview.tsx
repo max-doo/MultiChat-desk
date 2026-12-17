@@ -189,7 +189,7 @@ export const HtmlPreview = memo(function HtmlPreview({
 
   if (!hasContent) {
     return (
-      <div className="flex items-center justify-center gap-2 py-6 px-4 text-caption text-text-secondary select-none">
+      <div className="flex items-center justify-center gap-2 py-6 px-4 text-caption text-fg-muted select-none">
         <span>HTML 代码为空</span>
         {onShowCode && (
           <button
@@ -212,7 +212,7 @@ export const HtmlPreview = memo(function HtmlPreview({
         : `${Math.max(1, Math.round(rawBytes / 1024))} KB`
     return (
       <div className="p-3 select-none">
-        <div className="rounded-lg border border-amber-200/90 bg-amber-50/70 px-3 py-2.5 text-caption text-amber-800 dark:border-amber-500/25 dark:bg-amber-950/30 dark:text-amber-200 reader-dark:border-amber-500/25 reader-dark:bg-amber-950/30 reader-dark:text-amber-200">
+        <div className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2.5 text-caption text-warning">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 font-medium">
               <AppIcon name="warning" size={14} className="shrink-0" />
@@ -222,7 +222,7 @@ export const HtmlPreview = memo(function HtmlPreview({
               <button
                 type="button"
                 onClick={() => setForceRenderLarge(true)}
-                className="px-2 py-0.5 rounded bg-amber-600/15 hover:bg-amber-600/25 text-caption font-medium transition-colors"
+                className="px-2 py-0.5 rounded bg-warning/15 hover:bg-warning/25 text-warning text-caption font-medium transition-colors"
               >
                 仍然渲染
               </button>

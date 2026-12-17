@@ -651,9 +651,8 @@ export const WorkbenchDrawioPreview = forwardRef<
   if (status === 'error') {
     return (
       <PreviewFallbackState
-        theme={theme}
         icon={
-          <div className="w-16 h-16 rounded-2xl bg-[#F08705]/10 flex items-center justify-center text-[#F08705] mb-4">
+          <div className="w-16 h-16 rounded-2xl bg-accent-orange/10 flex items-center justify-center text-accent-orange mb-4">
             <AppIcon name="diagram_flow_vertical" size={24} />
           </div>
         }
@@ -668,7 +667,7 @@ export const WorkbenchDrawioPreview = forwardRef<
 
   const ready = status === 'ready'
   const toolBtnClass =
-    'flex h-7 w-7 items-center justify-center rounded-lg text-white/85 transition-colors hover:bg-white/15 hover:text-white disabled:opacity-35 disabled:hover:bg-transparent'
+    'flex h-7 w-7 items-center justify-center rounded-lg text-overlay-fg transition-colors hover:bg-overlay-control-hover hover:text-overlay-fg-strong disabled:opacity-35 disabled:hover:bg-transparent'
 
   return (
     <div className="reader-canvas-surface relative flex-1 h-full overflow-hidden">
@@ -691,6 +690,7 @@ export const WorkbenchDrawioPreview = forwardRef<
           }}
         />
       </div>
+      {/* draw.io 编辑器自身绘制固定浅色画布，遮罩保持同色以免加载瞬间闪出应用主题。 */}
       {editing && (
         <div
           className={`absolute inset-0 bg-white transition-opacity duration-150 ${
@@ -708,23 +708,23 @@ export const WorkbenchDrawioPreview = forwardRef<
         </div>
       )}
       {status === 'loading' && !editing && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-white/70 reader-dark:bg-zinc-950/70">
-          <div className="flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-label text-text-secondary shadow-sm reader-dark:bg-zinc-800">
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-surface-panel">
+          <div className="flex items-center gap-2 rounded-lg bg-surface-elevated px-3 py-2 text-label text-fg-muted shadow-sm">
             <AppIcon name="progress_activity" size={18} className="animate-spin" />
             <span>正在渲染图表</span>
           </div>
         </div>
       )}
       {exporting && (
-        <div className="pointer-events-none absolute bottom-16 left-1/2 z-dropdown -translate-x-1/2 rounded-full bg-black/75 px-3 py-1.5 text-label text-white">
+        <div className="pointer-events-none absolute bottom-16 left-1/2 z-dropdown -translate-x-1/2 rounded-full bg-overlay-control px-3 py-1.5 text-label text-overlay-fg">
           正在导出 {exporting.toUpperCase()}
         </div>
       )}
       {notice && (
         <div
           role="status"
-          className={`absolute bottom-16 left-1/2 z-dropdown flex -translate-x-1/2 items-center gap-2 rounded-lg px-3 py-1.5 text-label text-white shadow-lg ${
-            notice.kind === 'error' ? 'bg-red-600/95' : 'bg-neutral-900/90'
+          className={`absolute bottom-16 left-1/2 z-dropdown flex -translate-x-1/2 items-center gap-2 rounded-lg px-3 py-1.5 text-label shadow-lg ${
+            notice.kind === 'error' ? 'bg-danger-fill text-on-fill' : 'bg-overlay-control text-overlay-fg-strong'
           }`}
         >
           <AppIcon name={notice.kind === 'error' ? 'error' : 'info'} size={16} />
@@ -732,7 +732,9 @@ export const WorkbenchDrawioPreview = forwardRef<
           <button
             type="button"
             onClick={() => setNotice(null)}
-            className="ml-1 rounded p-0.5 hover:bg-white/15"
+            className={`ml-1 rounded p-0.5 ${
+              notice.kind === 'error' ? 'hover:bg-on-fill/15' : 'hover:bg-overlay-control-hover'
+            }`}
             title="关闭"
             aria-label="关闭提示"
           >
@@ -743,7 +745,7 @@ export const WorkbenchDrawioPreview = forwardRef<
       {!editing && (
       <div
         data-drawio-toolbar="bottom"
-        className="absolute bottom-4 left-1/2 z-dropdown flex -translate-x-1/2 items-center gap-0.5 rounded-xl border border-white/15 bg-neutral-900/90 px-2 py-1.5 text-white shadow-2xl"
+        className="absolute bottom-4 left-1/2 z-dropdown flex -translate-x-1/2 items-center gap-0.5 rounded-xl border border-overlay-border bg-overlay-control px-2 py-1.5 text-overlay-fg-strong shadow-2xl"
       >
         <button
           type="button"
@@ -759,7 +761,7 @@ export const WorkbenchDrawioPreview = forwardRef<
           type="button"
           onClick={reset}
           disabled={!ready}
-          className="h-7 min-w-[46px] rounded-lg px-1.5 text-label font-medium tabular-nums text-white/90 transition-colors hover:bg-white/15 hover:text-white disabled:opacity-35 disabled:hover:bg-transparent"
+          className="h-7 min-w-[46px] rounded-lg px-1.5 text-label font-medium tabular-nums text-overlay-fg transition-colors hover:bg-overlay-control-hover hover:text-overlay-fg-strong disabled:opacity-35 disabled:hover:bg-transparent"
           title="适应窗口并复位 (0)"
         >
           {Math.round(scale * 100)}%

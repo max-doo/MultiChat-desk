@@ -204,7 +204,7 @@ export const WorkerTranscriptDrawer = memo(function WorkerTranscriptDrawer({
 
   const drawer = (
     <div
-      className="fixed z-40 flex flex-col bg-app border-l border-slate-200/80 shadow-2xl dark:border-slate-700/60"
+      className="fixed z-40 flex flex-col bg-app border-l border-border-subtle shadow-2xl"
       style={{
         width: effectiveWidth,
         top: anchor.top,
@@ -221,7 +221,7 @@ export const WorkerTranscriptDrawer = memo(function WorkerTranscriptDrawer({
       />
 
       {/* 顶部信息条 */}
-      <div className="flex items-center gap-2 px-3 py-2.5 border-b border-slate-100 dark:border-slate-800 shrink-0">
+      <div className="flex items-center gap-2 px-3 py-2.5 border-b border-border-subtle shrink-0">
         <AppIcon
           name={visual.icon}
           size={15}
@@ -230,10 +230,10 @@ export const WorkerTranscriptDrawer = memo(function WorkerTranscriptDrawer({
         />
         <WorkerTypeBadge type={worker.type} />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-label font-medium text-text-primary">{worker.description}</div>
+          <div className="truncate text-label font-medium text-fg-primary">{worker.description}</div>
           {(stats || worker.model) && (
             <div
-              className="text-caption text-text-secondary tabular-nums"
+              className="text-caption text-fg-muted tabular-nums"
               title={worker.model ? `${worker.model.providerId}/${worker.model.modelId}` : undefined}
             >
               {[worker.model?.modelId, stats].filter(Boolean).join(' · ')}
@@ -244,7 +244,7 @@ export const WorkerTranscriptDrawer = memo(function WorkerTranscriptDrawer({
           <button
             type="button"
             onClick={() => onAbort(worker.id)}
-            className="p-1 rounded-md text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+            className="p-1 rounded-md text-danger hover:bg-danger/10"
             title="停止"
           >
             <AppIcon name="stop" size={14} />
@@ -254,7 +254,7 @@ export const WorkerTranscriptDrawer = memo(function WorkerTranscriptDrawer({
           <button
             type="button"
             onClick={() => setResumeInputOpen((v) => !v)}
-            className="p-1 rounded-md text-text-secondary hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="p-1 rounded-md text-fg-muted hover:bg-surface-hover"
             title="续跑"
           >
             <AppIcon name="refresh" size={14} />
@@ -263,7 +263,7 @@ export const WorkerTranscriptDrawer = memo(function WorkerTranscriptDrawer({
         <button
           type="button"
           onClick={onClose}
-          className="p-1 rounded-md text-slate-400 hover:bg-slate-100 hover:text-text-secondary dark:hover:bg-slate-800"
+          className="p-1 rounded-md text-fg-muted hover:bg-surface-hover hover:text-fg-muted"
           title="关闭"
         >
           <AppIcon name="close" size={15} />
@@ -271,18 +271,18 @@ export const WorkerTranscriptDrawer = memo(function WorkerTranscriptDrawer({
       </div>
 
       {archived && (
-        <div className="px-3 py-1.5 text-caption text-text-secondary bg-slate-50 border-b border-slate-100 dark:bg-slate-900/40 dark:border-slate-800 shrink-0">
+        <div className="px-3 py-1.5 text-caption text-fg-muted bg-surface-subtle border-b border-border-subtle shrink-0">
           会话已归档
         </div>
       )}
 
       {worker.pendingQuestion && (
-        <div className="px-3 py-2 border-b border-blue-100 bg-blue-50/70 dark:border-blue-500/20 dark:bg-blue-500/10 shrink-0">
-          <div className="flex items-center gap-1.5 text-caption font-medium text-blue-700 dark:text-blue-300">
+        <div className="px-3 py-2 border-b border-info/30 bg-info/10 shrink-0">
+          <div className="flex items-center gap-1.5 text-caption font-medium text-info">
             <AppIcon name="help" size={13} />
             等待回答
           </div>
-          <div className="mt-1 text-caption text-text-primary whitespace-pre-wrap leading-relaxed">
+          <div className="mt-1 text-caption text-fg-primary whitespace-pre-wrap leading-relaxed">
             {worker.pendingQuestion}
           </div>
         </div>
@@ -291,7 +291,7 @@ export const WorkerTranscriptDrawer = memo(function WorkerTranscriptDrawer({
       {/* transcript 主体 */}
       <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-3 py-2 min-h-0">
         {messages.length === 0 && (
-          <div className="py-8 text-center text-caption text-slate-400">
+          <div className="py-8 text-center text-caption text-fg-muted">
             {running ? '等待输出…' : '无记录'}
           </div>
         )}
@@ -299,7 +299,7 @@ export const WorkerTranscriptDrawer = memo(function WorkerTranscriptDrawer({
           if (message.role === 'user') {
             return (
               <div key={message.id} className="my-2 flex justify-end">
-                <div className="max-w-[88%] px-2.5 py-1.5 rounded-xl bg-primary-fill/10 text-label text-text-primary whitespace-pre-wrap leading-relaxed select-text">
+                <div className="max-w-[88%] px-2.5 py-1.5 rounded-xl bg-primary-fill/10 text-label text-fg-primary whitespace-pre-wrap leading-relaxed select-text">
                   {extractPlainText(message)}
                 </div>
               </div>
@@ -343,7 +343,7 @@ export const WorkerTranscriptDrawer = memo(function WorkerTranscriptDrawer({
       {/* 审批镜像区：钉在抽屉底部（转向输入上方）。抽屉覆盖面板时消息流内审批卡
           点不到，这里重复渲染同源请求保证审批链路不被抽屉阻断。 */}
       {pendingApprovals && pendingApprovals.length > 0 && (
-        <div className="shrink-0 max-h-[45%] overflow-y-auto px-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+        <div className="shrink-0 max-h-[45%] overflow-y-auto px-2 pt-1 border-t border-border-subtle">
           {pendingApprovals.map((req) => (
             <ApprovalCard key={req.requestId} request={req} />
           ))}
@@ -351,7 +351,7 @@ export const WorkerTranscriptDrawer = memo(function WorkerTranscriptDrawer({
       )}
       {/* 底部输入：运行中=转向；已终结可续跑且用户点了续跑=续跑 prompt（提问挂起时即作答）。归档隐藏。 */}
       {!archived && ((active && onSteerSubmit !== undefined) || (resumable && onResume !== undefined && resumeInputOpen)) && (
-        <div className="shrink-0 border-t border-slate-100 dark:border-slate-800 p-2">
+        <div className="shrink-0 border-t border-border-subtle p-2">
           <div className="flex items-end gap-1.5">
             <textarea
               value={steerDraft}
@@ -370,13 +370,13 @@ export const WorkerTranscriptDrawer = memo(function WorkerTranscriptDrawer({
                     ? '回答 Worker 的问题…'
                     : '续跑指令…'
               }
-              className="flex-1 resize-none px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-label text-text-primary placeholder:text-slate-400 focus:outline-none focus:border-primary/50 dark:border-slate-700 dark:bg-slate-900"
+              className="flex-1 resize-none px-2.5 py-1.5 rounded-lg border border-border-subtle bg-surface-solid text-label text-fg-primary placeholder:text-fg-subtle focus:outline-none focus:border-primary/50"
             />
             <button
               type="button"
               onClick={submitSteer}
               disabled={!steerDraft.trim()}
-              className="p-1.5 rounded-lg text-primary hover:bg-primary-fill/10 disabled:text-slate-300 disabled:hover:bg-transparent dark:disabled:text-slate-600"
+              className="p-1.5 rounded-lg text-primary hover:bg-primary-fill/10 disabled:text-fg-subtle disabled:hover:bg-transparent"
               title={active ? '发送转向' : '发送续跑'}
             >
               <AppIcon name="send" size={15} />

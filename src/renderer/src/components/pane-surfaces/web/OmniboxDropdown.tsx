@@ -39,7 +39,7 @@ function RowFavicon({ row }: { row: RankedOmniboxCandidate }): JSX.Element {
   // 无图标的候选按类型给占位：已打开标签=窗口轮廓，书签=空心星，历史=时钟
   const iconName = row.kind === 'open-tab' ? 'web_asset' : row.kind === 'bookmark' ? 'star' : 'history'
   return (
-    <span className="w-[14px] h-[14px] shrink-0 flex items-center justify-center text-gray-400">
+    <span className="w-[14px] h-[14px] shrink-0 flex items-center justify-center text-fg-muted">
       <AppIcon name={iconName} size={13} />
     </span>
   )
@@ -59,7 +59,7 @@ function OmniboxDropdownInner({ state, anchorRect }: OmniboxDropdownProps): JSX.
 
   const rowClass = (selected: boolean): string =>
     `group w-full flex items-center gap-2 px-2.5 h-8 text-left cursor-pointer select-none ${
-      selected ? 'bg-primary-fill/10' : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+      selected ? 'bg-primary-fill/10' : 'hover:bg-surface-hover'
     }`
 
   const width = Math.max(200, anchorRect.right - anchorRect.left)
@@ -90,10 +90,10 @@ function OmniboxDropdownInner({ state, anchorRect }: OmniboxDropdownProps): JSX.
             }
           }}
         >
-          <span className="w-[14px] h-[14px] shrink-0 flex items-center justify-center text-gray-500 dark:text-gray-400">
+          <span className="w-[14px] h-[14px] shrink-0 flex items-center justify-center text-fg-muted">
             <AppIcon name={state.defaultIsUrl ? 'public' : 'search'} size={13} />
           </span>
-          <span className="flex-1 min-w-0 truncate text-label text-gray-800 dark:text-gray-200 font-mono">
+          <span className="flex-1 min-w-0 truncate text-label text-fg-primary font-mono">
             {state.defaultText}
           </span>
         </div>
@@ -118,14 +118,14 @@ function OmniboxDropdownInner({ state, anchorRect }: OmniboxDropdownProps): JSX.
               }}
             >
               <RowFavicon row={row} />
-              <span className="min-w-0 shrink truncate text-label text-gray-800 dark:text-gray-200 max-w-[55%]">
+              <span className="min-w-0 shrink truncate text-label text-fg-primary max-w-[55%]">
                 {row.title || rowHostAndPath(row.url)}
               </span>
-              <span className="flex-1 min-w-0 truncate text-caption text-gray-400 dark:text-gray-500">
+              <span className="flex-1 min-w-0 truncate text-caption text-fg-subtle">
                 {rowHostAndPath(row.url)}
               </span>
               {row.kind === 'open-tab' && (
-                <span title="切换到此标签页" className="shrink-0 flex items-center text-gray-400">
+                <span title="切换到此标签页" className="shrink-0 flex items-center text-fg-muted">
                   <AppIcon name="web_asset" size={12} />
                 </span>
               )}

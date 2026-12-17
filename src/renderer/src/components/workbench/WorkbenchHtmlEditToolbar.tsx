@@ -139,14 +139,14 @@ export default function WorkbenchHtmlEditToolbar({
     `relative flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
       active
         ? 'bg-primary-fill/15 text-primary'
-        : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/10 reader-dark:hover:bg-white/10'
+        : 'text-fg-primary hover:bg-surface-hover'
     }`
 
   return (
     <div
       role="toolbar"
       aria-label="HTML 编辑工具栏"
-      className={`${WORKBENCH_FLOATING_TOOLBAR_BASE_CLASS} text-text-primary`}
+      className={`${WORKBENCH_FLOATING_TOOLBAR_BASE_CLASS} text-fg-primary`}
       onMouseDown={(event) => {
         if ((event.target as HTMLElement).tagName !== 'INPUT') event.preventDefault()
       }}
@@ -188,7 +188,7 @@ export default function WorkbenchHtmlEditToolbar({
           <AppIcon name="format_color_text" size={19} />
           <ColorFill
             color={parsedTextColor.source}
-            className="absolute bottom-1 left-1.5 right-1.5 h-[3px] rounded-full border border-black/10 dark:border-white/15 reader-dark:border-white/15"
+            className="absolute bottom-1 left-1.5 right-1.5 h-[3px] rounded-full border border-border-strong"
           />
         </button>
         {openPicker === 'text' && (
@@ -230,7 +230,7 @@ export default function WorkbenchHtmlEditToolbar({
           <AppIcon name="format_color_fill" size={19} />
           <ColorFill
             color={parsedBackgroundColor.source}
-            className="absolute bottom-1 left-1.5 right-1.5 h-[3px] rounded-full border border-black/10 dark:border-white/15 reader-dark:border-white/15"
+            className="absolute bottom-1 left-1.5 right-1.5 h-[3px] rounded-full border border-border-strong"
           />
         </button>
         {openPicker === 'background' && (

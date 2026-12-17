@@ -64,7 +64,7 @@ export default function WorkbenchSearch({ onClose }: WorkbenchSearchProps): JSX.
     return (
       <>
         <span>{before}</span>
-        <span className="font-semibold text-blue-600 dark:text-blue-400 bg-blue-100/70 dark:bg-blue-900/40 rounded px-0.5">
+        <span className="font-semibold text-info bg-info/15 rounded px-0.5">
           {match}
         </span>
         <span>{after}</span>
@@ -95,14 +95,14 @@ export default function WorkbenchSearch({ onClose }: WorkbenchSearchProps): JSX.
 
       <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
         {searchQuery.trim() && !isSearching && searchResults.length === 0 && (
-          <div className="py-8 px-4 flex flex-col items-center justify-center text-center text-text-secondary/70">
+          <div className="py-8 px-4 flex flex-col items-center justify-center text-center text-fg-muted/70">
             <AppIcon name="search_off" size={24} className="mx-auto mb-1 opacity-50 block" />
             <span>未找到包含 &ldquo;{searchQuery}&rdquo; 的匹配项</span>
           </div>
         )}
 
         {searchResults.length > 0 && (
-          <div className="px-2 py-1 text-label text-text-secondary font-medium">
+          <div className="px-2 py-1 text-label text-fg-muted font-medium">
             共找到 {searchResults.length} 处匹配
           </div>
         )}
@@ -155,11 +155,11 @@ export default function WorkbenchSearch({ onClose }: WorkbenchSearchProps): JSX.
                 void handleResultClick(result)
               }
             }}
-            className="w-full text-left p-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors group flex flex-col gap-1 border border-transparent hover:border-black/5 dark:hover:border-white/5 cursor-pointer select-none"
+            className="w-full text-left p-2 rounded-lg hover:bg-surface-hover transition-colors group flex flex-col gap-1 border border-transparent hover:border-border-subtle cursor-pointer select-none"
           >
             <div
               className={`flex items-center justify-between gap-2 ${
-                result.gitIgnored ? 'text-text-secondary/80' : 'text-text-primary'
+                result.gitIgnored ? 'text-fg-muted/80' : 'text-fg-primary'
               }`}
               title={result.gitIgnored ? '已从 Git 忽略，不参与版本同步' : undefined}
             >
@@ -179,12 +179,12 @@ export default function WorkbenchSearch({ onClose }: WorkbenchSearchProps): JSX.
                 </span>
               </div>
               {result.matchType !== 'filename' && (
-                <span className="text-caption font-mono text-text-secondary/70 bg-black/5 dark:bg-white/5 px-1.5 py-0.5 rounded shrink-0 whitespace-nowrap select-none">
+                <span className="text-caption font-mono text-fg-muted/70 bg-surface-subtle px-1.5 py-0.5 rounded shrink-0 whitespace-nowrap select-none">
                   第 {result.line} 行
                 </span>
               )}
             </div>
-            <div className="text-label text-text-secondary/80 truncate font-mono">
+            <div className="text-label text-fg-muted/80 truncate font-mono">
               {result.matchType === 'filename'
                 ? renderHighlightedSnippet(result.filePath, searchQuery)
                 : renderHighlightedSnippet(result.preview || result.content, searchQuery)}

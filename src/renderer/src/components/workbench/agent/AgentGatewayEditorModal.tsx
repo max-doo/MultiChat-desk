@@ -268,7 +268,7 @@ export function AgentGatewayEditorModal({
                     className={`rounded-lg px-2.5 py-1 text-label transition-colors ${
                       category === cat.id
                         ? 'bg-primary-fill/10 font-medium text-primary'
-                        : 'text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10'
+                        : 'text-fg-muted hover:bg-surface-hover hover:text-fg-primary'
                     }`}
                   >
                     {cat.label}
@@ -294,17 +294,17 @@ export function AgentGatewayEditorModal({
                     key={preset.id}
                     type="button"
                     onClick={() => handleSelectPreset(preset)}
-                    className={`rounded-lg border px-3 py-2 text-left transition-all ${
+                    className={`rounded-lg border px-3 py-2 text-left transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
                       active
                         ? 'border-primary bg-primary-fill/5 shadow-sm'
-                        : 'border-black/[0.06] bg-white/60 hover:border-primary/40 hover:bg-white/85 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10'
+                        : 'border-border-subtle bg-surface-panel hover:border-primary/40 hover:bg-surface-panel-hover'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-label font-medium text-text-primary">
+                      <span className="truncate text-label font-medium text-fg-primary">
                         {preset.name}
                       </span>
-                      <span className="shrink-0 rounded bg-black/5 px-1.5 py-0.5 font-mono text-tiny text-text-secondary dark:bg-white/10">
+                      <span className="shrink-0 rounded bg-surface-hover px-1.5 py-0.5 font-mono text-tiny text-fg-muted">
                         {preset.defaultApi === 'anthropic-messages'
                           ? 'Claude'
                           : preset.defaultApi === 'openai-responses'
@@ -312,7 +312,7 @@ export function AgentGatewayEditorModal({
                             : 'OpenAI'}
                       </span>
                     </div>
-                    <div className="mt-0.5 truncate text-caption text-text-secondary">
+                    <div className="mt-0.5 truncate text-caption text-fg-muted">
                       {preset.description}
                     </div>
                   </button>
@@ -323,14 +323,14 @@ export function AgentGatewayEditorModal({
         )}
 
         {pasteNotice && (
-          <div className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-label text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+          <div className="flex items-center gap-1.5 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-label text-success">
             <AppIcon name="check_circle" size={15} />
             <span>{pasteNotice}</span>
           </div>
         )}
 
         <div
-          className="space-y-3 rounded-xl border border-black/[0.06] bg-white/60 p-3.5 dark:border-white/10 dark:bg-white/[0.04]"
+          className="space-y-3 rounded-xl border border-border-subtle bg-surface-subtle p-3.5"
           onPaste={(e) => {
             const text = e.clipboardData?.getData('text')
             if (text && (/^curl(?:\.exe)?\s/i.test(text.trim()) || /(?:BASE_URL|API_KEY|AUTH_TOKEN)=/i.test(text))) {
@@ -342,7 +342,7 @@ export function AgentGatewayEditorModal({
         >
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-label font-medium text-text-primary">显示名称</label>
+              <label className="mb-1 block text-label font-medium text-fg-primary">显示名称</label>
               <input
                 type="text"
                 value={name}
@@ -359,9 +359,9 @@ export function AgentGatewayEditorModal({
             </div>
 
             <div>
-              <label className="mb-1 block text-label font-medium text-text-primary">
+              <label className="mb-1 block text-label font-medium text-fg-primary">
                 供应商 ID
-                {isEditing && <span className="ml-1.5 text-caption font-normal text-text-secondary">不可修改</span>}
+                {isEditing && <span className="ml-1.5 text-caption font-normal text-fg-muted">不可修改</span>}
               </label>
               <input
                 type="text"
@@ -378,7 +378,7 @@ export function AgentGatewayEditorModal({
           </div>
 
           <div>
-            <label className="mb-1 block text-label font-medium text-text-primary">API 协议类型</label>
+            <label className="mb-1 block text-label font-medium text-fg-primary">API 协议类型</label>
             <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
               {API_OPTIONS.map((opt) => (
                 <button
@@ -388,11 +388,11 @@ export function AgentGatewayEditorModal({
                   className={`rounded-lg border px-2.5 py-1.5 text-left transition-colors ${
                     api === opt.value
                       ? 'border-primary bg-primary-fill/10 text-primary'
-                      : 'border-black/[0.06] bg-white/70 text-text-primary hover:border-primary/40 dark:border-white/10 dark:bg-white/5'
+                      : 'border-border-subtle bg-surface-panel text-fg-primary hover:border-primary/40'
                   }`}
                 >
                   <div className="text-label font-medium">{opt.label}</div>
-                  <div className="truncate text-caption text-text-secondary">{opt.hint}</div>
+                  <div className="truncate text-caption text-fg-muted">{opt.hint}</div>
                 </button>
               ))}
             </div>
@@ -400,7 +400,7 @@ export function AgentGatewayEditorModal({
 
           <div>
             <div className="mb-1 flex items-center justify-between gap-2">
-              <label className="text-label font-medium text-text-primary">接口地址（Base URL）</label>
+              <label className="text-label font-medium text-fg-primary">接口地址（Base URL）</label>
               {selectedPreset?.keysUrl && (
                 <a
                   href={selectedPreset.keysUrl}
@@ -423,7 +423,7 @@ export function AgentGatewayEditorModal({
               }
               className={`w-full font-mono ${INPUT_CLASS}`}
             />
-            <div className="mt-1 text-caption text-text-secondary">
+            <div className="mt-1 text-caption text-fg-muted">
               {api === 'anthropic-messages'
                 ? 'Anthropic 协议会自动拼接 /v1/messages，通常填写域名根路径即可'
                 : 'OpenAI 兼容接口通常以 /v1 结尾（也支持直接粘贴完整 /chat/completions 地址自动转换）'}
@@ -432,12 +432,12 @@ export function AgentGatewayEditorModal({
 
           <div>
             <div className="mb-1 flex items-center justify-between gap-2">
-              <label className="text-label font-medium text-text-primary">API Key</label>
+              <label className="text-label font-medium text-fg-primary">API Key</label>
               {isEditing && editingProvider?.hasStoredApiKey && !apiKey && (
                 <button
                   type="button"
                   onClick={() => setClearExistingKey((prev) => !prev)}
-                  className="text-caption text-text-secondary hover:text-rose-500"
+                  className="text-caption text-fg-muted hover:text-danger"
                 >
                   {clearExistingKey ? '已标记清除旧 Key（点此撤销）' : '清除已保存 Key'}
                 </button>
@@ -464,7 +464,7 @@ export function AgentGatewayEditorModal({
               <button
                 type="button"
                 onClick={() => setShowKey((prev) => !prev)}
-                className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+                className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-fg-muted hover:bg-surface-hover hover:text-fg-primary"
                 title={showKey ? '隐藏 Key' : '显示 Key'}
               >
                 <AppIcon name={showKey ? 'visibility_off' : 'visibility'} size={15} />
@@ -476,7 +476,7 @@ export function AgentGatewayEditorModal({
             <button
               type="button"
               onClick={() => setAdvancedOpen((prev) => !prev)}
-              className="inline-flex items-center gap-1 text-caption font-medium text-text-secondary hover:text-primary"
+              className="inline-flex items-center gap-1 text-caption font-medium text-fg-muted hover:text-primary"
             >
               <AppIcon
                 name="expand_more"
@@ -486,9 +486,9 @@ export function AgentGatewayEditorModal({
               <span>自定义额度查询（可选，默认自动探测 Sub2API / New-API）</span>
             </button>
             {advancedOpen && (
-              <div className="mt-2 grid grid-cols-1 gap-2 rounded-lg border border-black/[0.05] bg-white/50 p-2.5 dark:border-white/10 dark:bg-white/[0.03] sm:grid-cols-2">
+              <div className="mt-2 grid grid-cols-1 gap-2 rounded-lg border border-border-subtle bg-surface-subtle p-2.5 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-caption font-medium text-text-primary">
+                  <label className="mb-1 block text-caption font-medium text-fg-primary">
                     额度接口 URL
                   </label>
                   <input
@@ -500,7 +500,7 @@ export function AgentGatewayEditorModal({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-caption font-medium text-text-primary">
+                  <label className="mb-1 block text-caption font-medium text-fg-primary">
                     JSON 路径表达式
                   </label>
                   <input
@@ -512,7 +512,7 @@ export function AgentGatewayEditorModal({
                   />
                 </div>
                 {selectedPreset?.balanceHint && (
-                  <div className="sm:col-span-2 text-caption text-text-secondary">
+                  <div className="sm:col-span-2 text-caption text-fg-muted">
                     提示：{selectedPreset.balanceHint}
                   </div>
                 )}
@@ -525,13 +525,13 @@ export function AgentGatewayEditorModal({
           <div
             className={`space-y-2 rounded-xl border p-3 ${
               testResult.ok
-                ? 'border-emerald-200 bg-emerald-50/75 dark:border-emerald-500/30 dark:bg-emerald-500/10'
-                : 'border-rose-200 bg-rose-50/75 dark:border-rose-500/30 dark:bg-rose-500/10'
+                ? 'border-success/30 bg-success/10'
+                : 'border-danger/30 bg-danger/10'
             }`}
           >
             {testResult.ok ? (
               <>
-                <div className="flex items-center gap-1.5 text-label font-medium text-emerald-700 dark:text-emerald-300">
+                <div className="flex items-center gap-1.5 text-label font-medium text-success">
                   <AppIcon name="check_circle" size={15} />
                   <span>
                     连接成功：拉取到 {testResult.modelCount} 个模型（已自动补全 {testResult.enrichedCount} 个模型的上下文/推理规格）
@@ -542,7 +542,7 @@ export function AgentGatewayEditorModal({
                     {testResult.sampleModels.map((m) => (
                       <code
                         key={m}
-                        className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-caption text-text-primary dark:bg-white/10"
+                        className="rounded bg-surface-panel px-1.5 py-0.5 font-mono text-caption text-fg-primary"
                       >
                         {m}
                       </code>
@@ -552,13 +552,13 @@ export function AgentGatewayEditorModal({
                 {testResult.quota && <AgentProviderQuotaBar quota={testResult.quota} />}
               </>
             ) : (
-              <div className="space-y-1 text-label text-rose-700 dark:text-rose-300">
+              <div className="space-y-1 text-label text-danger">
                 <div className="flex items-start gap-1.5 font-medium">
                   <AppIcon name="error" size={15} className="mt-0.5 shrink-0" />
                   <span className="break-words">{testResult.error}</span>
                 </div>
                 {testResult.hint && (
-                  <div className="pl-5 text-caption text-rose-600/90 dark:text-rose-200/80">
+                  <div className="pl-5 text-caption text-danger">
                     排查建议：{testResult.hint}
                   </div>
                 )}
@@ -568,14 +568,14 @@ export function AgentGatewayEditorModal({
         )}
 
         {error && (
-          <div className="flex items-start gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-label text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+          <div className="flex items-start gap-1.5 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-label text-danger">
             <AppIcon name="error" size={15} className="mt-0.5 shrink-0" />
             <span className="break-words">{error}</span>
           </div>
         )}
       </div>
 
-      <div className="flex items-center justify-between gap-2 border-t border-black/[0.06] px-5 py-3 dark:border-white/10">
+      <div className="flex items-center justify-between gap-2 border-t border-border-subtle px-5 py-3">
         <Button
           variant="secondary"
           onClick={() => void handleTest()}

@@ -874,8 +874,8 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
           tab.isPinned ? 'px-2' : 'pl-2.5 pr-1'
         } ${
           isTabActive
-            ? 'bg-white dark:bg-gray-800 text-text-primary font-medium shadow-xs border border-black/[0.06] dark:border-white/10'
-            : 'text-text-secondary hover:bg-white/50 dark:hover:bg-white/10 hover:text-text-primary border border-transparent'
+            ? 'bg-surface-solid text-fg-primary font-medium shadow-xs border border-border-subtle'
+            : 'text-fg-muted hover:bg-surface-hover hover:text-fg-primary border border-transparent'
         } ${isReplaceHint ? 'ring-1 ring-inset ring-primary/70 bg-primary-fill/10 text-primary' : ''}`}
       >
         {hintSide && (
@@ -897,12 +897,12 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
         ) : node ? (
           <WorkbenchDocumentIcon node={node} size={14} className="w-[14px] h-[14px]" />
         ) : (
-          <AppIcon name="note_add" size={14} className="text-text-secondary shrink-0" />
+          <AppIcon name="note_add" size={14} className="text-fg-muted shrink-0" />
         )}
         <div className="flex-1 min-w-0 flex items-baseline gap-1">
           <span className={`truncate ${display.isFile && tab.isPreview ? 'italic' : ''}`}>{baseName}</span>
           {!tab.isPinned && showDisambig && (
-            <span className="text-caption text-text-secondary/75 truncate shrink-0 max-w-[54px]">
+            <span className="text-caption text-fg-muted/75 truncate shrink-0 max-w-[54px]">
               · {getParentDirLabel(tab.path)}
             </span>
           )}
@@ -932,8 +932,8 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                   title={isWebMuted ? '取消此标签页静音' : '将此标签页静音'}
                   className={`w-[18px] h-[18px] rounded-md flex items-center justify-center shrink-0 transition-colors ${
                     isWebMuted
-                      ? 'text-gray-400 hover:bg-black/10 hover:text-gray-600 dark:hover:bg-white/10 dark:hover:text-gray-200'
-                      : 'text-primary hover:bg-black/10 dark:hover:bg-white/10'
+                      ? 'text-fg-muted hover:bg-surface-active hover:text-fg-secondary'
+                      : 'text-primary hover:bg-surface-active'
                   }`}
                 >
                   <AppIcon name={isWebMuted ? 'volume_off' : 'volume_up'} size={13} />
@@ -948,7 +948,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
             }}
             title={isTabDirty ? '有未保存更改，点击关闭' : '关闭标签 (中键)'}
             aria-label={`关闭 ${baseName}`}
-            className={`w-[18px] h-[18px] shrink-0 rounded-md flex items-center justify-center transition-opacity hover:bg-black/10 dark:hover:bg-white/15 ${
+            className={`w-[18px] h-[18px] shrink-0 rounded-md flex items-center justify-center transition-opacity hover:bg-surface-active ${
               isTabActive || isTabDirty
                 ? 'opacity-100'
                 : 'opacity-0 group-hover:opacity-100'
@@ -960,11 +960,11 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                 <AppIcon
                   name="close"
                   size={12}
-                  className="hidden group-hover:block text-text-secondary"
+                  className="hidden group-hover:block text-fg-muted"
                 />
               </>
             ) : (
-              <AppIcon name="close" size={12} className="text-text-secondary" />
+              <AppIcon name="close" size={12} className="text-fg-muted" />
             )}
           </button>
           </>
@@ -1093,7 +1093,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
           <div className="flex items-center gap-1 mr-1 shrink-0 no-drag">
             {pinnedTabs.map(renderTabPill)}
             {normalTabs.length > 0 && (
-              <div className="w-px h-3.5 bg-black/10 dark:bg-white/10 ml-0.5 shrink-0" />
+              <div className="w-px h-3.5 bg-surface-active ml-0.5 shrink-0" />
             )}
           </div>
         )}
@@ -1104,7 +1104,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
             onClick={() => scrollerRef.current?.scrollBy({ left: -160, behavior: 'smooth' })}
             title="向左滚动标签"
             aria-label="向左滚动标签"
-            className="no-drag w-5 h-7 mr-0.5 shrink-0 rounded-md flex items-center justify-center text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+            className="no-drag w-5 h-7 mr-0.5 shrink-0 rounded-md flex items-center justify-center text-fg-muted hover:text-fg-primary hover:bg-surface-hover transition-colors"
           >
             <AppIcon name="chevron_left" size={14} />
           </button>
@@ -1126,7 +1126,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
             onClick={() => scrollerRef.current?.scrollBy({ left: 160, behavior: 'smooth' })}
             title="向右滚动标签"
             aria-label="向右滚动标签"
-            className="no-drag w-5 h-7 ml-0.5 shrink-0 rounded-md flex items-center justify-center text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+            className="no-drag w-5 h-7 ml-0.5 shrink-0 rounded-md flex items-center justify-center text-fg-muted hover:text-fg-primary hover:bg-surface-hover transition-colors"
           >
             <AppIcon name="chevron_right" size={14} />
           </button>
@@ -1144,7 +1144,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
           className={`no-drag w-7 h-7 ml-0.5 shrink-0 rounded-lg flex items-center justify-center transition-colors ${
             dropHint?.kind === 'append'
               ? 'text-primary bg-primary-fill/10'
-              : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
+              : 'text-fg-muted hover:text-fg-primary hover:bg-surface-hover'
           }`}
         >
           <AppIcon name="add" size={16} />
@@ -1171,11 +1171,11 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
             className={`no-drag h-7 px-1.5 ml-0.5 shrink-0 rounded-lg flex items-center gap-1 transition-colors ${
               overflowOpen || scrollEdge.activeHidden
                 ? 'text-primary bg-primary-fill/10 hover:bg-primary-fill/15'
-                : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
+                : 'text-fg-muted hover:text-fg-primary hover:bg-surface-hover'
             }`}
           >
             <AppIcon name="keyboard_arrow_down" size={15} />
-            <span className="px-1 min-w-[16px] h-[15px] rounded-full text-tiny leading-[15px] text-center font-semibold bg-black/[0.06] dark:bg-white/10">
+            <span className="px-1 min-w-[16px] h-[15px] rounded-full text-tiny leading-[15px] text-center font-semibold bg-surface-hover">
               {openTabs.length}
             </span>
           </button>
@@ -1192,22 +1192,22 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
             }}
             className="no-drag fixed z-popover w-[288px] max-h-[400px] liquid-glass-menu rounded-xl flex flex-col overflow-hidden select-none context-menu-animate context-menu-origin-top-right"
           >
-            <div className="p-2 border-b border-black/5 dark:border-white/10">
-              <div className="h-8 px-2.5 rounded-lg border border-black/10 dark:border-white/10 bg-white/70 dark:bg-gray-900/60 flex items-center gap-1.5">
-                <AppIcon name="search" size={14} className="text-text-secondary shrink-0" />
+            <div className="p-2 border-b border-border-subtle">
+              <div className="h-8 px-2.5 rounded-lg border border-border-subtle bg-surface-panel flex items-center gap-1.5">
+                <AppIcon name="search" size={14} className="text-fg-muted shrink-0" />
                 <input
                   ref={overflowSearchRef}
                   type="text"
                   value={overflowQuery}
                   onChange={(e) => setOverflowQuery(e.target.value)}
                   placeholder="过滤已打开的标签页..."
-                  className="w-full bg-transparent text-label text-text-primary placeholder:text-text-secondary/60 focus:outline-none"
+                  className="w-full bg-transparent text-label text-fg-primary placeholder:text-fg-muted/60 focus:outline-none"
                 />
               </div>
             </div>
             <div className="flex-1 overflow-y-auto p-1.5 space-y-0.5">
               {filteredOverflowTabs.length === 0 ? (
-                <div className="py-6 text-center text-label text-text-secondary">无匹配标签页</div>
+                <div className="py-6 text-center text-label text-fg-muted">无匹配标签页</div>
               ) : (
                 filteredOverflowTabs.map((t) => {
                   const itemDisplay = resolveTabDisplay(t, editorWebTabs)
@@ -1224,7 +1224,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                       className={`group flex items-center gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer text-label transition-colors ${
                         isItemActive
                           ? 'bg-primary-fill/10 text-primary font-medium'
-                          : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
+                          : 'text-fg-primary hover:bg-surface-hover'
                       }`}
                     >
                       {itemDisplay.webSnapshot ? (
@@ -1232,12 +1232,12 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                       ) : itemNode ? (
                         <WorkbenchDocumentIcon node={itemNode} size={15} className="w-[15px] h-[15px]" />
                       ) : (
-                        <AppIcon name="note_add" size={15} className="text-text-secondary shrink-0" />
+                        <AppIcon name="note_add" size={15} className="text-fg-muted shrink-0" />
                       )}
                       <div className="flex-1 min-w-0">
                         <div className={`truncate ${itemDisplay.isFile && t.isPreview ? 'italic' : ''}`}>{name}</div>
                         {itemDisplay.isFile && (
-                          <div className="text-caption text-text-secondary truncate font-mono">
+                          <div className="text-caption text-fg-muted truncate font-mono">
                             {getParentDirLabel(t.path)}
                           </div>
                         )}
@@ -1255,7 +1255,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                             e.stopPropagation()
                             void requestCloseTab(t.path)
                           }}
-                          className="w-5 h-5 rounded-md flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-black/10 dark:hover:bg-white/15 text-text-secondary"
+                          className="w-5 h-5 rounded-md flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-surface-active text-fg-muted"
                           aria-label={`关闭 ${name}`}
                         >
                           <AppIcon name="close" size={12} />
@@ -1266,14 +1266,14 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                 })
               )}
             </div>
-            <div className="p-1.5 border-t border-black/5 dark:border-white/10 flex items-center justify-between text-caption">
+            <div className="p-1.5 border-t border-border-subtle flex items-center justify-between text-caption">
               <button
                 type="button"
                 onClick={() => {
                   setOverflowOpen(false)
                   void closeSavedTabs()
                 }}
-                className="px-2 py-1 rounded-md text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10"
+                className="px-2 py-1 rounded-md text-fg-muted hover:text-fg-primary hover:bg-surface-hover"
               >
                 关闭已保存
               </button>
@@ -1284,7 +1284,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                   if (activeTabPath) void closeOtherTabs(activeTabPath)
                 }}
                 disabled={!activeTabPath}
-                className="px-2 py-1 rounded-md text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-40"
+                className="px-2 py-1 rounded-md text-fg-muted hover:text-fg-primary hover:bg-surface-hover disabled:opacity-40"
               >
                 关闭其他
               </button>
@@ -1294,7 +1294,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                   setOverflowOpen(false)
                   void closeAllTabs()
                 }}
-                className="px-2 py-1 rounded-md text-red-600 dark:text-red-400 hover:bg-red-500/10"
+                className="px-2 py-1 rounded-md text-danger hover:bg-danger/10"
               >
                 全部关闭
               </button>
@@ -1324,10 +1324,10 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                   setContextMenu(null)
                   void requestCloseTab(p)
                 }}
-                className="w-full flex items-center justify-between px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/10"
+                className="w-full flex items-center justify-between px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
               >
                 <span>关闭</span>
-                <span className="text-caption text-text-secondary font-mono">{modShortcutLabel('w')}</span>
+                <span className="text-caption text-fg-muted font-mono">{modShortcutLabel('w')}</span>
               </button>
             )}
             <button
@@ -1337,7 +1337,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                 setContextMenu(null)
                 void closeOtherTabs(p)
               }}
-              className="w-full flex items-center px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/10"
+              className="w-full flex items-center px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
             >
               关闭其他标签
             </button>
@@ -1349,7 +1349,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                   setContextMenu(null)
                   void closeRightTabs(p)
                 }}
-                className="w-full flex items-center px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/10"
+                className="w-full flex items-center px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
               >
                 关闭右侧标签
               </button>
@@ -1360,11 +1360,11 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                 setContextMenu(null)
                 void closeSavedTabs()
               }}
-              className="w-full flex items-center px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/10"
+              className="w-full flex items-center px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
             >
               关闭已保存标签
             </button>
-            <div className="my-1 border-t border-black/5 dark:border-white/10" />
+            <div className="my-1 border-t border-border-subtle" />
             {contextMenu.tab.isPreview && (
               <button
                 type="button"
@@ -1373,7 +1373,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                   setContextMenu(null)
                   promoteTab(p)
                 }}
-                className="w-full flex items-center px-3 py-1.5 text-left text-primary hover:bg-black/5 dark:hover:bg-white/10"
+                className="w-full flex items-center px-3 py-1.5 text-left text-primary hover:bg-surface-hover"
               >
                 保持打开（转为常驻）
               </button>
@@ -1385,14 +1385,14 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                 setContextMenu(null)
                 togglePinTab(p)
               }}
-              className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/10"
+              className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
             >
-              <AppIcon name="push_pin" size={14} className="text-text-secondary" />
+              <AppIcon name="push_pin" size={14} className="text-fg-muted" />
               <span>{contextMenu.tab.isPinned ? '取消固定标签页' : '固定到左侧'}</span>
             </button>
             {isWebTabPath(contextMenu.tab.path) && (
               <>
-                <div className="my-1 border-t border-black/5 dark:border-white/10" />
+                <div className="my-1 border-t border-border-subtle" />
                 <button
                   type="button"
                   disabled={
@@ -1407,13 +1407,13 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                     // 网页重新加载，登录态因共享 Session 保留
                     moveEditorWebTabToKbBrowser(p, null)
                   }}
-                  className={`w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary ${
+                  className={`w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary ${
                     !resolveTabDisplay(contextMenu.tab, editorWebTabs).webSnapshot?.url || !canMoveToSidebar
                       ? 'opacity-40 cursor-not-allowed'
-                      : 'hover:bg-black/5 dark:hover:bg-white/10'
+                      : 'hover:bg-surface-hover'
                   }`}
                 >
-                  <AppIcon name="right_panel_open" size={14} className="text-text-secondary" />
+                  <AppIcon name="right_panel_open" size={14} className="text-fg-muted" />
                   <span>移到侧边栏</span>
                 </button>
                 <button
@@ -1425,20 +1425,20 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                     if (!url) return
                     void window.api.openExternal(url).catch(() => undefined)
                   }}
-                  className={`w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary ${
+                  className={`w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary ${
                     !resolveTabDisplay(contextMenu.tab, editorWebTabs).webSnapshot?.url
                       ? 'opacity-40 cursor-not-allowed'
-                      : 'hover:bg-black/5 dark:hover:bg-white/10'
+                      : 'hover:bg-surface-hover'
                   }`}
                 >
-                  <AppIcon name="open_in_new" size={14} className="text-text-secondary" />
+                  <AppIcon name="open_in_new" size={14} className="text-fg-muted" />
                   <span>在系统浏览器中打开</span>
                 </button>
               </>
             )}
             {!isVirtualTabPath(contextMenu.tab.path) && (
               <>
-                <div className="my-1 border-t border-black/5 dark:border-white/10" />
+                <div className="my-1 border-t border-border-subtle" />
                 <button
                   type="button"
                   onClick={() => {
@@ -1448,9 +1448,9 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                     expandAncestorsOf(p)
                     void openFile(p)
                   }}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/10"
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
                 >
-                  <AppIcon name="folder_open" size={14} className="text-text-secondary" />
+                  <AppIcon name="folder_open" size={14} className="text-fg-muted" />
                   <span>在文件树中定位</span>
                 </button>
                 <button
@@ -1460,9 +1460,9 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                     setContextMenu(null)
                     void revealFile(p)
                   }}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/10"
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
                 >
-                  <AppIcon name="open_in_new" size={14} className="text-text-secondary" />
+                  <AppIcon name="open_in_new" size={14} className="text-fg-muted" />
                   <span>在资源管理器中显示</span>
                 </button>
                 <button
@@ -1472,7 +1472,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                     setContextMenu(null)
                     requestUploadNodesToAi({ nodes: [node] })
                   }}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-primary font-medium hover:bg-black/5 dark:hover:bg-white/10"
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-primary font-medium hover:bg-surface-hover"
                 >
                   <AppIcon name="forum" size={14} className="text-primary" />
                   <span>发送到右侧 AI 侧栏</span>
@@ -1512,7 +1512,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                 className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-label transition-colors ${
                   selected
                     ? 'bg-primary-fill/10 text-primary font-medium'
-                    : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
+                    : 'text-fg-primary hover:bg-surface-hover'
                 }`}
               >
                 {itemDisplay.webSnapshot ? (
@@ -1520,12 +1520,12 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                 ) : node ? (
                   <WorkbenchDocumentIcon node={node} size={15} className="w-[15px] h-[15px]" />
                 ) : (
-                  <AppIcon name="note_add" size={15} className="text-text-secondary shrink-0" />
+                  <AppIcon name="note_add" size={15} className="text-fg-muted shrink-0" />
                 )}
                 <div className="flex-1 min-w-0">
                   <div className="truncate">{name}</div>
                   {itemDisplay.isFile && (
-                    <div className="text-caption text-text-secondary truncate font-mono">{t.path}</div>
+                    <div className="text-caption text-fg-muted truncate font-mono">{t.path}</div>
                   )}
                 </div>
                 {itemDisplay.isFile && t.path === activeFilePath && isDirty && (

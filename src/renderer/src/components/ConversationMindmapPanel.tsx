@@ -9,8 +9,6 @@ import LocalMindmapPanel, { type LocalMindmapPanelRef } from './LocalMindmapPane
 import { downloadMindmapMarkdown, exportMindmapFreemind } from '../utils/mindmapExport'
 import type { WebviewCardRef } from './WebviewCard'
 import { useAppStore } from '../store/appStore'
-import { useAppearanceStore } from '../store/appearanceStore'
-import type { ResolvedAppTheme } from '../../../shared/types/appAppearance'
 import CustomDropdown from './CustomDropdown'
 import MindmapComposer, { useMindmapPlatformAuth, renderMindmapPlatformOption } from './MindmapComposer'
 import MindmapSourceChip from './MindmapSourceChip'
@@ -52,15 +50,15 @@ function SelectionPreview({
   className?: string
 }): JSX.Element {
   return (
-    <div className={`${className} rounded-xl border border-gray-200 bg-gray-50/80 dark:border-white/10 dark:bg-white/[0.04] reader-dark:border-white/10 reader-dark:bg-white/[0.04]`}>
+    <div className={`${className} rounded-xl border border-border-subtle bg-surface-subtle`}>
       <div className="flex h-8 items-center gap-1.5 px-2 text-xs text-primary">
         <AppIcon name="text_select_start" size={14} className="shrink-0" />
         <span className="font-medium">选区内容</span>
-        <span className="ml-auto text-text-secondary">{selection.text.length} 字</span>
+        <span className="ml-auto text-fg-muted">{selection.text.length} 字</span>
         <button
           type="button"
           onClick={selection.onClear}
-          className="rounded px-1.5 py-0.5 text-text-secondary hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/15 dark:hover:text-red-300 reader-dark:hover:bg-red-500/15 reader-dark:hover:text-red-300"
+          className="rounded px-1.5 py-0.5 text-fg-muted hover:bg-danger/10 hover:text-danger"
           title="清除选区"
           aria-label="清除选区"
         >
@@ -71,7 +69,7 @@ function SelectionPreview({
         aria-label="选区内容"
         readOnly
         value={selection.text}
-        className="mx-2 mb-2 block h-28 w-[calc(100%-1rem)] resize-none overflow-auto rounded-lg border border-blue-100 bg-white dark:border-blue-400/20 dark:bg-white/[0.04] reader-dark:border-blue-400/20 reader-dark:bg-white/[0.04] px-2.5 py-2 text-xs leading-relaxed text-text-primary outline-none focus:border-primary/40"
+        className="mx-2 mb-2 block h-28 w-[calc(100%-1rem)] resize-none overflow-auto rounded-lg border border-info/30 bg-surface-solid px-2.5 py-2 text-xs leading-relaxed text-fg-primary outline-none focus:border-primary/40"
       />
     </div>
   )
@@ -141,7 +139,7 @@ function MindmapTitleText({
     <input
       ref={inputRef}
       aria-label="导图标题"
-      className={`min-w-0 flex-1 h-7 px-1 bg-transparent border border-transparent rounded hover:border-black/10 focus:border-primary focus:bg-sidebar focus:outline-none truncate no-drag dark:hover:border-white/10 reader-dark:hover:border-white/10 ${className}`}
+      className={`min-w-0 flex-1 h-7 px-1 bg-transparent border border-transparent rounded hover:border-border-subtle focus:border-primary focus:bg-sidebar focus:outline-none truncate no-drag ${className}`}
       value={draft}
       maxLength={200}
       onChange={event => setDraft(event.target.value)}
@@ -155,7 +153,6 @@ function MindmapTitleText({
 }
 
 export function MindmapEditor({
-  theme,
   map,
   onReload,
   controls,
@@ -177,7 +174,6 @@ export function MindmapEditor({
   onEdit,
   saveOverride
 }: {
-  theme: ResolvedAppTheme
   conversationId: string
   /** 记录尚未建立时（只读壳）按需补建，返回真实 id。 */
   resolveConversationId?: () => Promise<string | null>
@@ -348,7 +344,7 @@ export function MindmapEditor({
       <MindmapTitleText
         title={title}
         disabled={previewMarkdown !== undefined}
-        className={titleSlot ? 'text-body font-medium text-text-primary' : 'font-medium text-sm text-text-primary'}
+        className={titleSlot ? 'text-body font-medium text-fg-primary' : 'font-medium text-sm text-fg-primary'}
         onCommit={nextTitle => {
           setTitle(nextTitle)
           const syncedMarkdown = updateMarkdownRootTitle(current.current.markdown, nextTitle)
@@ -356,10 +352,10 @@ export function MindmapEditor({
           edit(syncedMarkdown, nextTitle)
         }}
       />
-      {!failed && status !== '已保存' && <span title={status} aria-label={status} className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />}
+      {!failed && status !== '已保存' && <span title={status} aria-label={status} className="w-1.5 h-1.5 rounded-full bg-warning-fill shrink-0" />}
     </>
   )
-  return <div data-mindmap-theme={theme} className="h-full flex flex-col min-h-0 bg-sidebar select-none">
+  return <div className="h-full flex flex-col min-h-0 bg-sidebar select-none">
     {titleSlot && createPortal(
       <div className="flex items-center gap-2 min-w-0 w-full h-full px-1">
         {titleInputGroup}
@@ -368,7 +364,7 @@ export function MindmapEditor({
       titleSlot
     )}
     {!titleSlot && <div
-      className={`h-[42px] px-1.5 border-b border-black/5 dark:border-white/10 reader-dark:border-white/10 bg-sidebar flex items-center justify-between gap-1.5 ${
+      className={`h-[42px] px-1.5 border-b border-border-subtle bg-sidebar flex items-center justify-between gap-1.5 ${
         draggableHeader ? 'drag-region' : ''
       }`}
       onPointerDown={draggableHeader ? (e) => {
@@ -394,7 +390,7 @@ export function MindmapEditor({
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-full text-text-secondary hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 reader-dark:hover:bg-red-500/10 flex items-center justify-center transition-colors no-drag"
+            className="w-7 h-7 rounded-full text-fg-muted hover:text-danger hover:bg-danger/10 flex items-center justify-center transition-colors no-drag"
             title="关闭思维导图"
             aria-label="关闭思维导图"
           >
@@ -405,10 +401,10 @@ export function MindmapEditor({
     </div>}
     {selectionPreview && <SelectionPreview selection={selectionPreview} />}
     {notice}
-    {(failed && fileChanged) || externalChange ? <div role="alert" className="px-3 py-2 bg-amber-50 dark:bg-amber-950/30 reader-dark:bg-amber-950/30 flex flex-wrap items-start gap-3 text-sm select-text">
-      <span className="min-w-0 flex-1 text-amber-800 dark:text-amber-300 reader-dark:text-amber-300 break-words">导图文件已在外部修改。{drafts.has(map.id) ? '覆盖会丢失文件里的改动，载入会丢弃画布上未保存的编辑。' : ''}</span>
+    {(failed && fileChanged) || externalChange ? <div role="alert" className="px-3 py-2 bg-warning/10 flex flex-wrap items-start gap-3 text-sm select-text">
+      <span className="min-w-0 flex-1 text-warning break-words">导图文件已在外部修改。{drafts.has(map.id) ? '覆盖会丢失文件里的改动，载入会丢弃画布上未保存的编辑。' : ''}</span>
       {drafts.has(map.id) && <button className="text-primary" onClick={() => { void flush(true, true) }}>覆盖文件</button>}
-      <button className="text-gray-600 dark:text-gray-300 reader-dark:text-gray-300" onClick={() => {
+      <button className="text-fg-secondary" onClick={() => {
         drafts.delete(map.id)
         setExternalChange(false)
         // 「载入文件」是显式采纳文件内容：外部写不推进 frontmatter 版本戳，
@@ -419,13 +415,13 @@ export function MindmapEditor({
         onReload()
       }}>载入文件</button>
     </div> : null}
-    {failed && !fileChanged && <div role="alert" className="px-3 py-2 bg-red-50 dark:bg-red-950/30 reader-dark:bg-red-950/30 flex flex-wrap items-start gap-3 text-sm select-text">
-      <details className="min-w-0 flex-1 text-red-600 dark:text-red-400 reader-dark:text-red-400"><summary className="cursor-pointer">保存失败</summary><p className="mt-1 break-words">{status}</p></details>
+    {failed && !fileChanged && <div role="alert" className="px-3 py-2 bg-danger/10 flex flex-wrap items-start gap-3 text-sm select-text">
+      <details className="min-w-0 flex-1 text-danger"><summary className="cursor-pointer">保存失败</summary><p className="mt-1 break-words">{status}</p></details>
       <button className="text-primary" onClick={() => { void flush(true) }}>重试</button>
-      <button className="text-gray-500 dark:text-gray-400 reader-dark:text-gray-400" onClick={() => { if (window.confirm('重新载入将放弃当前未保存编辑，请先导出大纲。继续吗？')) { drafts.delete(map.id); onReload() } }}>重新载入</button>
+      <button className="text-fg-muted" onClick={() => { if (window.confirm('重新载入将放弃当前未保存编辑，请先导出大纲。继续吗？')) { drafts.delete(map.id); onReload() } }}>重新载入</button>
     </div>}
     <div className="flex-1 min-h-0 relative">
-      <LocalMindmapPanel ref={localRef} theme={theme} initialMarkdown={initial} onChange={edit} previewMarkdown={previewMarkdown} changedLines={changedLines} onAskNode={onAskNode} onViewSource={onViewSource} />
+      <LocalMindmapPanel ref={localRef} initialMarkdown={initial} onChange={edit} previewMarkdown={previewMarkdown} changedLines={changedLines} onAskNode={onAskNode} onViewSource={onViewSource} />
       {bottomLeftContent && (
         <div className="absolute left-3 bottom-3 z-30">
           {bottomLeftContent}
@@ -509,7 +505,6 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
   const [selection, setSelection] = useState<{ source: PendingMindmapSelection; targetId: string; parentId: string; parentLabel: string; markdown: string; text: string; choose: boolean; direct: boolean } | null>(null)
   const panelRef = useRef<LocalMindmapPanelRef | null>(null)
   const editorRef = useRef<MindmapEditorRef | null>(null)
-  const appTheme = useAppearanceStore(state => state.resolvedTheme)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const sourceRef = useRef(source); sourceRef.current = source
   const conversationRef = useRef(conversation); conversationRef.current = conversation
@@ -940,7 +935,7 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
       onChange={() => {}}
       hideArrow
       dropdownWidth="w-60 !left-auto right-0 !z-50 !max-h-[min(540px,85vh)]"
-      buttonClassName="h-7 w-7 rounded-lg text-text-secondary hover:text-text-primary hover:bg-gray-100 active:bg-gray-200 dark:hover:bg-white/10 dark:active:bg-white/15 reader-dark:hover:bg-white/10 reader-dark:active:bg-white/15 flex items-center justify-center transition-colors no-drag"
+      buttonClassName="h-7 w-7 rounded-lg text-fg-muted hover:text-fg-primary hover:bg-surface-hover active:bg-surface-active flex items-center justify-center transition-colors no-drag"
       renderButton={() => (
         <AppIcon name="more_horiz" size={20} title="导图选项" />
       )}
@@ -971,18 +966,18 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
             onClick={onClick}
             className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors text-left group select-none disabled:opacity-40 disabled:cursor-not-allowed ${
               danger
-                ? 'text-red-600 hover:bg-red-50 active:bg-red-100/70 dark:text-red-300 dark:hover:bg-red-500/15 dark:active:bg-red-500/20 reader-dark:text-red-300 reader-dark:hover:bg-red-500/15 reader-dark:active:bg-red-500/20'
+                ? 'text-danger hover:bg-danger/10 active:bg-danger/15'
                 : active
                 ? 'text-primary bg-primary-fill/8 font-medium'
-                : 'text-text-primary hover:bg-gray-100/80 active:bg-gray-200/60 dark:hover:bg-white/10 dark:active:bg-white/15 reader-dark:hover:bg-white/10 reader-dark:active:bg-white/15'
+                : 'text-fg-primary hover:bg-surface-hover active:bg-surface-active'
             }`}
           >
             <AppIcon name={icon} size={17} className={`text-body-lg shrink-0 transition-colors ${
  danger
-                 ? 'text-red-500 group-hover:text-red-600 dark:text-red-300 dark:group-hover:text-red-200 reader-dark:text-red-300 reader-dark:group-hover:text-red-200'
+                 ? 'text-danger group-hover:text-danger'
  : active
  ? 'text-primary'
-                 : 'text-gray-400 group-hover:text-gray-600 dark:group-hover:text-gray-200 reader-dark:group-hover:text-gray-200'
+                 : 'text-fg-muted group-hover:text-fg-secondary'
  }`} />
             <span className="truncate flex-1">{label}</span>
             {extra}
@@ -994,7 +989,7 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
             {sorted.length > 0 && (
               <div>
                 {sorted.length > 1 && (
-                  <div className="px-2.5 py-1 text-caption font-medium text-text-secondary/70 select-none">
+                  <div className="px-2.5 py-1 text-caption font-medium text-fg-muted/70 select-none">
                     导图版本 ({sorted.length})
                   </div>
                 )}
@@ -1015,7 +1010,7 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
                     }
                   })
                 })}
-                <div className="my-1 border-t border-gray-100 dark:border-white/10 reader-dark:border-white/10" />
+                <div className="my-1 border-t border-border-subtle" />
               </div>
             )}
 
@@ -1031,7 +1026,7 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
 
             {activeMap && (
               <>
-                <div className="my-1 border-t border-gray-100 dark:border-white/10 reader-dark:border-white/10" />
+                <div className="my-1 border-t border-border-subtle" />
                 {renderItem({
                   icon: 'description',
                   label: '导出 Markdown',
@@ -1099,7 +1094,7 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
 
             {activeMap && (
               <>
-                <div className="my-1 border-t border-gray-100 dark:border-white/10 reader-dark:border-white/10" />
+                <div className="my-1 border-t border-border-subtle" />
                 {renderItem({
                   icon: 'delete_outline',
                   label: '删除导图',
@@ -1136,14 +1131,14 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
     />
   )
   const notice = <>
-    {error && <div role="alert" className="px-3 py-2 text-sm bg-amber-50 text-amber-800 dark:bg-amber-950/30 dark:text-amber-300 reader-dark:bg-amber-950/30 reader-dark:text-amber-300 flex gap-2"><span className="flex-1 break-words">{error}</span><button onClick={() => setError('')} aria-label="关闭提示">×</button></div>}
+    {error && <div role="alert" className="px-3 py-2 text-sm bg-warning/10 text-warning flex gap-2"><span className="flex-1 break-words">{error}</span><button onClick={() => setError('')} aria-label="关闭提示">×</button></div>}
     {fileSyncHooks && unreadableFiles.length > 0 && (
-      <div role="status" className="px-3 py-1.5 text-xs bg-gray-50 text-text-secondary dark:bg-white/[0.04] reader-dark:bg-white/[0.04]">
+      <div role="status" className="px-3 py-1.5 text-xs bg-surface-subtle text-fg-muted">
         {unreadableFiles.length} 个导图文件无法识别：{unreadableFiles.slice(0, 3).join('、')}{unreadableFiles.length > 3 ? ' 等' : ''}
       </div>
     )}
     {fileSyncHooks && scanOverflow && (
-      <div role="status" className="px-3 py-1.5 text-xs bg-amber-50 text-amber-800 dark:bg-amber-950/30 dark:text-amber-300 reader-dark:bg-amber-950/30 reader-dark:text-amber-300">
+      <div role="status" className="px-3 py-1.5 text-xs bg-warning/10 text-warning">
         导图目录文件过多，暂时无法列出导图，请先清理 mindmaps/
       </div>
     )}
@@ -1153,28 +1148,28 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
         : reason === 'content' ? '导图文件内容无法识别，请检查文件'
         : '导图文件状态异常'
       return (
-        <div role="status" className="px-3 py-1.5 text-xs bg-amber-50 text-amber-800 dark:bg-amber-950/30 dark:text-amber-300 reader-dark:bg-amber-950/30 reader-dark:text-amber-300">
+        <div role="status" className="px-3 py-1.5 text-xs bg-warning/10 text-warning">
           {text}
         </div>
       )
     })()}
-    {task?.mindmapId === activeMap?.id && task?.contextSource === 'snapshot' && task.id !== dismissedTask && variant !== 'document' && <div role="status" className="px-3 py-1.5 text-xs text-amber-700 bg-amber-50 dark:bg-amber-950/30 dark:text-amber-300 reader-dark:bg-amber-950/30 reader-dark:text-amber-300">本次使用本地保存的来源快照，可能不是最新内容。获取最新内容请回到来源主会话。</div>}
-    {task && task.id !== dismissedTask && (busy || task.phase === 'error' || (task.kind === 'modify' && task.phase === 'done' && task.outcome === 'unchanged')) && <div role="status" className="px-3 py-2 text-sm bg-gray-50 dark:bg-white/[0.04] reader-dark:bg-white/[0.04] flex flex-wrap gap-3">
+    {task?.mindmapId === activeMap?.id && task?.contextSource === 'snapshot' && task.id !== dismissedTask && variant !== 'document' && <div role="status" className="px-3 py-1.5 text-xs text-warning bg-warning/10">本次使用本地保存的来源快照，可能不是最新内容。获取最新内容请回到来源主会话。</div>}
+    {task && task.id !== dismissedTask && (busy || task.phase === 'error' || (task.kind === 'modify' && task.phase === 'done' && task.outcome === 'unchanged')) && <div role="status" className="px-3 py-2 text-sm bg-surface-subtle flex flex-wrap gap-3">
       <span className="flex-1 min-w-0 break-words">{task.error || (task.outcome === 'unchanged' ? '未检测到变化，上一份候选仍保留' : taskLabels[task.phase])}</span>
-      {busy && task.phase !== 'saving' && <button className="text-gray-600 dark:text-gray-300 reader-dark:text-gray-300" onClick={() => void window.api.mindmapsCancel(task.id).then(result => { if (!result.success) setError(result.error || '取消失败') })}>取消</button>}
+      {busy && task.phase !== 'saving' && <button className="text-fg-secondary" onClick={() => void window.api.mindmapsCancel(task.id).then(result => { if (!result.success) setError(result.error || '取消失败') })}>取消</button>}
       {['loading', 'generating', 'error'].includes(task.phase) && <button className="text-primary" onClick={() => void window.api.mindmapsShow(task.id).then(result => { if (!result.success) setError(result.error || '网页已关闭') })}>查看生成网页</button>}
-      {!busy && <button aria-label="关闭任务提示" className="text-gray-400 dark:text-gray-500 reader-dark:text-gray-500" onClick={() => setDismissedTask(task.id)}>×</button>}
+      {!busy && <button aria-label="关闭任务提示" className="text-fg-subtle" onClick={() => setDismissedTask(task.id)}>×</button>}
     </div>}
-    {candidate && <div className="px-3 py-2 border-b border-gray-100 dark:border-white/10 reader-dark:border-white/10 text-sm space-y-2">
+    {candidate && <div className="px-3 py-2 border-b border-border-subtle text-sm space-y-2">
       <div className="flex flex-wrap gap-2 items-center">
-        <button disabled={busy || preparing || !!candidateConflict} className="bg-primary-fill text-white rounded px-3 py-1.5 disabled:opacity-40" onClick={() => void apply()}>{candidatePreview?.rebased ? '合并并应用' : '应用修改'}</button>
-        <button disabled={busy || preparing} className="rounded px-2 py-1.5 hover:bg-gray-100 dark:hover:bg-white/10 reader-dark:hover:bg-white/10 disabled:opacity-40" onClick={() => { setAdjustFromCurrent(!!candidateConflict); setCollapsed(false); textareaRef.current?.focus() }}>{candidateConflict ? '基于当前图重新调整' : '继续调整'}</button>
-        <button disabled={preparing} className="rounded px-2 py-1.5 hover:bg-gray-100 dark:hover:bg-white/10 reader-dark:hover:bg-white/10 disabled:opacity-40" onClick={() => void discard()}>放弃</button>
-        <span className="text-gray-500 dark:text-gray-400 reader-dark:text-gray-400 text-xs">待应用 · 只读预览</span>
-        <button className="ml-auto text-gray-500 hover:text-text-primary dark:text-gray-400 reader-dark:text-gray-400 text-xs" onClick={() => void navigator.clipboard.writeText(candidatePreview?.markdown ?? candidate.candidateMarkdown)}>复制候选</button>
+        <button disabled={busy || preparing || !!candidateConflict} className="bg-primary-fill text-on-fill rounded px-3 py-1.5 disabled:opacity-40" onClick={() => void apply()}>{candidatePreview?.rebased ? '合并并应用' : '应用修改'}</button>
+        <button disabled={busy || preparing} className="rounded px-2 py-1.5 hover:bg-surface-hover disabled:opacity-40" onClick={() => { setAdjustFromCurrent(!!candidateConflict); setCollapsed(false); textareaRef.current?.focus() }}>{candidateConflict ? '基于当前图重新调整' : '继续调整'}</button>
+        <button disabled={preparing} className="rounded px-2 py-1.5 hover:bg-surface-hover disabled:opacity-40" onClick={() => void discard()}>放弃</button>
+        <span className="text-fg-muted text-xs">待应用 · 只读预览</span>
+        <button className="ml-auto text-fg-muted hover:text-fg-primary text-xs" onClick={() => void navigator.clipboard.writeText(candidatePreview?.markdown ?? candidate.candidateMarkdown)}>复制候选</button>
       </div>
-      {candidateConflict ? <p className="text-amber-700 dark:text-amber-300 reader-dark:text-amber-300">{candidateConflict}</p> : candidatePreview?.rebased && <p className="text-gray-600 dark:text-gray-300 reader-dark:text-gray-300">已合并生成期间的修改，预览包含当前图与候选的改动。</p>}
-      {adjustFromCurrent && <p className="text-gray-600 dark:text-gray-300 reader-dark:text-gray-300">下一次调整将以当前图为基础；生成成功前保留这份候选。请在下方输入修改要求。</p>}
+      {candidateConflict ? <p className="text-warning">{candidateConflict}</p> : candidatePreview?.rebased && <p className="text-fg-secondary">已合并生成期间的修改，预览包含当前图与候选的改动。</p>}
+      {adjustFromCurrent && <p className="text-fg-secondary">下一次调整将以当前图为基础；生成成功前保留这份候选。请在下方输入修改要求。</p>}
     </div>}
 
   </>
@@ -1227,9 +1222,9 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
   </div>, document.body)
   return <div className="h-full flex flex-col min-h-0 bg-sidebar">
     <div className="flex-1 min-h-0 relative">
-      {activeMap && conversation ? <MindmapEditor key={`${activeMap.id}:${editorRevision}`} theme={appTheme} conversationId={conversation.id} resolveConversationId={source?.resolveId} map={activeMap} onReload={() => void reload()} controls={controls} notice={notice} panelRef={panelRef} editorRef={editorRef} onClose={onClose} draggableHeader={draggableHeader} onDragStart={onDragStart} previewMarkdown={candidatePreview?.markdown} changedLines={diff?.changedLines} onAskNode={source && conversation.url && variant !== 'document' ? ask : undefined} onViewSource={onViewSource} selectionPreview={selectionPreview} onEdit={clearMarks} headerLeading={headerLeading} headerActions={headerActions} /> : <div className="h-full flex flex-col">
+      {activeMap && conversation ? <MindmapEditor key={`${activeMap.id}:${editorRevision}`} conversationId={conversation.id} resolveConversationId={source?.resolveId} map={activeMap} onReload={() => void reload()} controls={controls} notice={notice} panelRef={panelRef} editorRef={editorRef} onClose={onClose} draggableHeader={draggableHeader} onDragStart={onDragStart} previewMarkdown={candidatePreview?.markdown} changedLines={diff?.changedLines} onAskNode={source && conversation.url && variant !== 'document' ? ask : undefined} onViewSource={onViewSource} selectionPreview={selectionPreview} onEdit={clearMarks} headerLeading={headerLeading} headerActions={headerActions} /> : <div className="h-full flex flex-col">
         <div
-          className={`h-[42px] px-1.5 border-b border-black/5 dark:border-white/10 reader-dark:border-white/10 bg-sidebar flex items-center justify-between gap-1.5 select-none ${
+          className={`h-[42px] px-1.5 border-b border-border-subtle bg-sidebar flex items-center justify-between gap-1.5 select-none ${
             draggableHeader ? 'drag-region' : ''
           }`}
           onPointerDown={draggableHeader ? (e) => {
@@ -1247,7 +1242,7 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
       {headerLeading}
       <div className="flex items-center gap-2 min-w-0 flex-1">
         {!headerLeading && <AppIcon name="diagram_flow_horizontal" size={20} className="text-primary shrink-0" />}
-            <span className="text-sm font-medium text-text-primary truncate">思维导图</span>
+            <span className="text-sm font-medium text-fg-primary truncate">思维导图</span>
           </div>
           <div className="flex items-center gap-1 shrink-0">
             {onOpenMubu && controls}
@@ -1256,7 +1251,7 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
               <button
                 type="button"
                 onClick={onClose}
-                className="w-7 h-7 rounded-full text-text-secondary hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/15 dark:hover:text-red-300 reader-dark:hover:bg-red-500/15 reader-dark:hover:text-red-300 flex items-center justify-center transition-colors no-drag"
+                className="w-7 h-7 rounded-full text-fg-muted hover:text-danger hover:bg-danger/10 flex items-center justify-center transition-colors no-drag"
                 title="关闭思维导图"
                 aria-label="关闭思维导图"
               >
@@ -1272,7 +1267,7 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
             <div className="w-14 h-14 rounded-2xl bg-primary-fill/10 text-primary flex items-center justify-center mb-3 border border-primary/20 shadow-2xs">
               <AppIcon name="diagram_flow_horizontal" size={30} />
             </div>
-            <h2 className="text-base font-semibold text-gray-800 dark:text-gray-100 reader-dark:text-gray-100">
+            <h2 className="text-base font-semibold text-fg-primary">
               {selectionPreview
                 ? '将选中内容整理成思维导图'
                 : variant === 'document'
@@ -1283,7 +1278,7 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
           {selectionPreview && <SelectionPreview selection={selectionPreview} className="mb-4 w-full shrink-0" />}
 
           {/* 生成配置卡片（模型选择器 + 额外要求合体） */}
-          <div className="bg-gray-50/80 border border-gray-200/80 dark:border-white/10 dark:bg-white/[0.04] reader-dark:border-white/10 reader-dark:bg-white/[0.04] rounded-xl p-3 space-y-2.5 mb-3 shrink-0">
+          <div className="bg-surface-subtle border border-border-subtle rounded-xl p-3 space-y-2.5 mb-3 shrink-0">
             {/* 顶部：模型选择器（药丸按钮居左，适度加大） */}
             <div className="flex items-center justify-between">
               <CustomDropdown
@@ -1293,15 +1288,15 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
                 options={dropdownModels.map(m => ({ value: m.id, label: m.name, logo: m.logo }))}
                 onOpenChange={handleModelDropdownOpenChange}
                 dropdownWidth="w-56"
-                buttonClassName="h-8.5 px-3 bg-white border border-gray-200/90 hover:border-gray-300 dark:border-white/10 dark:bg-white/[0.06] dark:hover:border-white/20 reader-dark:border-white/10 reader-dark:bg-white/[0.06] reader-dark:hover:border-white/20 rounded-lg flex items-center gap-2 shadow-2xs transition-colors disabled:opacity-50 text-left"
+                buttonClassName="h-8.5 px-3 bg-surface-solid border border-border-subtle hover:border-border-strong rounded-lg flex items-center gap-2 shadow-2xs transition-colors disabled:opacity-50 text-left"
                 renderButton={() => (
                   <div className="flex items-center gap-2 min-w-0">
                     {currentModel?.logo ? (
                       <img src={currentModel.logo} alt={currentModel.name} className="w-4 h-4 object-contain rounded-xs shrink-0" />
                     ) : (
-                      <AppIcon name="smart_toy" size={16} className="text-gray-400 shrink-0" />
+                      <AppIcon name="smart_toy" size={16} className="text-fg-muted shrink-0" />
                     )}
-                    <span className="text-sm font-medium text-text-primary truncate max-w-[140px]">{currentModel?.name || platform}</span>
+                    <span className="text-sm font-medium text-fg-primary truncate max-w-[140px]">{currentModel?.name || platform}</span>
                   </div>
                 )}
                 renderOption={renderModelOption}
@@ -1311,7 +1306,7 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
                   type="button"
                   disabled={preparing || busy}
                   onClick={() => changeRequest('')}
-                  className="text-xs text-text-secondary hover:text-red-500 transition-colors px-1.5 py-0.5 rounded hover:bg-gray-100 dark:hover:bg-white/10 dark:hover:text-red-300 reader-dark:hover:bg-white/10 reader-dark:hover:text-red-300"
+                  className="text-xs text-fg-muted hover:text-danger transition-colors px-1.5 py-0.5 rounded hover:bg-surface-hover"
                 >
                   清空
                 </button>
@@ -1325,7 +1320,7 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
               rows={4}
               onChange={event => changeRequest(event.target.value)}
               placeholder="额外要求（选填，例如：重点提炼核心论点与结论，省略客套与类比）..."
-              className="w-full text-sm leading-relaxed p-3 border border-gray-200 dark:border-white/10 reader-dark:border-white/10 rounded-xl outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 bg-white dark:bg-white/[0.04] reader-dark:bg-white/[0.04] resize-y text-text-primary placeholder:text-text-secondary/50 disabled:opacity-60 transition-all"
+              className="w-full text-sm leading-relaxed p-3 border border-border-subtle rounded-xl outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 bg-surface-solid resize-y text-fg-primary placeholder:text-fg-muted/50 disabled:opacity-60 transition-all"
             />
           </div>
 
@@ -1336,7 +1331,7 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
               disabled={preparing || busy || !platform}
               title={`将当前对话发送到 ${platformName}，生成新导图并保存到笔记`}
               onClick={() => { void submit() }}
-              className="h-10 rounded-xl bg-primary-fill hover:brightness-95 active:brightness-90 text-white font-medium text-sm flex items-center justify-center gap-1.5 shadow-xs transition-all disabled:opacity-40 cursor-pointer"
+              className="h-10 rounded-xl bg-primary-fill hover:brightness-95 active:brightness-90 text-on-fill font-medium text-sm flex items-center justify-center gap-1.5 shadow-xs transition-all disabled:opacity-40 cursor-pointer"
             >
               <AppIcon name="auto_awesome" size={18} />
               <span className="truncate">{preparing ? '读取中…' : busy ? '生成中…' : '生成导图'}</span>
@@ -1348,9 +1343,9 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
               disabled={preparing || busy}
               title="创建一份空白导图并直接进入编辑"
               onClick={() => { void createBlank() }}
-              className="h-10 rounded-xl bg-white hover:bg-gray-50 active:bg-gray-100 dark:border-white/10 dark:bg-white/[0.06] dark:hover:bg-white/10 dark:active:bg-white/15 reader-dark:border-white/10 reader-dark:bg-white/[0.06] reader-dark:hover:bg-white/10 reader-dark:active:bg-white/15 border border-gray-200 text-text-primary font-medium text-sm flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 cursor-pointer"
+              className="h-10 rounded-xl bg-surface-solid hover:bg-surface-hover active:bg-surface-active border border-border-subtle text-fg-primary font-medium text-sm flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 cursor-pointer"
             >
-              <AppIcon name="edit_square" size={18} className="text-gray-400" />
+              <AppIcon name="edit_square" size={18} className="text-fg-muted" />
               <span className="truncate">手动创建空白导图</span>
             </button>
           </div>
@@ -1376,18 +1371,18 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
     </div>
     {activeMap && composer}
     {question && modal('在主会话中追问', <>
-      <textarea autoFocus aria-label="追问草稿" value={question} onChange={event => setQuestion(event.target.value)} rows={5} className="w-full border border-gray-200 dark:border-white/10 rounded-lg p-3 text-sm" />
-      {questionError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{questionError}</p>}
-      <div className="flex justify-end gap-2"><button className="px-3 py-2 text-sm" onClick={() => setQuestion('')}>取消</button><button className="px-3 py-2 text-sm" onClick={() => void navigator.clipboard.writeText(question)}>复制草稿</button><button disabled={!question.trim()} className="px-3 py-2 bg-primary-fill text-white rounded-lg text-sm disabled:opacity-40" onClick={() => void injectQuestion()}>填入主会话</button></div>
+      <textarea autoFocus aria-label="追问草稿" value={question} onChange={event => setQuestion(event.target.value)} rows={5} className="w-full border border-border-subtle rounded-lg p-3 text-sm" />
+      {questionError && <p role="alert" className="text-sm text-danger">{questionError}</p>}
+      <div className="flex justify-end gap-2"><button className="px-3 py-2 text-sm" onClick={() => setQuestion('')}>取消</button><button className="px-3 py-2 text-sm" onClick={() => void navigator.clipboard.writeText(question)}>复制草稿</button><button disabled={!question.trim()} className="px-3 py-2 bg-primary-fill text-on-fill rounded-lg text-sm disabled:opacity-40" onClick={() => void injectQuestion()}>填入主会话</button></div>
     </>, () => setQuestion(''))}
     {selection && !selection.direct && modal(`添加到「${selection.parentLabel}」`, <>
       {selection.choose && <select autoFocus aria-label="选择目标导图" value={selection.targetId} className="w-full border rounded-lg p-2 text-sm" onChange={event => {
         const id = event.target.value; setMapId(id)
         setSelection({ ...selection, targetId: id, parentId: '', markdown: '' })
       }}><option value="">选择已有导图</option>{sorted.map(map => <option key={map.id} value={map.id}>{map.title}</option>)}</select>}
-      <p className="text-sm text-gray-500 dark:text-gray-400">整理成一行节点文字后添加。</p>
-      <textarea autoFocus={!selection.choose} aria-label="选区节点文字" rows={4} value={selection.text} onChange={event => setSelection({ ...selection, text: event.target.value })} className="w-full border border-gray-200 dark:border-white/10 rounded-lg p-3 text-sm" />
-      <div className="flex justify-end gap-2"><button disabled={preparing} className="px-3 py-2 text-sm" onClick={() => setSelection(null)}>取消</button><button disabled={preparing || !selection.text.trim() || (selection.choose && !selection.targetId)} className="px-3 py-2 text-sm bg-primary-fill text-white rounded-lg disabled:opacity-40" onClick={() => void addSelection()}>添加节点</button></div>
+      <p className="text-sm text-fg-muted">整理成一行节点文字后添加。</p>
+      <textarea autoFocus={!selection.choose} aria-label="选区节点文字" rows={4} value={selection.text} onChange={event => setSelection({ ...selection, text: event.target.value })} className="w-full border border-border-subtle rounded-lg p-3 text-sm" />
+      <div className="flex justify-end gap-2"><button disabled={preparing} className="px-3 py-2 text-sm" onClick={() => setSelection(null)}>取消</button><button disabled={preparing || !selection.text.trim() || (selection.choose && !selection.targetId)} className="px-3 py-2 text-sm bg-primary-fill text-on-fill rounded-lg disabled:opacity-40" onClick={() => void addSelection()}>添加节点</button></div>
     </>, () => setSelection(null))}
   </div>
 }

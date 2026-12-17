@@ -3,10 +3,6 @@ const colors = require('tailwindcss/colors')
 
 module.exports = {
   content: ['./src/renderer/index.html', './src/renderer/src/**/*.{js,ts,jsx,tsx}'],
-  darkMode: [
-    'variant',
-    '&:where([data-app-theme="dark"], [data-app-theme="dark"] *):not([data-reader-scope]):not([data-reader-scope] *)'
-  ],
   theme: {
     extend: {
       colors: {
@@ -16,14 +12,69 @@ module.exports = {
         zinc: colors.neutral,
         primary: 'rgb(var(--color-primary-rgb) / <alpha-value>)',
         'primary-fill': 'rgb(var(--color-primary-fill-rgb) / <alpha-value>)',
+        'on-fill': 'rgb(var(--color-on-fill-rgb) / <alpha-value>)',
         app: 'rgb(var(--color-app-rgb) / <alpha-value>)',
         sidebar: 'rgb(var(--color-sidebar-rgb) / <alpha-value>)',
-        'text-primary': 'rgb(var(--color-text-primary-rgb) / <alpha-value>)',
-        'text-secondary': 'rgb(var(--color-text-secondary-rgb) / <alpha-value>)',
-        'diffuse-yellow': '#FFF5D6',
-        'diffuse-pink': '#FFC8DA',
-        'diffuse-blue-light': '#D2E8FF',
-        'diffuse-blue': '#3b82f6',
+        surface: {
+          DEFAULT: 'rgb(var(--color-surface-rgb) / <alpha-value>)',
+          solid: 'rgb(var(--color-surface-solid-rgb) / <alpha-value>)',
+          panel: 'rgb(var(--color-surface-panel-rgb) / var(--color-surface-panel-alpha))',
+          'panel-hover': 'rgb(var(--color-surface-panel-hover-rgb) / <alpha-value>)',
+          elevated: 'rgb(var(--color-surface-elevated-rgb) / <alpha-value>)',
+          subtle: 'rgb(var(--color-surface-subtle-rgb) / var(--color-surface-subtle-alpha))',
+          hover: 'rgb(var(--color-surface-hover-rgb) / var(--color-surface-hover-alpha))',
+          active: 'rgb(var(--color-surface-active-rgb) / var(--color-surface-active-alpha))',
+          input: 'rgb(var(--color-surface-input-rgb) / var(--color-surface-input-alpha))',
+          code: 'rgb(var(--color-surface-code-rgb) / var(--color-surface-code-alpha))',
+        },
+        border: {
+          DEFAULT: 'rgb(var(--color-border-rgb) / <alpha-value>)',
+          subtle: 'rgb(var(--color-border-subtle-rgb) / var(--color-border-subtle-alpha))',
+          strong: 'rgb(var(--color-border-strong-rgb) / var(--color-border-strong-alpha))',
+        },
+        fg: {
+          primary: 'rgb(var(--color-fg-primary-rgb) / <alpha-value>)',
+          secondary: 'rgb(var(--color-fg-secondary-rgb) / <alpha-value>)',
+          muted: 'rgb(var(--color-fg-muted-rgb) / <alpha-value>)',
+          subtle: 'rgb(var(--color-fg-subtle-rgb) / <alpha-value>)',
+          disabled: 'rgb(var(--color-fg-disabled-rgb) / <alpha-value>)',
+        },
+        danger: 'rgb(var(--color-danger-rgb) / <alpha-value>)',
+        warning: 'rgb(var(--color-warning-rgb) / <alpha-value>)',
+        success: 'rgb(var(--color-success-rgb) / <alpha-value>)',
+        info: 'rgb(var(--color-info-rgb) / <alpha-value>)',
+        'danger-fill': 'rgb(var(--color-danger-fill-rgb) / <alpha-value>)',
+        'warning-fill': 'rgb(var(--color-warning-fill-rgb) / <alpha-value>)',
+        'success-fill': 'rgb(var(--color-success-fill-rgb) / <alpha-value>)',
+        'info-fill': 'rgb(var(--color-info-fill-rgb) / <alpha-value>)',
+        highlight: 'rgb(var(--color-highlight-rgb) / <alpha-value>)',
+        'on-highlight': 'rgb(var(--color-on-highlight-rgb) / <alpha-value>)',
+        'image-canvas-light': 'rgb(var(--color-image-canvas-light-rgb) / <alpha-value>)',
+        'image-canvas-dark': 'rgb(var(--color-image-canvas-dark-rgb) / <alpha-value>)',
+        accent: {
+          indigo: 'rgb(var(--color-accent-indigo-rgb) / <alpha-value>)',
+          'indigo-fill': 'rgb(var(--color-accent-indigo-fill-rgb) / <alpha-value>)',
+          purple: 'rgb(var(--color-accent-purple-rgb) / <alpha-value>)',
+          violet: 'rgb(var(--color-accent-violet-rgb) / <alpha-value>)',
+          pink: 'rgb(var(--color-accent-pink-rgb) / <alpha-value>)',
+          cyan: 'rgb(var(--color-accent-cyan-rgb) / <alpha-value>)',
+          teal: 'rgb(var(--color-accent-teal-rgb) / <alpha-value>)',
+          sky: 'rgb(var(--color-accent-sky-rgb) / <alpha-value>)',
+          orange: 'rgb(var(--color-accent-orange-rgb) / <alpha-value>)'
+        },
+        'text-primary': 'rgb(var(--color-fg-primary-rgb) / <alpha-value>)',
+        'text-secondary': 'rgb(var(--color-fg-muted-rgb) / <alpha-value>)',
+        'overlay-scrim': 'var(--overlay-scrim)',
+        'overlay-scrim-dim': 'var(--overlay-scrim-dim)',
+        'overlay-control': 'var(--overlay-control-bg)',
+        'overlay-control-strong': 'var(--overlay-control-bg-strong)',
+        'drawer-scrim': 'var(--drawer-scrim)',
+        'overlay-control-hover': 'var(--overlay-control-bg-hover)',
+        'overlay-fg': 'var(--overlay-control-fg)',
+        'overlay-fg-strong': 'var(--overlay-control-fg-strong)',
+        'overlay-border': 'var(--overlay-control-border)',
+        'overlay-danger': 'var(--overlay-danger-fg)',
+        'terminal-canvas': 'var(--terminal-canvas-bg)',
       },
       fontFamily: {
         display: ['Roboto', 'sans-serif']
@@ -51,16 +102,15 @@ module.exports = {
         popover: '50',
         modal: '100'
       },
+      boxShadow: {
+        toc: 'var(--shadow-toc)',
+        page: 'var(--shadow-page)'
+      },
       borderRadius: {
         DEFAULT: '0.75rem'
       }
     }
   },
-  plugins: [
-    require('@tailwindcss/typography'),
-    function ({ addVariant }) {
-      addVariant('reader-dark', '&:where([data-reader-scope][data-reader-theme="dark"], [data-reader-scope][data-reader-theme="dark"] *):not([data-reader-scope][data-reader-theme="light"]):not([data-reader-scope][data-reader-theme="light"] *)')
-    }
-  ]
+  plugins: [require('@tailwindcss/typography')]
 }
 

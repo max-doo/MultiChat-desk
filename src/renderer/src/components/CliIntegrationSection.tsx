@@ -4,10 +4,10 @@ import { buildSkillInstallCommand } from '../utils/cliGuide'
 import { AppIcon } from './icons/AppIcon'
 
 const secondaryActionClass =
-  'flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3 text-label font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary dark:border-white/10 dark:bg-white/5'
+  'flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-subtle px-3 text-label font-medium text-fg-primary transition-colors hover:border-primary/40 hover:text-primary'
 
 const iconActionClass =
-  'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/10'
+  'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-hover hover:text-primary'
 
 /**
  * 设置抽屉 - 命令行与 Agent 集成区块
@@ -75,15 +75,15 @@ export default function CliIntegrationSection(): JSX.Element | null {
     <div className="p-4 rounded-xl glass-panel space-y-3">
       <div className="flex items-center justify-between">
         <div>
-          <div className="text-body font-medium text-text-primary">multideck 命令行工具</div>
-          <div className="mt-0.5 text-caption text-text-secondary">{statusText}</div>
+          <div className="text-body font-medium text-fg-primary">multideck 命令行工具</div>
+          <div className="mt-0.5 text-caption text-fg-muted">{statusText}</div>
         </div>
         {status.supported && !status.onPath && (
           <button
             type="button"
             onClick={() => { void handleAddToPath() }}
             disabled={busy}
-            className="ml-4 h-9 shrink-0 rounded-lg bg-primary-fill px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="ml-4 h-9 shrink-0 rounded-lg bg-primary-fill px-4 text-body font-medium text-on-fill transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {busy ? '处理中…' : '加入 PATH'}
           </button>
@@ -91,14 +91,14 @@ export default function CliIntegrationSection(): JSX.Element | null {
       </div>
 
       {pathError && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-label text-rose-600 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300">
+        <div className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-label text-danger">
           {pathError}
         </div>
       )}
 
       {status.cliCmdPath && !status.onPath && (
-        <div className="flex items-center gap-2 text-label text-text-secondary">
-          <AppIcon name="terminal" size={16} className="text-text-secondary" />
+        <div className="flex items-center gap-2 text-label text-fg-muted">
+          <AppIcon name="terminal" size={16} className="text-fg-muted" />
           <code className="flex-1 truncate text-caption" title={status.cliCmdPath}>{status.cliCmdPath}</code>
           <button
             type="button"
@@ -125,8 +125,8 @@ export default function CliIntegrationSection(): JSX.Element | null {
       {status.skillDir && (
         <div className="flex items-center justify-between gap-4">
           <div>
-            <div className="text-body font-medium text-text-primary">Agent Skill</div>
-            <div className="mt-0.5 text-caption text-text-secondary">让 AI Agent 通过 multideck 调用本应用</div>
+            <div className="text-body font-medium text-fg-primary">Agent Skill</div>
+            <div className="mt-0.5 text-caption text-fg-muted">让 AI Agent 通过 multideck 调用本应用</div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <button

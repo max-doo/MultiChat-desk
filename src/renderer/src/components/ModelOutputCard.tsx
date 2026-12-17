@@ -155,22 +155,22 @@ function ModelOutputCard({
     <div className={`relative rounded-lg border transition-colors ${
       selected 
         ? 'bg-sidebar/50 border-primary/50' 
-        : 'bg-sidebar/30 border-gray-200 dark:border-white/10'
+        : 'bg-sidebar/30 border-border-subtle'
     }`}>
       {toast && (
         <div className={`absolute top-3 left-1/2 -translate-x-1/2 px-4 py-2.5 rounded-xl text-sm font-medium flex items-center gap-2 shadow-float z-50 notification-popup backdrop-blur-md transition-all ${
           toast.type === 'success'
-            ? 'bg-white/90 border border-green-200 text-green-700 dark:border-green-500/30 dark:bg-neutral-800/95 dark:text-green-300'
-            : 'bg-white/90 border border-red-200 text-red-700 dark:border-red-500/30 dark:bg-neutral-800/95 dark:text-red-300'
+            ? 'bg-surface-panel border border-success/30 text-success'
+            : 'bg-surface-panel border border-danger/30 text-danger'
         }`}>
           <AppIcon name={toast.type === 'success' ? 'check_circle' : 'error'} size={16} className={`text-base flex-shrink-0 ${
- toast.type === 'success' ? 'text-green-500' : 'text-red-500'
+ toast.type === 'success' ? 'text-success' : 'text-danger'
  }`} />
           <span className="whitespace-nowrap">{toast.message}</span>
         </div>
       )}
       {/* 卡片头部 */}
-      <div className="flex items-center justify-between p-4 border-b border-gray-200 dark:border-white/10">
+      <div className="flex items-center justify-between p-4 border-b border-border-subtle">
         <div className="flex items-center gap-3">
           {/* 勾选框 */}
           <button
@@ -178,19 +178,19 @@ function ModelOutputCard({
             className={`w-5 h-5 rounded border-2 flex items-center justify-center transition-colors ${
               selected
                 ? 'bg-primary-fill border-primary'
-                : 'border-gray-500 hover:border-gray-400 dark:border-gray-500 dark:hover:border-gray-300'
+                : 'border-border-strong hover:border-primary/50'
             }`}
           >
             {selected && (
-              <AppIcon name="check" size={14} className="text-black" />
+              <AppIcon name="check" size={14} className="text-on-fill" />
             )}
           </button>
 
           {/* Logo 和名称 */}
           <img src={logo} alt={name} className="w-5 h-5" />
-          <span className="font-medium text-text-primary">{name}</span>
+          <span className="font-medium text-fg-primary">{name}</span>
           {badge && (
-            <span className="ml-2 px-1.5 py-0.5 text-xs bg-amber-100 text-amber-700 rounded dark:bg-amber-500/15 dark:text-amber-300">
+            <span className="ml-2 px-1.5 py-0.5 text-xs bg-warning/10 text-warning rounded">
               {badge}
             </span>
           )}
@@ -211,7 +211,7 @@ function ModelOutputCard({
               className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
                 isEditing
                   ? 'text-primary bg-primary-fill/10'
-                  : 'text-text-secondary hover:text-text-primary hover:bg-gray-100/50 dark:hover:bg-white/10'
+                  : 'text-fg-muted hover:text-fg-primary hover:bg-surface-hover'
               }`}
               title={isEditing ? '取消编辑' : '手动粘贴/编辑内容'}
               aria-label={isEditing ? '取消编辑' : '手动粘贴/编辑内容'}
@@ -221,7 +221,7 @@ function ModelOutputCard({
           )}
           <button
             onClick={handleCopyMarkdown}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-text-secondary hover:text-text-primary hover:bg-gray-100/50 dark:hover:bg-white/10 transition-colors"
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-muted hover:text-fg-primary hover:bg-surface-hover transition-colors"
             title="复制 Markdown"
             aria-label="复制 Markdown"
           >
@@ -238,14 +238,14 @@ function ModelOutputCard({
               value={editedContent}
               onChange={(e) => setEditedContent(e.target.value)}
               placeholder="请在此处粘贴或输入内容作为爬取兜底..."
-              className="w-full min-h-[150px] p-3 text-sm text-text-primary bg-sidebar/50 border border-gray-300 rounded-lg focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/30 resize-y dark:border-white/15"
+              className="w-full min-h-[150px] p-3 text-sm text-fg-primary bg-sidebar/50 border border-border-strong rounded-lg focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/30 resize-y"
               autoFocus
             />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setIsEditing(false)}
-                className="px-3 py-1.5 text-xs font-medium border border-gray-200 rounded-lg text-text-secondary hover:bg-gray-100/50 transition-colors dark:border-white/10 dark:hover:bg-white/10"
+                className="px-3 py-1.5 text-xs font-medium border border-border-subtle rounded-lg text-fg-muted hover:bg-surface-hover transition-colors"
               >
                 取消
               </button>
@@ -258,7 +258,7 @@ function ModelOutputCard({
                     onToggle()
                   }
                 }}
-                className="px-3 py-1.5 text-xs font-medium bg-primary-fill text-white rounded-lg hover:opacity-90 transition-opacity"
+                className="px-3 py-1.5 text-xs font-medium bg-primary-fill text-on-fill rounded-lg hover:opacity-90 transition-opacity"
               >
                 保存
               </button>
@@ -269,18 +269,18 @@ function ModelOutputCard({
             <div className={shouldShowExpand && !isExpanded ? 'relative' : ''}>
               <div 
                 ref={contentRef}
-                className={`mc-prose text-text-secondary prose prose-invert prose-sm max-w-none 
-                  prose-headings:text-text-primary prose-headings:font-semibold
-                  prose-p:text-text-secondary prose-p:leading-relaxed
+                className={`mc-prose text-fg-muted prose prose-sm max-w-none
+                  prose-headings:text-fg-primary prose-headings:font-semibold
+                  prose-p:text-fg-muted prose-p:leading-relaxed
                   prose-a:text-primary prose-a:no-underline hover:prose-a:underline
-                  prose-strong:text-text-primary
+                  prose-strong:text-fg-primary
                   prose-code:text-primary prose-code:bg-sidebar prose-code:px-1 prose-code:rounded
-                  prose-pre:bg-app prose-pre:border prose-pre:border-gray-200
-                  prose-ul:text-text-secondary prose-ol:text-text-secondary
-                  prose-table:text-text-secondary prose-table:border-collapse
-                  prose-th:text-text-primary prose-th:font-semibold prose-th:border prose-th:border-gray-300 prose-th:px-4 prose-th:py-2 prose-th:bg-sidebar/50
-                  prose-td:text-text-secondary prose-td:border prose-td:border-gray-200 prose-td:px-4 prose-td:py-2
-                  prose-tr:border-b prose-tr:border-gray-200 hover:prose-tr:bg-sidebar/30
+                  prose-pre:bg-app prose-pre:border prose-pre:border-border-subtle
+                  prose-ul:text-fg-muted prose-ol:text-fg-muted
+                  prose-table:text-fg-muted prose-table:border-collapse
+                  prose-th:text-fg-primary prose-th:font-semibold prose-th:border prose-th:border-border-strong prose-th:px-4 prose-th:py-2 prose-th:bg-sidebar/50
+                  prose-td:text-fg-muted prose-td:border prose-td:border-border-subtle prose-td:px-4 prose-td:py-2
+                  prose-tr:border-b prose-tr:border-border-subtle hover:prose-tr:bg-sidebar/30
                   transition-all duration-300 overflow-y-auto custom-scrollbar ${
                     shouldShowExpand && !isExpanded 
                       ? 'max-h-[200px]' 

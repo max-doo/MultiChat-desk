@@ -129,7 +129,7 @@ export function BrowserBookmarkControl({
     <>
       <div
         ref={rootRef}
-        className="flex h-7 shrink-0 overflow-hidden rounded-md border border-black/[0.06] bg-white dark:border-white/10 dark:bg-white/[0.04]"
+        className="flex h-7 shrink-0 overflow-hidden rounded-md border border-border-subtle bg-surface-solid"
       >
         <button
           type="button"
@@ -146,8 +146,8 @@ export function BrowserBookmarkControl({
             bookmarked
               ? 'text-primary hover:bg-primary-fill/10'
               : canBookmark
-                ? 'text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10'
-                : 'cursor-not-allowed text-gray-300 dark:text-gray-600'
+                ? 'text-fg-muted hover:bg-surface-hover hover:text-fg-primary'
+                : 'cursor-not-allowed text-fg-disabled'
           }`}
         >
           <AppIcon
@@ -157,13 +157,13 @@ export function BrowserBookmarkControl({
             className={starBusy ? 'animate-spin' : ''}
           />
         </button>
-        <div className="my-1.5 w-px bg-black/[0.06] dark:bg-white/10" />
+        <div className="my-1.5 w-px bg-surface-hover" />
         <button
           type="button"
           onClick={() => openPanel(null)}
           title="打开书签与历史"
-          className={`flex w-5 items-center justify-center text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10 ${
-            panelOpen ? 'bg-black/5 text-text-primary dark:bg-white/10' : ''
+          className={`flex w-5 items-center justify-center text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary ${
+            panelOpen ? 'bg-surface-hover text-fg-primary' : ''
           }`}
         >
           <AppIcon name="expand_more" size={14} />

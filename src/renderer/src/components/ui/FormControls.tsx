@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes, KeyboardEvent, ReactNode, Ref } from 'react'
 import { AppIcon } from '../icons/AppIcon'
 
 const WORKBENCH_INPUT_BASE =
-  'rounded-lg border border-slate-200 bg-slate-50/80 text-text-primary placeholder:text-gray-400 focus:border-primary focus:bg-white focus:outline-none disabled:bg-slate-100/70 disabled:text-text-secondary/70 dark:border-slate-700/80 dark:bg-slate-800/50 dark:disabled:bg-slate-800/30 dark:focus:bg-slate-800'
+  'rounded-lg border border-border-subtle bg-surface-subtle text-fg-primary placeholder:text-fg-subtle focus:border-primary focus:bg-surface-solid focus:outline-none disabled:bg-surface-subtle disabled:text-fg-muted/70'
 
 /** DESIGN.md 统一输入框样式基准。 */
 export const WORKBENCH_INPUT_CLASS = `h-9 px-3 text-body ${WORKBENCH_INPUT_BASE}`
@@ -14,11 +14,11 @@ export type UiButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost'
 export type UiButtonSize = 'sm' | 'md'
 
 const BUTTON_VARIANT_CLASS: Record<UiButtonVariant, string> = {
-  primary: 'bg-primary-fill text-white hover:opacity-90 shadow-sm',
+  primary: 'bg-primary-fill text-on-fill hover:opacity-90 shadow-sm',
   secondary:
-    'border border-gray-200 bg-sidebar text-text-secondary hover:bg-gray-100 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10',
-  danger: 'bg-red-600 text-white hover:opacity-90 shadow-sm',
-  ghost: 'text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10'
+    'border border-border-subtle bg-surface-subtle text-fg-muted hover:bg-surface-hover',
+  danger: 'bg-danger-fill text-on-fill hover:opacity-90 shadow-sm',
+  ghost: 'text-fg-muted hover:bg-surface-hover hover:text-fg-primary'
 }
 
 const BUTTON_SIZE_CLASS: Record<UiButtonSize, string> = {
@@ -81,7 +81,7 @@ export function SearchInput({
       <AppIcon
         name="search"
         size={16}
-        className="pointer-events-none absolute left-2.5 text-text-secondary"
+        className="pointer-events-none absolute left-2.5 text-fg-muted"
       />
       <input
         ref={inputRef}
@@ -90,7 +90,7 @@ export function SearchInput({
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
         placeholder={placeholder}
-        className={`h-8 w-full rounded-lg border border-slate-200/80 bg-slate-50/80 pl-8 pr-8 text-label text-text-primary placeholder:text-text-secondary/60 transition-colors focus:border-primary/60 focus:bg-white focus:outline-none dark:border-white/10 dark:bg-white/5 dark:focus:bg-gray-800 ${inputClassName}`}
+        className={`h-8 w-full rounded-lg border border-border-subtle bg-surface-subtle pl-8 pr-8 text-label text-fg-primary placeholder:text-fg-muted/60 transition-colors focus:border-primary/60 focus:bg-surface-solid focus:outline-none ${inputClassName}`}
       />
       {(value || trailing) && (
         <div className="absolute right-1.5 flex items-center gap-1">
@@ -98,7 +98,7 @@ export function SearchInput({
             <button
               type="button"
               onClick={() => onChange('')}
-              className="flex h-5 w-5 items-center justify-center rounded-full text-text-secondary hover:bg-black/10 hover:text-text-primary dark:hover:bg-white/10"
+              className="flex h-5 w-5 items-center justify-center rounded-full text-fg-muted hover:bg-surface-active hover:text-fg-primary"
               title={clearLabel}
               aria-label={clearLabel}
             >
@@ -115,10 +115,10 @@ export function SearchInput({
 export type StatusBannerTone = 'error' | 'success' | 'warning' | 'info'
 
 const BANNER_TONE_CLASS: Record<StatusBannerTone, string> = {
-  error: 'bg-rose-500 text-white',
-  success: 'bg-emerald-500 text-white',
-  warning: 'bg-amber-500 text-white',
-  info: 'bg-primary-fill text-white'
+  error: 'bg-danger-fill text-on-fill',
+  success: 'bg-success-fill text-on-fill',
+  warning: 'bg-warning-fill text-on-fill',
+  info: 'bg-primary-fill text-on-fill'
 }
 
 const BANNER_TONE_ICON: Record<StatusBannerTone, string> = {
@@ -129,9 +129,9 @@ const BANNER_TONE_ICON: Record<StatusBannerTone, string> = {
 }
 
 const BANNER_TONE_ICON_SOFT_CLASS: Record<StatusBannerTone, string> = {
-  error: 'text-rose-500',
-  success: 'text-emerald-500',
-  warning: 'text-amber-500',
+  error: 'text-danger',
+  success: 'text-success',
+  warning: 'text-warning',
   info: 'text-primary'
 }
 
@@ -158,13 +158,13 @@ export function StatusBanner({
 }: StatusBannerProps): JSX.Element {
   const surfaceClass =
     variant === 'soft'
-      ? 'bg-white text-text-primary border border-black/10 dark:border-white/10 dark:bg-gray-800 dark:text-gray-100'
+      ? 'bg-surface-solid text-fg-primary border border-border-subtle'
       : BANNER_TONE_CLASS[tone]
   const iconClass = variant === 'soft' ? BANNER_TONE_ICON_SOFT_CLASS[tone] : ''
   const closeClass =
     variant === 'soft'
-      ? 'hover:bg-black/5 dark:hover:bg-white/10 text-text-secondary'
-      : 'hover:bg-white/20'
+      ? 'hover:bg-surface-hover text-fg-muted'
+      : 'hover:bg-on-fill/20'
   return (
     <div
       className={`absolute top-3 left-1/2 -translate-x-1/2 z-popover px-4 py-2 rounded-xl shadow-xl flex items-center gap-2 text-label font-medium ${surfaceClass} ${className}`}

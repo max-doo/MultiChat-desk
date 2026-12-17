@@ -469,7 +469,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
           <div
             ref={hoverPillRef}
             {...readerAttributes}
-            className="mc-image-hover-pill fixed z-popover flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-1 text-caption text-white backdrop-blur-sm reader-dark:bg-gray-900/80"
+            className="mc-image-hover-pill fixed z-popover flex items-center gap-1 rounded-md border border-overlay-border bg-overlay-control px-1.5 py-1 text-caption text-overlay-fg-strong backdrop-blur-sm"
             style={{ left: hover.rect.right - 8, top: hover.rect.top + 8, transform: 'translateX(-100%)' }}
             onPointerDown={(event) => event.stopPropagation()}
           >
@@ -480,7 +480,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
                 openLightbox(hover.target)
                 setHover(null)
               }}
-              className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/20 transition-colors"
+              className="w-6 h-6 flex items-center justify-center rounded hover:bg-overlay-control-hover transition-colors"
               title="查看大图 (双击或选中按空格)"
               aria-label="查看大图"
             >
@@ -493,7 +493,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
                   event.stopPropagation()
                   openExternal(hover.target)
                 }}
-                className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/20 transition-colors"
+                className="w-6 h-6 flex items-center justify-center rounded hover:bg-overlay-control-hover transition-colors"
                 title={
                   classifyImageSource(hover.target.src) === 'remote' ? '在浏览器中打开原图' : '在系统默认程序中打开'
                 }
@@ -516,7 +516,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
                       void saveRemoteToAssets(hover.target)
                     }}
                     className={`w-6 h-6 flex items-center justify-center rounded transition-colors ${
-                      errored ? 'text-red-300' : 'hover:bg-white/20'
+                      errored ? 'text-overlay-danger' : 'hover:bg-overlay-control-hover'
                     } ${saving ? 'opacity-70 cursor-wait' : ''}`}
                     title={errored ? '保存失败，请稍后重试' : '保存到本地资产'}
                     aria-label="保存到本地资产"
@@ -534,7 +534,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
                   if (resolved) revealInFileTree(resolved)
                   setHover(null)
                 }}
-                className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/20 transition-colors"
+                className="w-6 h-6 flex items-center justify-center rounded hover:bg-overlay-control-hover transition-colors"
                 title="在文件树中显示"
                 aria-label="在文件树中显示"
               >
@@ -562,7 +562,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
               <button
                 type="button"
                 role="menuitem"
-                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 reader-dark:hover:bg-white/5"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-subtle"
                 onClick={() => {
                   setMenu(null)
                   openLightbox(menuTarget)
@@ -576,14 +576,14 @@ export function MarkdownImageInteractions(): JSX.Element | null {
               <button
                 type="button"
                 role="menuitem"
-                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 reader-dark:hover:bg-white/5"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-subtle"
                 onClick={() => {
                   const target = menuTarget
                   setMenu(null)
                   openExternal(target)
                 }}
               >
-                <AppIcon name="open_in_new" size={16} className="shrink-0 text-text-secondary" />
+                <AppIcon name="open_in_new" size={16} className="shrink-0 text-fg-muted" />
                 {menuSourceKind === 'remote' ? '在浏览器中打开' : '在系统程序中打开'}
               </button>
             )}
@@ -591,14 +591,14 @@ export function MarkdownImageInteractions(): JSX.Element | null {
               <button
                 type="button"
                 role="menuitem"
-                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 reader-dark:hover:bg-white/5"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-subtle"
                 onClick={() => {
                   const target = menuTarget
                   setMenu(null)
                   void saveRemoteToAssets(target)
                 }}
               >
-                <AppIcon name="download" size={16} className="shrink-0 text-text-secondary" />
+                <AppIcon name="download" size={16} className="shrink-0 text-fg-muted" />
                 保存到本地资产
               </button>
             )}
@@ -606,14 +606,14 @@ export function MarkdownImageInteractions(): JSX.Element | null {
               <button
                 type="button"
                 role="menuitem"
-                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 reader-dark:hover:bg-white/5"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-subtle"
                 onClick={() => {
                   const resolved = menuResolvedLocal
                   setMenu(null)
                   if (resolved) revealInFileTree(resolved)
                 }}
               >
-                <AppIcon name="account_tree" size={16} className="shrink-0 text-text-secondary" />
+                <AppIcon name="account_tree" size={16} className="shrink-0 text-fg-muted" />
                 在文件树中显示
               </button>
             )}
@@ -621,35 +621,35 @@ export function MarkdownImageInteractions(): JSX.Element | null {
               <button
                 type="button"
                 role="menuitem"
-                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 reader-dark:hover:bg-white/5"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-subtle"
                 onClick={() => {
                   const resolved = menuResolvedLocal
                   setMenu(null)
                   if (resolved) void revealFile(resolved)
                 }}
               >
-                <AppIcon name="folder_open" size={16} className="shrink-0 text-text-secondary" />
+                <AppIcon name="folder_open" size={16} className="shrink-0 text-fg-muted" />
                 在资源管理器中定位
               </button>
             )}
             <button
               type="button"
               role="menuitem"
-              className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 reader-dark:hover:bg-white/5"
+              className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-subtle"
               onClick={() => {
                 const src = menuTarget.src
                 setMenu(null)
                 void navigator.clipboard.writeText(src)
               }}
             >
-              <AppIcon name="content_copy" size={16} className="shrink-0 text-text-secondary" />
+              <AppIcon name="content_copy" size={16} className="shrink-0 text-fg-muted" />
               复制图片地址
             </button>
-            <div className="my-1 border-t border-black/5 reader-dark:border-white/10" />
+            <div className="my-1 border-t border-border-subtle" />
             <button
               type="button"
               role="menuitem"
-              className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-red-500 transition-colors hover:bg-red-50 reader-dark:hover:bg-red-500/10"
+              className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-danger transition-colors hover:bg-danger/10"
               onClick={() => {
                 const target = menuTarget
                 setMenu(null)

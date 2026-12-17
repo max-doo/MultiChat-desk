@@ -854,7 +854,7 @@ export function MarkdownHeadingFoldInteractions({
               style={{
                 transform: `translate(${Math.round(btn.left)}px, ${Math.round(btn.top)}px)`
               }}
-              className={`pointer-events-auto absolute left-0 top-0 z-10 w-5 h-5 flex items-center justify-center rounded text-black reader-dark:text-zinc-100 hover:bg-black/5 reader-dark:hover:bg-white/10 transition-[opacity,background-color] duration-150 ${
+              className={`pointer-events-auto absolute left-0 top-0 z-10 w-5 h-5 flex items-center justify-center rounded text-fg-primary hover:bg-surface-hover transition-[opacity,background-color] duration-150 ${
                 btn.collapsed ? 'opacity-100' : 'opacity-0 hover:opacity-100'
               }`}
             >

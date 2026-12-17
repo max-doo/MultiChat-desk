@@ -14,27 +14,27 @@ export const KB_PANEL_KIND_META: Record<KbPanelKind, KbPanelKindMeta> = {
   ai: {
     label: '网页 AI',
     icon: 'auto_awesome',
-    iconColorClass: 'text-blue-600 dark:text-blue-300'
+    iconColorClass: 'text-info'
   },
   agent: {
     label: 'Agent',
     icon: 'smart_toy',
-    iconColorClass: 'text-pink-600 dark:text-pink-300'
+    iconColorClass: 'text-accent-pink'
   },
   browser: {
     label: '浏览器',
     icon: 'public',
-    iconColorClass: 'text-cyan-600 dark:text-cyan-300'
+    iconColorClass: 'text-accent-cyan'
   },
   mindmap: {
     label: '思维导图',
     icon: 'diagram_flow_horizontal',
-    iconColorClass: 'text-indigo-600 dark:text-indigo-300'
+    iconColorClass: 'text-accent-indigo'
   },
   terminal: {
     label: '终端',
     icon: 'terminal',
-    iconColorClass: 'text-zinc-700 dark:text-zinc-100'
+    iconColorClass: 'text-fg-primary'
   }
 }
 

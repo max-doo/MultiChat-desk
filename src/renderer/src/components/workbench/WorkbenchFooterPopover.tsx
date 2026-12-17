@@ -117,14 +117,14 @@ export function WorkbenchFooterPopoverHeader({
   return (
     <div className="flex shrink-0 items-center gap-2 px-4 py-2.5">
       <div className="flex min-w-0 flex-1 items-baseline gap-1.5" title={subtitle ? `${title} ${subtitle}` : title}>
-        <span className="shrink-0 text-body font-semibold text-text-primary">{title}</span>
-        {subtitle && <span className="min-w-0 truncate text-caption text-text-secondary">{subtitle}</span>}
+        <span className="shrink-0 text-body font-semibold text-fg-primary">{title}</span>
+        {subtitle && <span className="min-w-0 truncate text-caption text-fg-muted">{subtitle}</span>}
       </div>
       {actions}
       <button
         type="button"
         onClick={onClose}
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-surface-hover hover:text-fg-primary"
         title="关闭"
       >
         <AppIcon name="close" size={15} />

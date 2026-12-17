@@ -31,19 +31,19 @@ export function AgentCommandAllowlistSettings(): JSX.Element {
   return (
     <div>
       {allowlist.length > 0 && (
-        <div className="mb-2 divide-y divide-black/[0.05] overflow-hidden rounded-lg border border-white/70 bg-white/55 dark:border-white/10 dark:bg-white/5 dark:divide-white/10">
+        <div className="mb-2 divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-surface-panel">
           {allowlist.map((entry) => (
             <div key={entry.id} className="flex items-center gap-2.5 px-3 py-2">
-              <span className="shrink-0 rounded bg-black/5 px-1.5 py-0.5 font-mono text-caption text-text-secondary dark:bg-white/10">
+              <span className="shrink-0 rounded bg-surface-hover px-1.5 py-0.5 font-mono text-caption text-fg-muted">
                 {entry.tool}
               </span>
-              <span className="min-w-0 flex-1 truncate font-mono text-label text-text-primary" title={entry.pattern}>
+              <span className="min-w-0 flex-1 truncate font-mono text-label text-fg-primary" title={entry.pattern}>
                 {entry.pattern}
               </span>
               <button
                 type="button"
                 onClick={() => void removeAllowlist(entry.id)}
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-rose-500/10 hover:text-rose-500"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-danger/10 hover:text-danger"
                 title="移除"
               >
                 <AppIcon name="delete" size={14} />
@@ -80,7 +80,7 @@ export function AgentCommandAllowlistSettings(): JSX.Element {
             setNewPattern('')
           }}
           disabled={!newPattern.trim()}
-          className="flex h-9 shrink-0 items-center gap-1 rounded-lg border border-gray-200 bg-sidebar px-3 text-label font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-40 dark:border-white/10 dark:bg-white/5"
+          className="flex h-9 shrink-0 items-center gap-1 rounded-lg border border-border-subtle bg-surface-subtle px-3 text-label font-medium text-fg-primary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-40"
         >
           <AppIcon name="add" size={14} />
           <span>添加</span>

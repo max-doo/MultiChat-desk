@@ -47,7 +47,7 @@ function renderHighlightedText(text: string, query: string): ReactNode {
   return (
     <>
       <span>{text.slice(0, index)}</span>
-      <span className="font-semibold text-blue-600 dark:text-blue-400 bg-blue-100/70 dark:bg-blue-900/40 rounded px-0.5">
+      <span className="font-semibold text-info bg-info/15 rounded px-0.5">
         {text.slice(index, index + lowerTarget.length)}
       </span>
       <span>{text.slice(index + lowerTarget.length)}</span>
@@ -203,20 +203,20 @@ export default function WorkbenchAnnotationsPanel({
 
       <div className="flex-1 overflow-y-auto p-1.5 space-y-2">
         {loading && groups.length === 0 ? (
-          <div className="py-10 flex items-center justify-center text-text-secondary/60">
+          <div className="py-10 flex items-center justify-center text-fg-muted/60">
             <span className="w-4 h-4 border-2 border-primary/60 border-t-transparent rounded-full animate-spin" />
           </div>
         ) : error && groups.length === 0 ? (
-          <div className="py-10 px-4 text-center text-body text-text-secondary/70">
+          <div className="py-10 px-4 text-center text-body text-fg-muted/70">
             {error}
           </div>
         ) : groups.length === 0 ? (
-          <div className="py-10 px-4 flex flex-col items-center justify-center text-center text-text-secondary/70">
+          <div className="py-10 px-4 flex flex-col items-center justify-center text-center text-fg-muted/70">
             <AppIcon name="annotation" size={24} className="mx-auto mb-2 opacity-40 block" />
             <span>当前工作区暂无标注</span>
           </div>
         ) : filteredGroups.length === 0 ? (
-          <div className="py-10 px-4 flex flex-col items-center justify-center text-center text-text-secondary/70">
+          <div className="py-10 px-4 flex flex-col items-center justify-center text-center text-fg-muted/70">
             <AppIcon name="search_off" size={24} className="mx-auto mb-2 opacity-40 block" />
             <span>未找到包含 &ldquo;{searchQuery.trim()}&rdquo; 的标注</span>
           </div>
@@ -231,33 +231,33 @@ export default function WorkbenchAnnotationsPanel({
                 key={group.relativePath}
                 className={`rounded-xl border transition-colors overflow-hidden ${
                   isDocActive
-                    ? 'border-primary/30 bg-white/90 dark:bg-white/[0.05]'
-                    : 'border-black/5 dark:border-white/10 bg-white/65 dark:bg-white/[0.03]'
+                    ? 'border-primary/30 bg-surface-solid'
+                    : 'border-border-subtle bg-surface-subtle'
                 }`}
               >
                 <button
                   type="button"
                   onClick={() => void handleOpenDocument(group.relativePath)}
                   title={group.relativePath}
-                  className="w-full px-2.5 py-2 flex items-center gap-1.5 text-left hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors"
+                  className="w-full px-2.5 py-2 flex items-center gap-1.5 text-left hover:bg-surface-subtle transition-colors"
                 >
                   <WorkbenchDocumentIcon node={docNode} size={19} className="w-[19px] h-[19px] shrink-0" />
                   <div className="min-w-0 flex-1">
-                    <div className="text-body font-medium text-text-primary truncate">
+                    <div className="text-body font-medium text-fg-primary truncate">
                       {fileName}
                     </div>
                     {dirPath && (
-                      <div className="text-label text-text-secondary/60 truncate">
+                      <div className="text-label text-fg-muted/60 truncate">
                         {dirPath}
                       </div>
                     )}
                   </div>
-                  <span className="text-label text-text-secondary/70 tabular-nums shrink-0">
+                  <span className="text-label text-fg-muted/70 tabular-nums shrink-0">
                     {group.annotations.length}
                   </span>
                 </button>
 
-                <div className="divide-y divide-black/5 dark:divide-white/5 border-t border-black/5 dark:border-white/5">
+                <div className="divide-y divide-border-subtle border-t border-border-subtle">
                   {group.annotations.map((item) => {
                     const isSelected = isDocActive && selectedId === item.id
                     const unresolved = isUnresolvedAnchorState(item.anchorState)
@@ -271,24 +271,24 @@ export default function WorkbenchAnnotationsPanel({
                         onClick={() => void handleLocateAnnotation(group.relativePath, item)}
                         className={`w-full px-2.5 py-2 text-left transition-colors block ${
                           isSelected
-                            ? 'bg-amber-500/10 dark:bg-amber-400/15'
-                            : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.04]'
+                            ? 'bg-warning/10'
+                            : 'hover:bg-surface-subtle'
                         }`}
                       >
                         {quoteText && (
-                          <div className="border-l-2 border-amber-400/80 pl-2 text-label text-text-secondary line-clamp-2 break-words">
+                          <div className="border-l-2 border-warning/80 pl-2 text-label text-fg-muted line-clamp-2 break-words">
                             {renderHighlightedText(quoteText, searchQuery)}
                           </div>
                         )}
                         {commentText && (
                           <div
-                            className={`${quoteText ? 'mt-1.5' : ''} text-body text-text-primary line-clamp-2 break-words leading-relaxed`}
+                            className={`${quoteText ? 'mt-1.5' : ''} text-body text-fg-primary line-clamp-2 break-words leading-relaxed`}
                           >
                             {renderHighlightedText(commentText, searchQuery)}
                           </div>
                         )}
                         {unresolved && (
-                          <div className="mt-1 text-label text-rose-500/80 dark:text-rose-400/80">
+                          <div className="mt-1 text-label text-danger/80">
                             未定位
                           </div>
                         )}

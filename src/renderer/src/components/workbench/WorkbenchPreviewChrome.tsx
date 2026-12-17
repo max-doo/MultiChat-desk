@@ -8,27 +8,21 @@ interface PreviewHeaderProps {
   compact?: boolean
 }
 
-/** 预览视图顶部工具栏骨架：统一浅色 h-12 与代码深色 h-10 顶栏规范。 */
+/** 预览视图顶部工具栏骨架。颜色由最近的主题边界解析，`theme` 只声明该边界的语义。 */
 export function PreviewHeader({
   left,
   right,
   theme = 'light',
   compact = false
 }: PreviewHeaderProps): JSX.Element {
-  const barClass =
-    theme === 'dark'
-      ? `${compact ? 'h-10' : 'h-12'} px-3 bg-[#262626]/95 backdrop-blur-md border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0 select-none text-body text-[#e5e5e5]`
-      : `${compact ? 'h-10' : 'h-12'} px-3 bg-white/80 dark:bg-gray-800/80 border-b border-black/5 dark:border-white/5 flex items-center justify-between gap-2 shrink-0 select-none text-body`
-
   return (
-    <div className={barClass} data-reader-toolbar={theme === 'dark' ? 'dark' : 'light'}>
+    <div
+      className={`${compact ? 'h-10' : 'h-12'} px-3 bg-surface-elevated/95 backdrop-blur-md border-b border-border-subtle flex items-center justify-between gap-2 shrink-0 select-none text-body text-fg-primary`}
+      data-reader-toolbar={theme}
+    >
       <div className="flex items-center gap-2 truncate">{left}</div>
       {right && (
-        <div
-          className={`flex items-center shrink-0 ${
-            theme === 'dark' ? 'gap-1.5 text-[#a3a3a3] text-body' : 'gap-1.5 text-text-secondary'
-          }`}
-        >
+        <div className="flex items-center shrink-0 gap-1.5 text-fg-muted">
           {right}
         </div>
       )}
@@ -43,7 +37,6 @@ interface PreviewZoomControlsProps {
   onZoomOut: () => void
   onZoomIn: () => void
   onReset: () => void
-  theme?: 'light' | 'dark'
   zoomOutTitle?: string
   zoomInTitle?: string
   resetTitle?: string
@@ -57,19 +50,14 @@ export function PreviewZoomControls({
   onZoomOut,
   onZoomIn,
   onReset,
-  theme = 'light',
   zoomOutTitle = '缩小',
   zoomInTitle = '放大',
   resetTitle = '恢复到 100%'
 }: PreviewZoomControlsProps): JSX.Element {
   const btnClass =
-    theme === 'dark'
-      ? 'w-7 h-7 flex items-center justify-center rounded-md hover:bg-white/10 text-[#D4D4D4] hover:text-white transition-colors disabled:opacity-40 disabled:hover:bg-transparent'
-      : 'w-7 h-7 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors disabled:opacity-40 disabled:hover:bg-transparent'
+    'w-7 h-7 flex items-center justify-center rounded-md text-fg-secondary hover:bg-surface-hover hover:text-fg-primary transition-colors disabled:opacity-40 disabled:hover:bg-transparent'
   const labelClass =
-    theme === 'dark'
-      ? 'min-w-[44px] h-7 px-1 rounded-md text-label font-medium tabular-nums text-[#D4D4D4] hover:bg-white/10 hover:text-white transition-colors'
-      : 'min-w-[46px] h-7 px-1 rounded-md text-label font-medium tabular-nums hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors'
+    'min-w-[46px] h-7 px-1 rounded-md text-label font-medium tabular-nums text-fg-secondary hover:bg-surface-hover hover:text-fg-primary transition-colors'
 
   return (
     <div className="flex items-center gap-0.5 rounded-md">
@@ -110,7 +98,6 @@ interface PreviewFallbackStateProps {
   actionLabel?: string
   onAction?: () => void
   actionIcon?: string
-  theme?: 'light' | 'dark'
   framed?: boolean
 }
 
@@ -122,30 +109,16 @@ export function PreviewFallbackState({
   actionLabel,
   onAction,
   actionIcon = 'open_in_new',
-  theme = 'light',
   framed = false
 }: PreviewFallbackStateProps): JSX.Element {
-  const containerClass =
-    theme === 'dark'
-      ? 'flex-1 h-full flex flex-col items-center justify-center p-8 text-center bg-[#1E1E1E] select-none'
-      : 'w-full h-full flex flex-col items-center justify-center p-8 text-center bg-white dark:bg-gray-900 text-text-primary select-none'
-
   const inner = (
     <>
       {icon}
-      <h3
-        className={`text-body-lg font-semibold mb-1 ${
-          theme === 'dark' ? 'text-[#e5e5e5]' : 'text-text-primary'
-        }`}
-      >
+      <h3 className="text-body-lg font-semibold mb-1 text-fg-primary">
         {title}
       </h3>
       {description && (
-        <p
-          className={`text-body max-w-sm mb-6 leading-relaxed ${
-            theme === 'dark' ? 'text-[#a3a3a3]' : 'text-text-secondary'
-          }`}
-        >
+        <p className="text-body max-w-sm mb-6 leading-relaxed text-fg-muted">
           {description}
         </p>
       )}
@@ -153,7 +126,7 @@ export function PreviewFallbackState({
         <button
           type="button"
           onClick={onAction}
-          className="h-9 px-4 rounded-lg bg-primary-fill text-white hover:opacity-90 text-body font-medium flex items-center gap-2 shadow-sm transition-all"
+          className="h-9 px-4 rounded-lg bg-primary-fill text-on-fill hover:opacity-90 text-body font-medium flex items-center gap-2 shadow-sm transition-all"
         >
           <AppIcon name={actionIcon} size={19} />
           <span>{actionLabel}</span>
@@ -164,13 +137,17 @@ export function PreviewFallbackState({
 
   if (framed) {
     return (
-      <div className="flex flex-col items-center gap-3 text-text-secondary max-w-sm text-center p-6 bg-white/80 dark:bg-gray-800/80 rounded-xl shadow-lg border border-black/5 dark:border-white/5">
+      <div className="flex flex-col items-center gap-3 text-fg-muted max-w-sm text-center p-6 bg-surface-panel rounded-xl shadow-lg border border-border-subtle">
         {inner}
       </div>
     )
   }
 
-  return <div className={containerClass}>{inner}</div>
+  return (
+    <div className="reader-canvas-surface w-full h-full flex flex-col items-center justify-center p-8 text-center text-fg-primary select-none">
+      {inner}
+    </div>
+  )
 }
 
 /** 预览面板右下角悬浮标签胶囊。 */
@@ -185,7 +162,7 @@ export function PreviewMetaPill({
 }): JSX.Element {
   return (
     <div
-      className={`flex h-9 items-center gap-2 rounded-full border border-black/5 bg-white/85 px-2.5 text-label text-text-secondary shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-gray-900/80 reader-dark:border-white/10 reader-dark:bg-gray-900/80 ${className}`}
+      className={`flex h-9 items-center gap-2 rounded-full border border-border-subtle bg-surface-panel px-2.5 text-label text-fg-muted shadow-sm backdrop-blur-md ${className}`}
       title={title}
     >
       {children}

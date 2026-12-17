@@ -1,0 +1,415 @@
+/*
+ * 语义颜色契约
+ *
+ * 组件只消费 surface / border / fg / danger / warning / success 等角色；
+ * 具体明暗与阅读画布颜色在这里统一解析。应用根节点和阅读岛使用同一组变量，
+ * 因而同一组件放进任意外观或嵌套阅读作用域时都能自动取得最近的主题。
+ * 仅代码高亮、图表、插画和用户文档等自带内容语义的区域在局部维护专用调色板。
+ */
+
+:root,
+[data-reader-scope],
+[data-reader-toolbar],
+.bn-drag-preview[data-color-scheme='light'] {
+  color-scheme: light;
+  --reader-canvas-well: #f2f3f5;
+
+  /* 基础品牌与画布 */
+  --color-primary-rgb: 59 130 246;
+  --color-primary-fill-rgb: 29 78 216;
+  --color-app-rgb: 252 252 252;
+  --color-sidebar-rgb: 255 255 255;
+  --app-bg: radial-gradient(ellipse at bottom, #fffef5 0%, #fff2f5 30%, #f5f9ff 65%, #ebf4ff 100%);
+  --sidebar-bg: rgba(255, 255, 255, 0.8);
+  --app-noise-opacity: 0;
+  --web-start-bg-color: #fafafa;
+  --web-start-bg-image:
+    radial-gradient(120% 90% at 85% 0%, rgba(255, 200, 218, 0.42) 0%, rgba(255, 200, 218, 0) 60%),
+    radial-gradient(110% 90% at 0% 10%, rgba(147, 190, 255, 0.4) 0%, rgba(147, 190, 255, 0) 62%),
+    radial-gradient(130% 80% at 50% 105%, rgba(255, 245, 214, 0.75) 0%, rgba(255, 245, 214, 0) 60%),
+    linear-gradient(160deg, #eef5ff 0%, #fbf4f8 50%, #fffbf0 100%);
+
+  /* 表面角色 */
+  --color-surface-rgb: 255 255 255;
+  --color-surface-solid-rgb: 255 255 255;
+  --color-surface-panel-rgb: 255 255 255;
+  --color-surface-panel-hover-rgb: 238 242 249;
+  --color-surface-panel-alpha: 0.72;
+  --color-surface-elevated-rgb: 248 250 252;
+  --color-surface-subtle-rgb: 0 0 0;
+  --color-surface-subtle-alpha: 0.04;
+  --color-surface-hover-rgb: 0 0 0;
+  --color-surface-hover-alpha: 0.05;
+  --color-surface-active-rgb: 0 0 0;
+  --color-surface-active-alpha: 0.08;
+  --color-surface-input-rgb: 255 255 255;
+  --color-surface-input-alpha: 0.76;
+  --color-surface-code-rgb: 241 245 249;
+  --color-surface-code-alpha: 1;
+
+  /* 编辑器仅复用角色，不各自维护明暗色对。 */
+  --editor-gutter-bg: rgb(var(--color-surface-subtle-rgb) / var(--color-surface-subtle-alpha));
+  --editor-active-line-bg: rgb(var(--color-primary-rgb) / 0.06);
+  --editor-selection-bg: rgb(var(--color-primary-rgb) / 0.16);
+  --editor-citation-fg: rgb(var(--color-accent-sky-rgb));
+  --editor-cell-selection-bg: rgb(var(--color-primary-rgb) / 0.2);
+  --editor-cell-selection-blend: multiply;
+
+  /* 边框角色 */
+  --color-border-rgb: 229 229 229;
+  --color-border-subtle-rgb: 0 0 0;
+  --color-border-subtle-alpha: 0.1;
+  --color-border-strong-rgb: 0 0 0;
+  --color-border-strong-alpha: 0.16;
+
+  /* 文字角色 */
+  --color-fg-primary-rgb: 38 38 38;
+  --color-fg-secondary-rgb: 82 82 82;
+  --color-fg-muted-rgb: 115 115 115;
+  --color-fg-subtle-rgb: 163 163 163;
+  --color-fg-disabled-rgb: 212 212 216;
+  --text-primary: #262626;
+  --text-secondary: #737373;
+
+  /* 状态角色只定义可读前景与状态色；浅背景由组件通过透明度组合 */
+  --color-danger-rgb: 153 27 27;
+  --color-warning-rgb: 146 64 14;
+  --color-success-rgb: 22 101 52;
+  --color-info-rgb: 30 64 175;
+  /* 实色填充与白字绑定，不随暗色文字角色变成浅色前景。 */
+  --color-on-fill-rgb: 255 255 255;
+  --color-danger-fill-rgb: 220 38 38;
+  --color-warning-fill-rgb: 180 83 9;
+  --color-success-fill-rgb: 21 128 61;
+  --color-info-fill-rgb: 37 99 235;
+  /* 文本高亮、图片显式衬底和媒体叠层固定语义：它们表达内容或媒体本身，不随外观翻转。 */
+  --color-highlight-rgb: 254 240 138;
+  --color-on-highlight-rgb: 38 38 38;
+  --color-image-canvas-light-rgb: 255 255 255;
+  --color-image-canvas-dark-rgb: 24 24 27;
+  /* 分类色板：文件类型、面板角色和语法提示使用稳定色相，可读性随主题统一调整。 */
+  --color-accent-indigo-rgb: 79 70 229;
+  --color-accent-indigo-fill-rgb: 79 70 229;
+  --color-accent-purple-rgb: 147 51 234;
+  --color-accent-violet-rgb: 124 58 237;
+  --color-accent-pink-rgb: 219 39 119;
+  --color-accent-cyan-rgb: 8 145 178;
+  --color-accent-teal-rgb: 13 148 136;
+  --color-accent-sky-rgb: 2 132 199;
+  --color-accent-orange-rgb: 234 88 12;
+
+  /* 共享浮层、阴影与滚动条 */
+  --glass-panel-bg: rgba(255, 255, 255, 0.7);
+  --glass-panel-border: rgba(255, 255, 255, 0.8);
+  --glass-panel-heavy-bg: rgba(255, 255, 255, 0.85);
+  --glass-panel-heavy-border: rgba(255, 255, 255, 0.9);
+  --glass-menu-bg:
+    radial-gradient(125% 70% at 22% 0%, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0) 58%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.86) 0%, rgba(246, 250, 255, 0.78) 55%, rgba(242, 247, 255, 0.84) 100%);
+  --glass-menu-border: rgba(255, 255, 255, 0.82);
+  --glass-menu-shadow:
+    inset 0 1.5px 0 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 0 rgba(59, 130, 246, 0.08),
+    inset 0 0 16px 0 rgba(255, 255, 255, 0.36),
+    0 0 0 1px rgba(38, 38, 38, 0.065),
+    0 16px 36px -10px rgba(38, 38, 38, 0.16),
+    0 6px 14px -4px rgba(59, 130, 246, 0.09);
+  --glass-modal-bg:
+    radial-gradient(125% 70% at 22% 0%, rgba(255, 255, 255, 0.65) 0%, rgba(255, 255, 255, 0) 58%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.88) 0%, rgba(246, 250, 255, 0.82) 55%, rgba(242, 247, 255, 0.87) 100%);
+  --glass-modal-border: rgba(255, 255, 255, 0.84);
+  --glass-modal-shadow:
+    inset 0 1.5px 0 0 rgba(255, 255, 255, 0.98),
+    inset 0 -1px 0 0 rgba(59, 130, 246, 0.09),
+    inset 0 0 20px 0 rgba(255, 255, 255, 0.42),
+    0 0 0 1px rgba(38, 38, 38, 0.07),
+    0 22px 48px -12px rgba(38, 38, 38, 0.18),
+    0 8px 20px -6px rgba(59, 130, 246, 0.1);
+  --autocomplete-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.98) 0%, rgba(246, 250, 255, 0.97) 100%);
+  --autocomplete-border: rgba(255, 255, 255, 0.9);
+  --autocomplete-shadow:
+    inset 0 1.5px 0 0 rgba(255, 255, 255, 0.98),
+    0 0 0 1px rgba(38, 38, 38, 0.075),
+    0 16px 36px -10px rgba(38, 38, 38, 0.16),
+    0 6px 14px -4px rgba(59, 130, 246, 0.09);
+  --solid-menu-bg: #ffffff;
+  --solid-menu-border: rgba(0, 0, 0, 0.08);
+  --solid-menu-shadow:
+    0 0 0 1px rgba(38, 38, 38, 0.05),
+    0 16px 36px -10px rgba(38, 38, 38, 0.16),
+    0 6px 14px -4px rgba(59, 130, 246, 0.06);
+  --shadow-soft:
+    0 10px 40px -10px rgba(0, 0, 0, 0.15),
+    0 4px 12px rgba(0, 0, 0, 0.08),
+    0 0 0 1px rgba(0, 0, 0, 0.05);
+  --shadow-float:
+    0 12px 32px rgba(83, 156, 254, 0.12),
+    0 4px 12px rgba(0, 0, 0, 0.04);
+  --shadow-toc:
+    0 4px 20px -2px rgba(0, 0, 0, 0.05),
+    0 1px 4px rgba(0, 0, 0, 0.02);
+  --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.08);
+  --shadow-page:
+    0 2px 10px rgba(38, 38, 38, 0.14),
+    0 10px 28px -16px rgba(38, 38, 38, 0.35);
+  --scrollbar-thumb: rgba(31, 31, 31, 0.15);
+  --scrollbar-thumb-hover: rgba(31, 31, 31, 0.3);
+  --image-checker-base: #ffffff;
+  --image-checker-square: rgba(0, 0, 0, 0.2);
+  --overlay-scrim: rgba(0, 0, 0, 0.72);
+  --drawer-scrim: rgba(0, 0, 0, 0.50);
+  --overlay-scrim-dim: rgba(0, 0, 0, 0.25);
+  --overlay-control-bg: rgba(0, 0, 0, 0.55);
+  --overlay-control-bg-strong: rgba(0, 0, 0, 0.95);
+  --overlay-control-bg-hover: rgba(0, 0, 0, 0.75);
+  --overlay-control-fg: rgba(255, 255, 255, 0.9);
+  --overlay-control-fg-strong: #ffffff;
+  --overlay-control-border: rgba(255, 255, 255, 0.16);
+  --overlay-danger-fg: #fda4af;
+  --terminal-canvas-bg: #141414;
+}
+
+html[data-app-theme='dark'],
+[data-reader-scope][data-reader-theme='dark'],
+[data-reader-toolbar='dark'],
+.bn-drag-preview[data-color-scheme='dark'] {
+  color-scheme: dark;
+
+  --color-primary-rgb: 96 165 250;
+  --color-primary-fill-rgb: 37 99 235;
+  --color-app-rgb: 24 24 27;
+  --color-sidebar-rgb: 24 24 27;
+  --sidebar-bg: rgba(39, 39, 42, 0.78);
+  --app-bg: radial-gradient(ellipse at bottom, rgba(78, 62, 83, 0.72) 0%, rgba(49, 44, 57, 0.82) 35%, #18181b 74%, #101115 100%);
+  --app-noise-opacity: 0.012;
+  --web-start-bg-color: #171717;
+  --web-start-bg-image:
+    radial-gradient(120% 90% at 85% 0%, rgba(147, 197, 253, 0.12) 0%, rgba(147, 197, 253, 0) 60%),
+    radial-gradient(110% 90% at 0% 10%, rgba(59, 130, 246, 0.14) 0%, rgba(59, 130, 246, 0) 62%),
+    radial-gradient(130% 80% at 50% 105%, rgba(244, 114, 182, 0.08) 0%, rgba(244, 114, 182, 0) 60%),
+    linear-gradient(160deg, #171717 0%, #171717 50%, #0f0f0f 100%);
+
+  --color-surface-rgb: 30 30 33;
+  --color-surface-solid-rgb: 24 24 27;
+  --color-surface-panel-rgb: 39 39 42;
+  --color-surface-panel-hover-rgb: 54 54 59;
+  --color-surface-panel-alpha: 0.72;
+  --color-surface-elevated-rgb: 39 39 42;
+  --color-surface-subtle-rgb: 255 255 255;
+  --color-surface-subtle-alpha: 0.06;
+  --color-surface-hover-rgb: 255 255 255;
+  --color-surface-hover-alpha: 0.1;
+  --color-surface-active-rgb: 255 255 255;
+  --color-surface-active-alpha: 0.14;
+  --color-surface-input-rgb: 255 255 255;
+  --color-surface-input-alpha: 0.06;
+  --color-surface-code-rgb: 17 17 20;
+  --color-surface-code-alpha: 1;
+  --editor-gutter-bg: rgb(var(--color-surface-subtle-rgb) / var(--color-surface-subtle-alpha));
+  --editor-active-line-bg: rgb(var(--color-primary-rgb) / 0.08);
+  --editor-selection-bg: rgb(var(--color-primary-rgb) / 0.28);
+  --editor-citation-fg: rgb(var(--color-accent-sky-rgb));
+  --editor-cell-selection-bg: rgb(var(--color-primary-rgb) / 0.28);
+  --editor-cell-selection-blend: normal;
+
+  --color-border-rgb: 63 63 70;
+  --color-border-subtle-rgb: 255 255 255;
+  --color-border-subtle-alpha: 0.1;
+  --color-border-strong-rgb: 255 255 255;
+  --color-border-strong-alpha: 0.18;
+
+  --color-fg-primary-rgb: 244 244 245;
+  --color-fg-secondary-rgb: 212 212 216;
+  --color-fg-muted-rgb: 161 161 170;
+  --color-fg-subtle-rgb: 113 113 122;
+  --color-fg-disabled-rgb: 82 82 91;
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+
+  --color-danger-rgb: 252 165 165;
+  --color-warning-rgb: 252 211 77;
+  --color-success-rgb: 134 239 172;
+  --color-info-rgb: 147 197 253;
+  --color-accent-indigo-rgb: 129 140 248;
+  --color-accent-purple-rgb: 192 132 252;
+  --color-accent-violet-rgb: 167 139 250;
+  --color-accent-pink-rgb: 244 114 182;
+  --color-accent-cyan-rgb: 34 211 238;
+  --color-accent-teal-rgb: 45 212 191;
+  --color-accent-sky-rgb: 56 189 248;
+  --color-accent-orange-rgb: 251 146 60;
+
+  --glass-panel-bg: rgba(39, 39, 42, 0.72);
+  --glass-panel-border: rgba(255, 255, 255, 0.1);
+  --glass-panel-heavy-bg: rgba(39, 39, 42, 0.9);
+  --glass-panel-heavy-border: rgba(255, 255, 255, 0.12);
+  --glass-menu-bg:
+    radial-gradient(125% 70% at 22% 0%, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0) 58%),
+    linear-gradient(160deg, rgba(42, 42, 46, 0.92) 0%, rgba(30, 30, 32, 0.88) 55%, rgba(36, 36, 40, 0.92) 100%);
+  --glass-menu-border: rgba(255, 255, 255, 0.14);
+  --glass-menu-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 0 rgba(96, 165, 250, 0.08),
+    inset 0 0 16px 0 rgba(255, 255, 255, 0.03),
+    0 0 0 1px rgba(0, 0, 0, 0.44),
+    0 20px 44px -10px rgba(0, 0, 0, 0.62);
+  --glass-modal-bg:
+    radial-gradient(125% 70% at 22% 0%, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0) 58%),
+    linear-gradient(160deg, rgba(40, 40, 44, 0.92) 0%, rgba(30, 30, 33, 0.88) 55%, rgba(35, 35, 39, 0.92) 100%);
+  --glass-modal-border: rgba(255, 255, 255, 0.14);
+  --glass-modal-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 0 rgba(96, 165, 250, 0.08),
+    inset 0 0 18px 0 rgba(255, 255, 255, 0.03),
+    0 0 0 1px rgba(0, 0, 0, 0.45),
+    0 24px 52px -12px rgba(0, 0, 0, 0.64);
+  --autocomplete-bg: linear-gradient(160deg, rgba(40, 41, 46, 0.98) 0%, rgba(30, 31, 35, 0.98) 100%);
+  --autocomplete-border: rgba(255, 255, 255, 0.14);
+  --autocomplete-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.2),
+    0 0 0 1px rgba(0, 0, 0, 0.44),
+    0 20px 44px -10px rgba(0, 0, 0, 0.62);
+  --solid-menu-bg: #262626;
+  --solid-menu-border: rgba(255, 255, 255, 0.12);
+  --solid-menu-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.44),
+    0 20px 44px -10px rgba(0, 0, 0, 0.62);
+  --shadow-soft:
+    0 14px 34px -12px rgba(0, 0, 0, 0.72),
+    0 4px 12px rgba(0, 0, 0, 0.35);
+  --shadow-float:
+    0 14px 34px -12px rgba(0, 0, 0, 0.72),
+    0 4px 12px rgba(0, 0, 0, 0.35);
+  --shadow-toc:
+    0 8px 24px -4px rgba(0, 0, 0, 0.4),
+    0 2px 6px -1px rgba(0, 0, 0, 0.2);
+  --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-page:
+    0 2px 10px rgba(0, 0, 0, 0.45),
+    0 12px 30px -14px rgba(0, 0, 0, 0.65);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.18);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.32);
+  --image-checker-base: #171717;
+  --image-checker-square: rgba(255, 255, 255, 0.16);
+}
+
+html[data-app-theme='dark'][data-grad-palette='horizon-silk'] {
+  --app-bg:
+    radial-gradient(142% 62% at 50% 106%, rgba(16, 17, 21, 0) 0%, rgba(16, 17, 21, 0.1) 20%, rgba(16, 17, 21, 0.38) 42%, rgba(16, 17, 21, 0.76) 64%, rgba(16, 17, 21, 0.96) 80%, #101115 90%),
+    linear-gradient(96deg, #1b4b9c 0%, #245cb3 24%, #335a9e 46%, #4e4974 66%, #69415e 84%, #753e54 100%);
+}
+
+html[data-app-theme='dark'][data-grad-palette='horizon-wave'] {
+  --app-bg:
+    radial-gradient(145% 64% at 50% 106%, rgba(16, 17, 21, 0) 0%, rgba(16, 17, 21, 0.08) 22%, rgba(16, 17, 21, 0.34) 44%, rgba(16, 17, 21, 0.74) 66%, rgba(16, 17, 21, 0.96) 82%, #101115 92%),
+    radial-gradient(85% 44% at 32% 104%, rgba(96, 165, 250, 0.22) 0%, rgba(255, 200, 218, 0.1) 54%, rgba(16, 17, 21, 0) 84%),
+    linear-gradient(106deg, #19499b 0%, #2764bd 26%, #3b5fa1 48%, #594a75 70%, #7a415b 100%);
+}
+
+html[data-app-theme='dark'][data-grad-palette='horizon-mist'] {
+  --app-bg:
+    radial-gradient(138% 60% at 50% 106%, rgba(16, 17, 21, 0) 0%, rgba(16, 17, 21, 0.14) 22%, rgba(16, 17, 21, 0.46) 44%, rgba(16, 17, 21, 0.8) 66%, rgba(16, 17, 21, 0.97) 82%, #101115 92%),
+    linear-gradient(96deg, #1a3d78 0%, #244d8f 26%, #314b7b 48%, #483f61 70%, #5d374b 100%);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-app-theme]) {
+    color-scheme: dark;
+    --text-primary: #f4f4f5;
+    --text-secondary: #a1a1aa;
+    --app-bg: #101115;
+  }
+}
+
+/* 阅读画布：所有浅色表面都显式重置，避免应用深色变量穿入纸白 / 羊皮纸 / 护眼绿。 */
+[data-reader-scope][data-reader-canvas='paper'] {
+  --reader-canvas-bg: #ffffff;
+  --reader-canvas-fg: #262626;
+  --reader-canvas-well: #f2f3f5;
+}
+
+[data-reader-scope][data-reader-canvas='sepia'] {
+  --reader-canvas-bg: #f7f1e3;
+  --reader-canvas-fg: #3f3425;
+  --reader-canvas-well: #eae1ce;
+  --color-app-rgb: 247 241 227;
+  --color-sidebar-rgb: 242 233 213;
+  --color-surface-rgb: 247 241 227;
+  --color-surface-solid-rgb: 247 241 227;
+  --color-surface-panel-rgb: 247 241 227;
+  --color-surface-panel-hover-rgb: 235 225 204;
+  --color-surface-elevated-rgb: 242 233 213;
+  --solid-menu-bg: rgb(var(--color-surface-elevated-rgb));
+  --color-surface-subtle-rgb: 63 52 37;
+  --color-surface-subtle-alpha: 0.06;
+  --color-surface-hover-rgb: 63 52 37;
+  --color-surface-hover-alpha: 0.08;
+  --color-surface-active-rgb: 63 52 37;
+  --color-surface-active-alpha: 0.12;
+  --color-surface-input-rgb: 255 252 245;
+  --color-surface-input-alpha: 0.78;
+  --color-surface-code-rgb: 238 228 207;
+  --color-border-rgb: 217 205 180;
+  --color-border-subtle-rgb: 63 52 37;
+  --color-border-subtle-alpha: 0.14;
+  --color-border-strong-rgb: 63 52 37;
+  --color-border-strong-alpha: 0.22;
+  --color-fg-primary-rgb: 63 52 37;
+  --color-fg-secondary-rgb: 92 77 57;
+  --color-fg-muted-rgb: 112 100 82;
+  --color-fg-subtle-rgb: 139 125 103;
+  --color-fg-disabled-rgb: 168 154 130;
+  --text-primary: #3f3425;
+  --text-secondary: #706452;
+  --app-bg: #f7f1e3;
+  --sidebar-bg: #f2e9d5;
+}
+
+[data-reader-scope][data-reader-canvas='green'] {
+  --reader-canvas-bg: #eaf3ec;
+  --reader-canvas-fg: #25352a;
+  --reader-canvas-well: #d8e4db;
+  --color-app-rgb: 234 243 236;
+  --color-sidebar-rgb: 224 238 227;
+  --color-surface-rgb: 234 243 236;
+  --color-surface-solid-rgb: 234 243 236;
+  --color-surface-panel-rgb: 234 243 236;
+  --color-surface-panel-hover-rgb: 218 233 222;
+  --color-surface-elevated-rgb: 224 238 227;
+  --solid-menu-bg: rgb(var(--color-surface-elevated-rgb));
+  --color-surface-subtle-rgb: 37 53 42;
+  --color-surface-subtle-alpha: 0.06;
+  --color-surface-hover-rgb: 37 53 42;
+  --color-surface-hover-alpha: 0.08;
+  --color-surface-active-rgb: 37 53 42;
+  --color-surface-active-alpha: 0.12;
+  --color-surface-input-rgb: 246 251 247;
+  --color-surface-input-alpha: 0.78;
+  --color-surface-code-rgb: 214 227 216;
+  --color-border-rgb: 196 213 200;
+  --color-border-subtle-rgb: 37 53 42;
+  --color-border-subtle-alpha: 0.14;
+  --color-border-strong-rgb: 37 53 42;
+  --color-border-strong-alpha: 0.22;
+  --color-fg-primary-rgb: 37 53 42;
+  --color-fg-secondary-rgb: 62 82 68;
+  --color-fg-muted-rgb: 86 108 91;
+  --color-fg-subtle-rgb: 111 132 116;
+  --color-fg-disabled-rgb: 139 159 144;
+  --text-primary: #25352a;
+  --text-secondary: #566c5b;
+  --app-bg: #eaf3ec;
+  --sidebar-bg: #e0eee3;
+}
+
+[data-reader-scope][data-reader-canvas='dark'] {
+  --reader-canvas-bg: #1e1e1e;
+  --reader-canvas-fg: #e5e5e5;
+  --reader-canvas-well: #141414;
+  --color-app-rgb: 30 30 30;
+  --color-sidebar-rgb: 35 35 38;
+  --color-surface-rgb: 30 30 30;
+  --color-surface-solid-rgb: 35 35 38;
+  --app-bg: #1e1e1e;
+  --sidebar-bg: #232326;
+}

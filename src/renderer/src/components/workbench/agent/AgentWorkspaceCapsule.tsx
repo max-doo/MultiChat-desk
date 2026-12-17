@@ -111,12 +111,12 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
       <div
         key={path}
         className={`group flex items-center gap-2.5 rounded-lg px-2.5 py-2 transition-colors ${
-          isCurrent ? 'bg-primary-fill/10' : 'hover:bg-black/5 dark:hover:bg-white/5'
+          isCurrent ? 'bg-primary-fill/10' : 'hover:bg-surface-hover'
         }`}
       >
         <div
           className={`flex h-6 w-6 shrink-0 items-center justify-center ${
-            isPreset ? 'text-primary' : 'text-amber-500'
+            isPreset ? 'text-primary' : 'text-warning'
           }`}
         >
           <AppIcon name={isPreset ? 'home' : 'folder'} size={19} />
@@ -130,7 +130,7 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
           <div className="flex items-center gap-1.5">
             <span
               className={`truncate text-body ${
-                isCurrent ? 'font-semibold text-text-primary' : 'font-medium text-text-primary'
+                isCurrent ? 'font-semibold text-fg-primary' : 'font-medium text-fg-primary'
               }`}
             >
               {name}
@@ -141,7 +141,7 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
               </span>
             )}
           </div>
-          <div className="truncate font-mono text-caption text-text-secondary">{path}</div>
+          <div className="truncate font-mono text-caption text-fg-muted">{path}</div>
         </button>
         <div className="flex shrink-0 items-center">
           {isCurrent && (
@@ -153,7 +153,7 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
             <button
               type="button"
               onClick={(e) => handleOpenInSystem(e, path)}
-              className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-black/10 hover:text-text-primary dark:hover:bg-white/10"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted hover:bg-surface-active hover:text-fg-primary"
               title="在系统文件管理器中打开"
             >
               <AppIcon name="open_in_new" size={15} />
@@ -161,11 +161,11 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
             <button
               type="button"
               onClick={(e) => handleCopyPath(e, path)}
-              className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-black/10 hover:text-text-primary dark:hover:bg-white/10"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted hover:bg-surface-active hover:text-fg-primary"
               title={copiedPath === path ? '已复制路径' : '复制绝对路径'}
             >
               {copiedPath === path ? (
-                <AppIcon name="check" size={15} className="text-emerald-500" />
+                <AppIcon name="check" size={15} className="text-success" />
               ) : (
                 <AppIcon name="content_copy" size={15} />
               )}
@@ -179,7 +179,7 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
   return (
     <div className="mb-1.5 flex justify-end">
       <div
-        className="inline-flex max-w-full items-stretch rounded-full border border-slate-200/90 bg-white/90 text-label shadow-sm backdrop-blur-sm transition-colors dark:border-white/10 dark:bg-slate-800/90"
+        className="inline-flex max-w-full items-stretch rounded-full border border-border-subtle bg-surface-solid/90 text-label shadow-sm backdrop-blur-sm transition-colors"
         data-agent-workspace-capsule="true"
       >
         {/* 左段：工作空间切换 */}
@@ -187,17 +187,17 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
           <button
             type="button"
             onClick={() => setMenuOpen((v) => !v)}
-            className={`flex min-w-0 items-center gap-1.5 rounded-l-full py-0.5 pl-2.5 pr-2 text-text-primary transition-colors hover:bg-black/[0.04] dark:text-gray-200 dark:hover:bg-white/[0.06] ${
+            className={`flex min-w-0 items-center gap-1.5 rounded-l-full py-0.5 pl-2.5 pr-2 text-fg-primary transition-colors hover:bg-surface-subtle ${
               showDocSegment ? '' : 'rounded-r-full'
             }`}
             title={workspacePath}
           >
-            <AppIcon name="folder_open" size={14} className="shrink-0 text-amber-500" />
+            <AppIcon name="folder_open" size={14} className="shrink-0 text-warning" />
             <span className="agent-capsule-vault-name max-w-[140px] truncate font-medium leading-4">{vaultName}</span>
             <AppIcon
               name="unfold_more"
               size={13}
-              className="shrink-0 text-text-secondary/70"
+              className="shrink-0 text-fg-muted/70"
             />
           </button>
           <AgentPopover
@@ -205,30 +205,30 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
             onClose={() => setMenuOpen(false)}
             align="right"
             placement="top"
-            className="flex max-h-[60vh] w-72 flex-col text-text-primary"
+            className="flex max-h-[60vh] w-72 flex-col text-fg-primary"
           >
-            <div className="flex items-center justify-between border-b border-gray-100 px-3.5 py-2.5 dark:border-gray-700/60">
-              <span className="text-body font-semibold tracking-tight text-text-primary dark:text-gray-100">
+            <div className="flex items-center justify-between border-b border-border-subtle px-3.5 py-2.5">
+              <span className="text-body font-semibold tracking-tight text-fg-primary">
                 切换工作区
               </span>
             </div>
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-1.5 text-body">
               {defaultWorkspacePath && renderWorkspaceRow(defaultWorkspacePath, true)}
               {defaultWorkspacePath && customWorkspaces.length > 0 && (
-                <div className="my-1 border-t border-black/5 dark:border-white/5" />
+                <div className="my-1 border-t border-border-subtle" />
               )}
               {customWorkspaces.map((p) => renderWorkspaceRow(p, false))}
               {customWorkspaces.length === 0 && !defaultWorkspacePath && (
-                <div className="px-3 py-6 text-center text-label text-text-secondary/70">
+                <div className="px-3 py-6 text-center text-label text-fg-muted/70">
                   暂无历史工作区
                 </div>
               )}
             </div>
-            <div className="border-t border-black/5 p-2.5 dark:border-white/5">
+            <div className="border-t border-border-subtle p-2.5">
               <button
                 type="button"
                 onClick={handleBrowseFolder}
-                className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-primary-fill px-3 text-label font-medium text-white shadow-sm transition-colors hover:bg-primary-fill/90"
+                className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-primary-fill px-3 text-label font-medium text-on-fill shadow-sm transition-colors hover:bg-primary-fill/90"
               >
                 <AppIcon name="folder_open" size={16} />
                 <span>打开本地文件夹…</span>
@@ -240,12 +240,12 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
         {/* 右段：同区文档感知开关（跨区/无文档时整段隐藏，胶囊收敛为单段） */}
         {showDocSegment && activeFilePath && (
           <>
-            <span className="my-1 w-px shrink-0 bg-black/10 dark:bg-white/10" aria-hidden="true" />
+            <span className="my-1 w-px shrink-0 bg-surface-active" aria-hidden="true" />
             <span
               className={`flex min-w-0 items-center gap-1.5 py-0.5 pl-2 pr-1 ${
                 activeDocContextEnabled
-                  ? 'text-text-primary dark:text-gray-200'
-                  : 'text-text-secondary dark:text-slate-400'
+                  ? 'text-fg-primary'
+                  : 'text-fg-muted'
               }`}
             >
               <FileChipIcon
@@ -264,7 +264,7 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
               </span>
               {snapshot.isDirty && activeDocContextEnabled && (
                 <span
-                  className="agent-capsule-dirty-badge inline-flex h-4 shrink-0 items-center rounded-full bg-amber-100 px-1.5 text-caption font-medium leading-none text-amber-700 dark:bg-amber-500/20 dark:text-amber-300"
+                  className="agent-capsule-dirty-badge inline-flex h-4 shrink-0 items-center rounded-full bg-warning/15 px-1.5 text-caption font-medium leading-none text-warning"
                   title="当前文档有未保存修改"
                 >
                   未保存
@@ -276,7 +276,7 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
                 className={`shrink-0 rounded-full p-0.5 transition-colors ${
                   activeDocContextEnabled
                     ? 'text-primary hover:bg-primary-fill/10'
-                    : 'text-text-secondary hover:bg-black/5 dark:hover:bg-white/10'
+                    : 'text-fg-muted hover:bg-surface-hover'
                 }`}
                 title={
                   activeDocContextEnabled

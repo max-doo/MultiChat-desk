@@ -245,7 +245,7 @@ function CodeLanguagePicker({ anchorRect, current, onPick, onClose }: LanguagePi
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         placeholder="筛选语言"
-        className="w-full px-2 py-1 mb-1 rounded-lg text-label bg-black/[0.04] reader-dark:bg-white/[0.08] outline-none text-text-primary placeholder:text-text-secondary"
+        className="w-full px-2 py-1 mb-1 rounded-lg text-label bg-surface-hover outline-none text-fg-primary placeholder:text-fg-muted"
       />
       <div className="max-h-56 overflow-y-auto">
         {filtered.map((entry) => {
@@ -259,7 +259,7 @@ function CodeLanguagePicker({ anchorRect, current, onPick, onClose }: LanguagePi
               className={`w-full flex items-center gap-2 px-2.5 py-1 rounded-lg text-left transition-colors ${
                 active
                   ? 'bg-primary-fill/10 text-primary'
-                  : 'text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10'
+                  : 'text-fg-primary hover:bg-surface-hover'
               }`}
             >
               <span className={`flex-1 text-label ${active ? 'font-medium' : ''}`}>{entry.label}</span>
@@ -267,7 +267,7 @@ function CodeLanguagePicker({ anchorRect, current, onPick, onClose }: LanguagePi
           )
         })}
         {filtered.length === 0 && (
-          <div className="px-2.5 py-1.5 text-label text-text-secondary">无匹配语言</div>
+          <div className="px-2.5 py-1.5 text-label text-fg-muted">无匹配语言</div>
         )}
       </div>
     </div>,

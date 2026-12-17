@@ -119,13 +119,13 @@ function FreeFilePaneEmptyVault(): JSX.Element {
     return (
       <div
         key={path}
-        className="group flex items-center gap-2.5 rounded-xl border border-black/[0.06] dark:border-white/10 bg-white/85 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/10 hover:border-primary/35 px-2.5 py-2 transition-all duration-150"
+        className="group flex items-center gap-2.5 rounded-xl border border-border-subtle bg-surface-panel hover:bg-surface-hover hover:border-primary/35 px-2.5 py-2 transition-all duration-150"
       >
         <div
           className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
             isPreset
               ? 'bg-primary-fill/10 text-primary'
-              : 'bg-amber-50 text-amber-500 dark:bg-amber-500/10 dark:text-amber-400'
+              : 'bg-warning/10 text-warning'
           }`}
         >
           <AppIcon name={isPreset ? 'home' : 'folder'} size={17} />
@@ -137,14 +137,14 @@ function FreeFilePaneEmptyVault(): JSX.Element {
           title={path}
         >
           <div className="flex items-center gap-1.5">
-            <span className="truncate text-body font-medium text-text-primary">{name}</span>
+            <span className="truncate text-body font-medium text-fg-primary">{name}</span>
             {isPreset && (
               <span className="shrink-0 rounded-full bg-primary-fill/15 px-1.5 py-0.5 text-tiny font-semibold text-primary">
                 预设
               </span>
             )}
           </div>
-          <div className="truncate font-mono text-caption text-text-secondary">{path}</div>
+          <div className="truncate font-mono text-caption text-fg-muted">{path}</div>
         </button>
         <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
           <button
@@ -153,7 +153,7 @@ function FreeFilePaneEmptyVault(): JSX.Element {
               event.stopPropagation()
               void window.api.workbench.openInSystem(path, '')
             }}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-black/10 hover:text-text-primary dark:hover:bg-white/10"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted hover:bg-surface-active hover:text-fg-primary"
             title="在系统文件管理器中打开"
           >
             <AppIcon name="open_in_new" size={15} />
@@ -161,11 +161,11 @@ function FreeFilePaneEmptyVault(): JSX.Element {
           <button
             type="button"
             onClick={(event) => handleCopyPath(event, path)}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-black/10 hover:text-text-primary dark:hover:bg-white/10"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted hover:bg-surface-active hover:text-fg-primary"
             title={copiedPath === path ? '已复制路径' : '复制绝对路径'}
           >
             {copiedPath === path ? (
-              <AppIcon name="check" size={15} className="text-emerald-500" />
+              <AppIcon name="check" size={15} className="text-success" />
             ) : (
               <AppIcon name="content_copy" size={15} />
             )}
@@ -177,7 +177,7 @@ function FreeFilePaneEmptyVault(): JSX.Element {
                 event.stopPropagation()
                 removeRecentWorkspace(path)
               }}
-              className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-black/10 hover:text-rose-500 dark:hover:bg-white/10"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted hover:bg-surface-active hover:text-danger"
               title="从列表移除"
             >
               <AppIcon name="delete" size={15} />
@@ -192,18 +192,18 @@ function FreeFilePaneEmptyVault(): JSX.Element {
   void workspacePath
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col p-5 bg-white dark:bg-gray-900 select-none overflow-y-auto">
+    <div className="flex-1 min-h-0 flex flex-col p-5 bg-surface-solid select-none overflow-y-auto">
       <div className="flex-1 min-h-0 flex flex-col justify-center">
         <div className="w-full max-w-[320px] mx-auto flex flex-col gap-2">
           {defaultWorkspacePath && renderWorkspaceCard(defaultWorkspacePath, true)}
           {customWorkspaces.map((path) => renderWorkspaceCard(path, false))}
           {customWorkspaces.length === 0 && !defaultWorkspacePath && (
-            <div className="py-6 text-center text-label text-text-secondary/70">暂无历史工作区</div>
+            <div className="py-6 text-center text-label text-fg-muted/70">暂无历史工作区</div>
           )}
           <button
             type="button"
             onClick={() => void selectWorkspaceFolder()}
-            className="mt-1.5 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-primary-fill px-3 text-body font-medium text-white shadow-sm transition-colors hover:bg-primary-fill/90"
+            className="mt-1.5 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-primary-fill px-3 text-body font-medium text-on-fill shadow-sm transition-colors hover:bg-primary-fill/90"
           >
             <AppIcon name="folder_open" size={16} />
             <span>打开本地文件夹…</span>
@@ -221,8 +221,8 @@ function LeaseReadOnlyBanner(): JSX.Element | null {
   const [busy, setBusy] = useState(false)
   if (!activeFileReadOnly) return null
   return (
-    <div className="shrink-0 h-8 px-3 flex items-center justify-between gap-2 bg-amber-50/95 dark:bg-amber-500/15 border-b border-amber-200/60 dark:border-amber-400/20">
-      <span className="flex items-center gap-1.5 text-caption text-amber-700 dark:text-amber-300 min-w-0 truncate">
+    <div className="shrink-0 h-8 px-3 flex items-center justify-between gap-2 bg-warning/10 border-b border-warning/30">
+      <span className="flex items-center gap-1.5 text-caption text-warning min-w-0 truncate">
         <AppIcon name="lock_open" size={13} />
         只读：正在另一面板编辑
       </span>
@@ -233,7 +233,7 @@ function LeaseReadOnlyBanner(): JSX.Element | null {
           setBusy(true)
           void takeoverActiveFileLease().finally(() => setBusy(false))
         }}
-        className="shrink-0 px-2 py-0.5 rounded-md text-caption font-medium text-amber-700 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-400/20 disabled:opacity-50 transition-colors"
+        className="shrink-0 px-2 py-0.5 rounded-md text-caption font-medium text-warning hover:bg-warning/15 disabled:opacity-50 transition-colors"
       >
         接管编辑权
       </button>
@@ -525,7 +525,7 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
 
   if (!isInitialized) {
     return (
-      <div className="flex items-center justify-center h-full bg-white dark:bg-gray-900">
+      <div className="flex items-center justify-center h-full bg-surface-solid">
         <div className="w-7 h-7 border-2 border-primary border-t-transparent rounded-full animate-spin" />
       </div>
     )
@@ -535,7 +535,7 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
     <div
       ref={rootRef}
       data-free-file-pane={paneId}
-      className="flex flex-col h-full w-full overflow-hidden relative select-none bg-white dark:bg-gray-900"
+      className="flex flex-col h-full w-full overflow-hidden relative select-none bg-surface-solid"
     >
       {sidebarDragging && (
         <div className="fixed inset-0 z-popover cursor-col-resize select-none bg-transparent no-drag" />
@@ -562,7 +562,7 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
                 className="free-file-sidebar-shell h-full shrink-0 flex flex-col overflow-hidden"
                 style={{ width: `${sidebarWidth}px` }}
               >
-                <div className="free-file-toolbar-row h-10 shrink-0 flex items-center border-b border-black/5 dark:border-white/5 overflow-hidden">
+                <div className="free-file-toolbar-row h-10 shrink-0 flex items-center border-b border-border-subtle overflow-hidden">
                   <FileTreeToolbar
                     bare
                     isSearchMode={treeSidebarMode === 'search'}
@@ -610,13 +610,13 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
                 title="拖拽调整侧栏宽度"
               >
                 <div
-                  className={`absolute inset-y-0 right-0 w-[4px] transition-colors group-hover:bg-blue-500/40 ${
+                  className={`absolute inset-y-0 right-0 w-[4px] transition-colors group-hover:bg-primary/40 ${
                     sidebarDragging ? 'bg-primary-fill/60' : ''
                   }`}
                 />
               </div>
             )}
-            <div className="flex-1 min-w-0 h-full flex flex-col border-l border-black/5 dark:border-white/5">
+            <div className="flex-1 min-w-0 h-full flex flex-col border-l border-border-subtle">
               <LeaseReadOnlyBanner />
               <div className="flex-1 min-h-0 flex flex-col">
                 <WorkbenchEditor isActive={isFocused} />

@@ -302,7 +302,7 @@ export default function WebviewFindBar({
         <div
           role="search"
           aria-label="页面内查找"
-          className="pointer-events-auto absolute top-2.5 right-3 z-30 flex items-center gap-1.5 px-2.5 py-1.5 bg-white/95 backdrop-blur-md border border-gray-200/90 rounded-xl shadow-lg no-drag dark:border-white/10 dark:bg-neutral-800/95"
+          className="pointer-events-auto absolute top-2.5 right-3 z-30 flex items-center gap-1.5 px-2.5 py-1.5 bg-surface-panel backdrop-blur-md border border-border-subtle rounded-xl shadow-lg no-drag"
         >
           <input
             ref={inputRef}
@@ -335,12 +335,12 @@ export default function WebviewFindBar({
             }}
             placeholder="在页面中查找..."
             aria-label="查找关键词"
-            className="w-44 text-sm text-text-primary placeholder:text-text-secondary/60 bg-transparent focus:outline-none px-1"
+            className="w-44 text-sm text-fg-primary placeholder:text-fg-muted/60 bg-transparent focus:outline-none px-1"
           />
 
           <span
             className={`text-xs tabular-nums select-none px-1 min-w-[3rem] text-right ${
-              query && matches === 0 ? 'text-red-500 dark:text-red-400 font-medium' : 'text-text-secondary'
+              query && matches === 0 ? 'text-danger font-medium' : 'text-fg-muted'
             }`}
           >
             {query ? `${matches > 0 ? activeOrdinal : 0} / ${matches}` : '0 / 0'}
@@ -353,14 +353,14 @@ export default function WebviewFindBar({
             aria-pressed={matchCase}
             className={`w-7 h-7 flex items-center justify-center rounded-lg text-xs font-semibold transition-colors ${
               matchCase
-                ? 'bg-blue-100 text-primary dark:bg-blue-500/20 dark:text-blue-300'
-                : 'text-text-secondary hover:bg-gray-100 hover:text-text-primary dark:hover:bg-white/10'
+                ? 'bg-info/15 text-primary'
+                : 'text-fg-muted hover:bg-surface-hover hover:text-fg-primary'
             }`}
           >
             Aa
           </button>
 
-          <div className="w-px h-4 bg-gray-200 mx-0.5 dark:bg-white/10" />
+          <div className="w-px h-4 bg-surface-active mx-0.5" />
 
           <button
             type="button"
@@ -368,7 +368,7 @@ export default function WebviewFindBar({
             disabled={!query || matches === 0}
             title="上一个匹配项 (Shift+Enter)"
             aria-label="上一个匹配项"
-            className="w-7 h-7 flex items-center justify-center rounded-lg text-text-secondary hover:bg-gray-100 hover:text-text-primary disabled:opacity-40 disabled:pointer-events-none transition-colors dark:hover:bg-white/10"
+            className="w-7 h-7 flex items-center justify-center rounded-lg text-fg-muted hover:bg-surface-hover hover:text-fg-primary disabled:opacity-40 disabled:pointer-events-none transition-colors"
           >
             <AppIcon name="keyboard_arrow_up" size={18} />
           </button>
@@ -379,7 +379,7 @@ export default function WebviewFindBar({
             disabled={!query || matches === 0}
             title="下一个匹配项 (Enter)"
             aria-label="下一个匹配项"
-            className="w-7 h-7 flex items-center justify-center rounded-lg text-text-secondary hover:bg-gray-100 hover:text-text-primary disabled:opacity-40 disabled:pointer-events-none transition-colors dark:hover:bg-white/10"
+            className="w-7 h-7 flex items-center justify-center rounded-lg text-fg-muted hover:bg-surface-hover hover:text-fg-primary disabled:opacity-40 disabled:pointer-events-none transition-colors"
           >
             <AppIcon name="keyboard_arrow_down" size={18} />
           </button>
@@ -389,7 +389,7 @@ export default function WebviewFindBar({
             onClick={() => closeFindBar(true)}
             title="关闭查找 (Esc)"
             aria-label="关闭查找"
-            className="w-7 h-7 flex items-center justify-center rounded-lg text-text-secondary hover:bg-gray-100 hover:text-text-primary transition-colors dark:hover:bg-white/10"
+            className="w-7 h-7 flex items-center justify-center rounded-lg text-fg-muted hover:bg-surface-hover hover:text-fg-primary transition-colors"
           >
             <AppIcon name="close" size={18} />
           </button>

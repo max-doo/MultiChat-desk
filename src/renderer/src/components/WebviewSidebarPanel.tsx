@@ -54,7 +54,7 @@ export default function WebviewSidebarPanel({
     <>
       {isOpen && (
         <div
-          className="w-1 shrink-0 bg-gray-200 hover:bg-blue-300 cursor-col-resize select-none dark:bg-white/10 dark:hover:bg-blue-500/60"
+          className="w-1 shrink-0 bg-surface-active hover:bg-primary/50 cursor-col-resize select-none"
           onPointerDown={onPointerDownResize}
           onPointerMove={onPointerMoveResize}
           onPointerUp={onPointerUpResize}
@@ -63,13 +63,13 @@ export default function WebviewSidebarPanel({
         />
       )}
       <div
-        className={`h-full min-w-0 shrink-0 ${isOpen ? 'border-l border-gray-200 dark:border-white/10' : 'hidden'}`}
+        className={`h-full min-w-0 shrink-0 ${isOpen ? 'border-l border-border-subtle' : 'hidden'}`}
         style={isOpen ? { width, maxWidth: 'calc(100% - 324px)' } : undefined}
       >
         {/* 副模型区域 */}
         <div className="h-full relative" style={{ display: mode === 'model' ? 'block' : 'none' }}>
           {sidebarError && (
-            <div className="absolute right-2 top-14 z-30 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900 flex items-center gap-2 shadow-sm dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
+            <div className="absolute right-2 top-14 z-30 rounded-lg bg-warning/10 border border-warning/30 px-3 py-2 text-xs text-warning flex items-center gap-2 shadow-sm">
               <span>{sidebarError}</span>
               <button type="button" onClick={onClearError} className="underline">
                 重试
@@ -100,7 +100,7 @@ export default function WebviewSidebarPanel({
                     <button
                       type="button"
                       onClick={onClose}
-                      className="w-7 h-7 rounded-full text-text-secondary hover:text-red-500 hover:bg-red-50 flex items-center justify-center transition-colors dark:hover:bg-red-500/15 dark:hover:text-red-300"
+                      className="w-7 h-7 rounded-full text-fg-muted hover:text-danger hover:bg-danger/10 flex items-center justify-center transition-colors"
                       title="收起侧边栏"
                       aria-label="收起侧边栏"
                     >

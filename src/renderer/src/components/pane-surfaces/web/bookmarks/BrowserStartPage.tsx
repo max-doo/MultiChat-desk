@@ -113,7 +113,7 @@ function BookmarkIconContextMenu({
   }, [onClose])
 
   const itemClass =
-    'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-text-primary transition-colors hover:bg-black/[0.05] disabled:cursor-default disabled:opacity-45 dark:hover:bg-white/[0.07]'
+    'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-fg-primary transition-colors hover:bg-surface-hover disabled:cursor-default disabled:opacity-45'
 
   return createPortal(
     <div
@@ -131,7 +131,7 @@ function BookmarkIconContextMenu({
           onOpen(false)
         }}
       >
-        <AppIcon name="link" size={15} className="shrink-0 text-text-secondary" />
+        <AppIcon name="link" size={15} className="shrink-0 text-fg-muted" />
         <span className="flex-1">在当前页打开</span>
       </button>
       <button
@@ -142,10 +142,10 @@ function BookmarkIconContextMenu({
           onOpen(true)
         }}
       >
-        <AppIcon name="open_in_new" size={15} className="shrink-0 text-text-secondary" />
+        <AppIcon name="open_in_new" size={15} className="shrink-0 text-fg-muted" />
         <span className="flex-1">在新标签页打开</span>
       </button>
-      <div className="my-1 h-px bg-black/[0.06] dark:bg-white/[0.08]" />
+      <div className="my-1 h-px bg-surface-hover" />
 
       {target.kind === 'bookmark' ? (
         <>
@@ -158,7 +158,7 @@ function BookmarkIconContextMenu({
               onPin()
             }}
           >
-            <AppIcon name="push_pin" size={15} className="shrink-0 text-text-secondary" />
+            <AppIcon name="push_pin" size={15} className="shrink-0 text-fg-muted" />
             <span className="flex-1">
               {target.pinned ? '已在常用访问中' : '固定到常用访问'}
             </span>
@@ -171,13 +171,13 @@ function BookmarkIconContextMenu({
               onRename()
             }}
           >
-            <AppIcon name="edit" size={15} className="shrink-0 text-text-secondary" />
+            <AppIcon name="edit" size={15} className="shrink-0 text-fg-muted" />
             <span className="flex-1">重命名</span>
           </button>
-          <div className="my-1 h-px bg-black/[0.06] dark:bg-white/[0.08]" />
+          <div className="my-1 h-px bg-surface-hover" />
           <button
             type="button"
-            className={`${itemClass} text-rose-600 hover:bg-rose-500/10 dark:text-rose-400`}
+            className={`${itemClass} text-danger hover:bg-danger/10`}
             onClick={() => {
               onClose()
               onDelete()
@@ -190,7 +190,7 @@ function BookmarkIconContextMenu({
       ) : (
         <button
           type="button"
-          className={`${itemClass} text-rose-600 hover:bg-rose-500/10 dark:text-rose-400`}
+          className={`${itemClass} text-danger hover:bg-danger/10`}
           onClick={() => {
             onClose()
             onRemoveShortcut()
@@ -232,7 +232,7 @@ function SearchEngineSwitch({
             } ${
               selected
                 ? 'bg-primary-fill/10 text-primary'
-                : 'text-gray-400 hover:bg-black/[0.04] hover:text-gray-600 dark:hover:bg-white/[0.06] dark:hover:text-gray-200'
+                : 'text-fg-muted hover:bg-surface-subtle hover:text-fg-secondary'
             }`}
           >
             {SEARCH_ENGINE_LOGOS[key] && (
@@ -264,7 +264,7 @@ function StartPageFaviconBadge({
 }): JSX.Element {
   return (
     <span
-      className={`flex items-center justify-center rounded-full border border-white/85 bg-white/75 shadow-sm ring-1 ring-black/[0.04] transition-all group-hover:-translate-y-0.5 group-hover:bg-white/95 group-hover:shadow-md group-focus-within:ring-2 group-focus-within:ring-primary/40 dark:border-white/10 dark:bg-white/[0.08] dark:ring-0 dark:group-hover:bg-white/[0.14] ${
+      className={`flex items-center justify-center rounded-full border border-border-subtle bg-surface-elevated shadow-sm ring-1 ring-border-subtle transition-all group-hover:-translate-y-0.5 group-hover:bg-surface-solid group-hover:shadow-md group-focus-within:ring-2 group-focus-within:ring-primary/40 ${
         compact ? 'h-9 w-9' : 'h-10 w-10'
       }`}
     >
@@ -272,7 +272,7 @@ function StartPageFaviconBadge({
         url={url}
         favicon={favicon}
         title={title}
-        className={`rounded-lg bg-transparent p-0 text-text-primary dark:text-gray-200 ${
+        className={`rounded-lg bg-transparent p-0 text-fg-primary ${
           compact ? 'h-5 w-5' : 'h-6 w-6'
         }`}
       />
@@ -316,7 +316,7 @@ function ShortcutTile({
           compact={compact}
         />
         <span
-          className={`block truncate text-center text-label text-gray-700 transition-colors group-hover:text-gray-900 dark:text-gray-300 dark:group-hover:text-white ${
+          className={`block truncate text-center text-label text-fg-secondary transition-colors group-hover:text-fg-primary ${
             compact ? 'w-16' : 'w-20'
           }`}
         >
@@ -327,7 +327,7 @@ function ShortcutTile({
         type="button"
         onClick={onRemove}
         title="从常用访问中移除"
-        className={`absolute top-0 flex h-5 w-5 items-center justify-center rounded-full border border-black/5 bg-white text-text-secondary opacity-0 shadow-sm transition-opacity hover:text-rose-500 group-hover:opacity-100 group-focus-within:opacity-100 dark:border-white/10 dark:bg-gray-800 ${
+        className={`absolute top-0 flex h-5 w-5 items-center justify-center rounded-full border border-border-subtle bg-surface-solid text-fg-muted opacity-0 shadow-sm transition-opacity hover:text-danger group-hover:opacity-100 group-focus-within:opacity-100 ${
           compact ? 'right-0' : 'right-2'
         }`}
       >
@@ -348,12 +348,12 @@ function AddShortcutTile({
     <button
       type="button"
       onClick={onClick}
-      className={`group flex flex-col items-center gap-1.5 text-text-secondary transition-colors hover:text-primary focus-visible:outline-none ${
+      className={`group flex flex-col items-center gap-1.5 text-fg-muted transition-colors hover:text-primary focus-visible:outline-none ${
         compact ? 'w-16' : 'w-20'
       }`}
     >
       <span
-        className={`flex items-center justify-center rounded-full border border-dashed border-black/15 bg-white/45 transition-colors group-hover:border-primary/40 group-hover:bg-white/80 group-focus-visible:ring-2 group-focus-visible:ring-primary/30 dark:border-white/20 dark:bg-white/[0.04] dark:group-hover:bg-white/10 ${
+        className={`flex items-center justify-center rounded-full border border-dashed border-border-strong bg-surface-subtle transition-colors group-hover:border-primary/40 group-hover:bg-surface-panel group-focus-visible:ring-2 group-focus-visible:ring-primary/30 ${
           compact ? 'h-9 w-9' : 'h-10 w-10'
         }`}
       >
@@ -383,25 +383,25 @@ function BookmarkGroupCard({
   const pathLabel = group.path.slice(1, -1).join(' / ')
 
   return (
-    <section className="border-b border-black/[0.05] pb-5 last:border-0 last:pb-0 dark:border-white/[0.07]">
+    <section className="border-b border-border-subtle pb-5 last:border-0 last:pb-0">
       <button
         type="button"
         onClick={() => setCollapsed((value) => !value)}
         className="flex w-full items-center gap-2 px-0.5 py-1.5 text-left"
       >
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-body font-medium text-text-primary">
+          <span className="block truncate text-body font-medium text-fg-primary">
             {group.title}
           </span>
           {pathLabel && (
-            <span className="block truncate text-caption text-text-secondary">{pathLabel}</span>
+            <span className="block truncate text-caption text-fg-muted">{pathLabel}</span>
           )}
         </span>
-        <span className="text-caption tabular-nums text-text-secondary">{group.links.length}</span>
+        <span className="text-caption tabular-nums text-fg-muted">{group.links.length}</span>
         <AppIcon
           name={collapsed ? 'chevron_right' : 'expand_more'}
           size={14}
-          className="text-gray-400"
+          className="text-fg-muted"
         />
       </button>
 
@@ -437,7 +437,7 @@ function BookmarkGroupCard({
         <button
           type="button"
           onClick={() => setExpanded((value) => !value)}
-          className="mt-1 w-full rounded-lg py-1 text-caption text-text-secondary transition-colors hover:bg-white/50 hover:text-text-primary dark:hover:bg-white/[0.05]"
+          className="mt-1 w-full rounded-lg py-1 text-caption text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary"
         >
           {expanded ? '收起' : `显示更多 ${group.links.length - 6} 条`}
         </button>
@@ -484,7 +484,7 @@ function BookmarkLinkRow({
           compact={compact}
         />
         <span
-          className={`block truncate text-center text-label text-gray-700 transition-colors group-hover:text-gray-900 dark:text-gray-300 dark:group-hover:text-white ${
+          className={`block truncate text-center text-label text-fg-secondary transition-colors group-hover:text-fg-primary ${
             compact ? 'w-16' : 'w-20'
           }`}
         >
@@ -496,10 +496,10 @@ function BookmarkLinkRow({
         onClick={onPin}
         disabled={pinned}
         title={pinned ? '已在常用访问中' : '添加到常用访问'}
-        className={`absolute top-0 flex h-5 w-5 items-center justify-center rounded-full border border-black/5 bg-white shadow-sm transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 dark:border-white/10 dark:bg-gray-800 ${
+        className={`absolute top-0 flex h-5 w-5 items-center justify-center rounded-full border border-border-subtle bg-surface-solid shadow-sm transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 ${
           pinned
             ? 'text-primary opacity-0'
-            : 'text-text-secondary opacity-0 hover:text-text-primary'
+            : 'text-fg-muted opacity-0 hover:text-fg-primary'
         } ${compact ? 'right-0' : 'right-2'}`}
       >
         <AppIcon name="push_pin" size={12} />
@@ -577,16 +577,16 @@ export function BrowserStartPage({
 
           <div
             ref={searchPillRef}
-            className={`mt-2.5 flex items-center rounded-full border bg-white/85 transition-all focus-within:border-primary/70 focus-within:bg-white focus-within:ring-4 focus-within:ring-primary/15 dark:border-white/10 dark:bg-white/[0.07] dark:focus-within:bg-gray-800 ${
+            className={`mt-2.5 flex items-center rounded-full border border-border-subtle bg-surface-input transition-all focus-within:border-primary/70 focus-within:bg-surface-solid focus-within:ring-4 focus-within:ring-primary/15 ${
               compact
-                ? 'h-10 gap-2 border-slate-200 px-4 dark:border-white/10'
-                : 'h-14 gap-3 border-white px-6 shadow-[0_1px_2px_rgba(38, 38, 38,0.06),0_6px_20px_-6px_rgba(59,130,246,0.22)]'
+                ? 'h-10 gap-2 border-border-subtle px-4'
+                : 'h-14 gap-3 border-border-subtle px-6 shadow-float'
             }`}
           >
             <AppIcon
               name="search"
               size={compact ? 16 : 20}
-              className="shrink-0 text-gray-400"
+              className="shrink-0 text-fg-muted"
             />
             <input
               ref={omnibox.inputRef}
@@ -594,7 +594,7 @@ export function BrowserStartPage({
               placeholder="输入网址或搜索"
               spellCheck={false}
               {...omnibox.inputProps}
-              className={`min-w-0 flex-1 bg-transparent text-gray-800 focus:outline-none dark:text-gray-200 ${
+              className={`min-w-0 flex-1 bg-transparent text-fg-primary focus:outline-none ${
                 compact ? 'text-body' : 'text-body-lg'
               }`}
             />
@@ -629,7 +629,7 @@ export function BrowserStartPage({
               <button
                 type="button"
                 onClick={() => setShowAllShortcuts((value) => !value)}
-                className="mt-2 w-full rounded-lg py-1 text-caption text-text-secondary hover:bg-white/50 hover:text-text-primary dark:hover:bg-white/[0.05]"
+                className="mt-2 w-full rounded-lg py-1 text-caption text-fg-muted hover:bg-surface-hover hover:text-fg-primary"
               >
                 {showAllShortcuts ? '收起' : `显示全部 ${shortcuts.length} 个`}
               </button>
@@ -638,11 +638,11 @@ export function BrowserStartPage({
 
           <section className={compact ? 'mt-6' : 'mt-9'}>
             <div className="mb-2.5 px-0.5">
-              <h2 className="text-label font-semibold text-gray-600 dark:text-gray-300">书签</h2>
+              <h2 className="text-label font-semibold text-fg-secondary">书签</h2>
             </div>
 
             {loading && !document && (
-              <div className="flex items-center justify-center gap-2 rounded-xl border border-white/80 bg-white/55 py-8 text-body text-text-secondary dark:border-white/10 dark:bg-white/[0.04]">
+              <div className="flex items-center justify-center gap-2 rounded-xl border border-border-subtle bg-surface-subtle py-8 text-body text-fg-muted">
                 <AppIcon name="progress_activity" size={16} className="animate-spin" />
                 正在读取书签
               </div>
@@ -652,7 +652,7 @@ export function BrowserStartPage({
               <button
                 type="button"
                 onClick={() => setImportOpen(true)}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-black/10 bg-white/40 px-4 py-8 text-body text-text-secondary transition-colors hover:border-primary/30 hover:bg-white/65 hover:text-primary dark:border-white/10 dark:bg-white/[0.03] dark:hover:bg-white/[0.06]"
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border-subtle bg-surface-subtle px-4 py-8 text-body text-fg-muted transition-colors hover:border-primary/30 hover:bg-surface-hover hover:text-primary"
               >
                 <AppIcon name="upload" size={16} />
                 从 Chrome 或 Edge 导入书签
@@ -679,7 +679,7 @@ export function BrowserStartPage({
               <button
                 type="button"
                 onClick={() => setShowAllGroups((value) => !value)}
-                className="mt-2 w-full rounded-lg py-1 text-caption text-text-secondary hover:bg-white/50 hover:text-text-primary dark:hover:bg-white/[0.05]"
+                className="mt-2 w-full rounded-lg py-1 text-caption text-fg-muted hover:bg-surface-hover hover:text-fg-primary"
               >
                 {showAllGroups ? '收起' : `显示全部 ${groups.length} 个文件夹`}
               </button>
@@ -687,7 +687,7 @@ export function BrowserStartPage({
           </section>
 
           {error && (
-            <div className="mt-3 flex items-start gap-2 rounded-lg bg-rose-500/10 px-3 py-2 text-caption text-rose-600 dark:text-rose-300">
+            <div className="mt-3 flex items-start gap-2 rounded-lg bg-danger/10 px-3 py-2 text-caption text-danger">
               <span className="min-w-0 flex-1">{error}</span>
               <button type="button" onClick={clearError} title="关闭">
                 <AppIcon name="close" size={12} />

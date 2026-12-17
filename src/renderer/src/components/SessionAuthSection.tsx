@@ -8,10 +8,10 @@ interface FeedbackState {
 }
 
 const secondaryBtnClass =
-  'flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3.5 text-body font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50 dark:border-white/10 dark:bg-white/5'
+  'flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-subtle px-3.5 text-body font-medium text-fg-primary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50'
 
 const smallSecondaryBtnClass =
-  'flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3 text-label font-medium text-text-secondary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50 dark:border-white/10 dark:bg-white/5'
+  'flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-subtle px-3 text-label font-medium text-fg-muted transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50'
 
 function FeedbackBanner({
   feedback,
@@ -22,10 +22,10 @@ function FeedbackBanner({
 }): JSX.Element {
   const toneClass =
     feedback.tone === 'error'
-      ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300'
+      ? 'border-danger/30 bg-danger/10 text-danger'
       : feedback.tone === 'success'
-        ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300'
-        : 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300'
+        ? 'border-success/30 bg-success/10 text-success'
+        : 'border-info/30 bg-info/10 text-info'
 
   const iconName = feedback.tone === 'error' ? 'error' : 'check_circle'
 
@@ -221,12 +221,12 @@ export default function SessionAuthSection(): JSX.Element {
         className="flex w-full items-center justify-between gap-4 text-left"
       >
         <div className="min-w-0">
-          <div className="text-body font-medium text-text-primary">登录异常排错</div>
-          <div className="mt-0.5 text-caption text-text-secondary">
+          <div className="text-body font-medium text-fg-primary">登录异常排错</div>
+          <div className="mt-0.5 text-caption text-fg-muted">
             外部浏览器同步、Cookie 导入与清除 Google 登录态
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1 text-label text-text-secondary">
+        <div className="flex shrink-0 items-center gap-1 text-label text-fg-muted">
           <span>{expanded ? '收起' : '展开'}</span>
           <AppIcon
             name="expand_more"
@@ -237,13 +237,13 @@ export default function SessionAuthSection(): JSX.Element {
       </button>
 
       {expanded && (
-        <div className="mt-4 space-y-4 border-t border-black/5 pt-4 dark:border-white/5">
+        <div className="mt-4 space-y-4 border-t border-border-subtle pt-4">
           {/* Block 1: 系统浏览器登录并自动同步 + Google 登录态清理 */}
           <div className="space-y-3">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
-                <div className="text-body font-medium text-text-primary">系统浏览器登录并自动同步</div>
-                <div className="mt-0.5 text-caption text-text-secondary">
+                <div className="text-body font-medium text-fg-primary">系统浏览器登录并自动同步</div>
+                <div className="mt-0.5 text-caption text-fg-muted">
                   仅当应用内登录触发风控拦截时作为兜底，拉起本机 Chrome / Edge 独立窗口完成 Google 登录，关闭浏览器后自动读取 Cookie 同步到应用（不影响日常浏览器数据与其他平台）
                 </div>
               </div>
@@ -255,7 +255,7 @@ export default function SessionAuthSection(): JSX.Element {
                   onClick={() => {
                     void handleFinishExternalLogin()
                   }}
-                  className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary-fill px-3.5 text-body font-medium text-white transition-opacity hover:opacity-90"
+                  className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary-fill px-3.5 text-body font-medium text-on-fill transition-opacity hover:opacity-90"
                 >
                   <AppIcon name="refresh" size={14} />
                   <span>我已登录，立即同步</span>
@@ -291,14 +291,14 @@ export default function SessionAuthSection(): JSX.Element {
             )}
             {confirmingClearGoogle ? (
               <div className="flex items-center gap-1.5">
-                <span className="text-caption text-rose-600 dark:text-rose-300">确认清除？</span>
+                <span className="text-caption text-danger">确认清除？</span>
                 <button
                   type="button"
                   disabled={clearingGoogle}
                   onClick={() => {
                     void handleConfirmClearGoogle()
                   }}
-                  className="h-9 rounded-lg bg-red-600 px-3 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                  className="h-9 rounded-lg bg-danger-fill px-3 text-body font-medium text-on-fill transition-opacity hover:opacity-90 disabled:opacity-50"
                 >
                   {clearingGoogle ? '清除中…' : '确认'}
                 </button>
@@ -306,7 +306,7 @@ export default function SessionAuthSection(): JSX.Element {
                   type="button"
                   disabled={clearingGoogle}
                   onClick={() => setConfirmingClearGoogle(false)}
-                  className="h-9 rounded-lg border border-gray-200 bg-sidebar px-3 text-body text-text-secondary transition-colors hover:bg-gray-100 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
+                  className="h-9 rounded-lg border border-border-subtle bg-surface-subtle px-3 text-body text-fg-muted transition-colors hover:bg-surface-hover"
                 >
                   取消
                 </button>
@@ -351,13 +351,13 @@ export default function SessionAuthSection(): JSX.Element {
         )}
       </div>
 
-      <div className="border-t border-black/5 dark:border-white/5" />
+      <div className="border-t border-border-subtle" />
 
       {/* Block 2: 外部浏览器 Cookie JSON 导入 */}
       <div className="space-y-3">
         <div className="min-w-0">
-          <div className="text-body font-medium text-text-primary">导入外部浏览器 Cookie（JSON）</div>
-          <div className="mt-0.5 text-caption text-text-secondary">
+          <div className="text-body font-medium text-fg-primary">导入外部浏览器 Cookie（JSON）</div>
+          <div className="mt-0.5 text-caption text-fg-muted">
             在 Chrome / Edge 登录目标站点（如 gemini.google.com）后，通过 Cookie-Editor 等插件导出 JSON 粘贴到下方即可复用登录态。Cookie 仅写入本地会话，不会上传或记录日志。
           </div>
         </div>
@@ -370,7 +370,7 @@ export default function SessionAuthSection(): JSX.Element {
           spellCheck={false}
           autoComplete="off"
           disabled={importingCookies}
-          className="w-full resize-y rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-2 font-mono text-label text-text-primary placeholder:text-text-secondary/60 focus:border-primary focus:bg-white focus:outline-none disabled:opacity-50 dark:border-slate-700/80 dark:bg-slate-800/50 dark:focus:bg-slate-800"
+          className="w-full resize-y rounded-lg border border-border-subtle bg-surface-subtle px-2.5 py-2 font-mono text-label text-fg-primary placeholder:text-fg-muted/60 focus:border-primary focus:bg-surface-solid focus:outline-none disabled:opacity-50"
         />
 
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -408,7 +408,7 @@ export default function SessionAuthSection(): JSX.Element {
             onClick={() => {
               void handleImportCookies()
             }}
-            className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary-fill px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary-fill px-4 text-body font-medium text-on-fill transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <AppIcon name="upload" size={14} />
             <span>{importingCookies ? '导入中…' : '导入 Cookie'}</span>

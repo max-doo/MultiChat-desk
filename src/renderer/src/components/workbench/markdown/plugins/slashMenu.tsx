@@ -134,7 +134,7 @@ export function buildSlashMenuItems(
       ...item,
       title: override.title,
       aliases: override.keywords,
-      icon: <AppIcon name={override.icon} size={18} className="text-text-secondary shrink-0" />
+      icon: <AppIcon name={override.icon} size={18} className="text-fg-muted shrink-0" />
     }
     if (item.key === 'table') {
       // 表格语义：3×3 且首行为表头（BN 默认 2×3 无表头——覆盖点击行为对齐）
@@ -162,7 +162,7 @@ export function buildSlashMenuItems(
     key: 'callout',
     title: '高亮块',
     aliases: ['callout', 'alert', 'note', 'highlight', '高亮', '高亮块', '提示', '警告', '注意'],
-    icon: <AppIcon name="info" size={18} className="text-text-secondary shrink-0" />,
+    icon: <AppIcon name="info" size={18} className="text-fg-muted shrink-0" />,
     group: result[0]?.group,
     onItemClick: () => {
       insertOrUpdateBlockForSlashMenu(editor as never, {
@@ -175,7 +175,7 @@ export function buildSlashMenuItems(
     key: 'equation_block',
     title: '公式块',
     aliases: ['equation', 'formula', 'latex', 'katex', 'math', '公式', '数学'],
-    icon: <AppIcon name="function" size={18} className="text-text-secondary shrink-0" />,
+    icon: <AppIcon name="function" size={18} className="text-fg-muted shrink-0" />,
     group: result[0]?.group,
     onItemClick: onEquationPick
   })
@@ -195,7 +195,7 @@ export function SlashMenuBody({ items, selectedIndex, onItemClick }: SuggestionM
       className="md-solid-menu min-w-[220px] max-w-[300px] max-h-[320px] overflow-y-auto rounded-xl p-1.5 select-none context-menu-animate"
     >
       {items.length === 0 ? (
-        <div className="py-6 text-center text-label text-text-secondary">未找到匹配项</div>
+        <div className="py-6 text-center text-label text-fg-muted">未找到匹配项</div>
       ) : (
         items.map((item, index) => {
           const active = index === selectedIndex
@@ -210,7 +210,7 @@ export function SlashMenuBody({ items, selectedIndex, onItemClick }: SuggestionM
               className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
                 active
                   ? 'bg-primary-fill/10 text-primary'
-                  : 'text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10'
+                  : 'text-fg-primary hover:bg-surface-hover'
               }`}
             >
               {item.icon}
@@ -653,7 +653,7 @@ function BlockActionMenu({
   }, [onClose, handleRef])
 
   const rowClass =
-    'w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left text-body text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10 transition-colors'
+    'w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left text-body text-fg-primary hover:bg-surface-hover transition-colors'
 
   const runAndClose = (action: () => void) => () => {
     action()
@@ -685,7 +685,7 @@ function BlockActionMenu({
       >
         {convertible && (
           /* 5 列 grid 自然流成两行（9 项 → 上行 5 / 下行 4），图标+文字组合保持可扫读 */
-          <div className="grid grid-cols-5 gap-1 pb-1.5 mb-1.5 border-b border-black/5 reader-dark:border-white/10" onMouseEnter={dismissSubmenu}>
+          <div className="grid grid-cols-5 gap-1 pb-1.5 mb-1.5 border-b border-border-subtle" onMouseEnter={dismissSubmenu}>
           {BLOCK_CONVERSIONS.map((item) => {
             const active = item.key === currentKey
             return (
@@ -698,7 +698,7 @@ function BlockActionMenu({
                 className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-lg transition-colors ${
                   active
                     ? 'bg-primary-fill/10 text-primary'
-                    : 'text-text-secondary hover:bg-black/5 reader-dark:hover:bg-white/10 hover:text-text-primary'
+                    : 'text-fg-muted hover:bg-surface-hover hover:text-fg-primary'
                 }`}
               >
                 {item.icon && <AppIcon name={item.icon} size={17} />}
@@ -711,7 +711,7 @@ function BlockActionMenu({
       {/* AI 功能区：整块内容作为输入，平铺在复制/剪切/删除之前（对齐划词右键菜单项集） */}
       {aiEntries && aiEntries.length > 0 && (
         <>
-          {convertible && <div className="my-1 border-t border-black/5 reader-dark:border-white/10" />}
+          {convertible && <div className="my-1 border-t border-border-subtle" />}
           {aiEntries.map((item) => {
             // 自由工作台多目标：hover 展开二级目标菜单（点击不直接执行，避免目标歧义）；
             // 单/零目标或 legacy：点击直走 onSelectAi。判定在事件时实时取数（布局可变）。
@@ -721,7 +721,7 @@ function BlockActionMenu({
                 key={item.action}
                 type="button"
                 role="menuitem"
-                className={`${rowClass} ${aiSubmenu?.action === item.action ? 'bg-black/5 reader-dark:bg-white/10' : ''}`}
+                className={`${rowClass} ${aiSubmenu?.action === item.action ? 'bg-surface-hover' : ''}`}
                 onMouseEnter={(event) => {
                   if (!companion) return
                   const targets = companion.getTargets()
@@ -746,34 +746,34 @@ function BlockActionMenu({
                   if (companion.resolveAction(item.action, text)) onClose()
                 }}
               >
-                <AppIcon name={item.icon} size={16} className={item.color ?? 'text-text-secondary'} />
+                <AppIcon name={item.icon} size={16} className={item.color ?? 'text-fg-muted'} />
                 <span className="flex-1">{item.label}</span>
-                {multiTarget && <AppIcon name="chevron_right" size={13} className="text-text-secondary shrink-0" />}
+                {multiTarget && <AppIcon name="chevron_right" size={13} className="text-fg-muted shrink-0" />}
               </button>
             )
           })}
-          <div className="my-1 border-t border-black/5 reader-dark:border-white/10" />
+          <div className="my-1 border-t border-border-subtle" />
         </>
       )}
         <button type="button" role="menuitem" className={rowClass} onClick={runAndClose(onCopy)} onMouseEnter={dismissSubmenu}>
-          <AppIcon name="content_copy" size={16} className="text-text-secondary" />
+          <AppIcon name="content_copy" size={16} className="text-fg-muted" />
           <span className="flex-1">复制</span>
         </button>
         <button type="button" role="menuitem" className={rowClass} onClick={runAndClose(onCut)} onMouseEnter={dismissSubmenu}>
-          <AppIcon name="content_cut" size={16} className="text-text-secondary" />
+          <AppIcon name="content_cut" size={16} className="text-fg-muted" />
           <span className="flex-1">剪切</span>
         </button>
         <button type="button" role="menuitem" className={rowClass} onClick={runAndClose(onDelete)} onMouseEnter={dismissSubmenu}>
-          <AppIcon name="delete" size={16} className="text-text-secondary" />
+          <AppIcon name="delete" size={16} className="text-fg-muted" />
           <span className="flex-1">删除</span>
         </button>
-        <div className="my-1 border-t border-black/5 reader-dark:border-white/10" />
+        <div className="my-1 border-t border-border-subtle" />
         <button type="button" role="menuitem" className={rowClass} onClick={runAndClose(() => onInsert(true))} onMouseEnter={dismissSubmenu}>
-          <AppIcon name="arrow_up_to_line" size={16} className="text-text-secondary" />
+          <AppIcon name="arrow_up_to_line" size={16} className="text-fg-muted" />
           <span className="flex-1">在上方添加块</span>
         </button>
         <button type="button" role="menuitem" className={rowClass} onClick={runAndClose(() => onInsert(false))} onMouseEnter={dismissSubmenu}>
-          <AppIcon name="arrow_down_to_line" size={16} className="text-text-secondary" />
+          <AppIcon name="arrow_down_to_line" size={16} className="text-fg-muted" />
           <span className="flex-1">在下方添加块</span>
         </button>
       </div>
@@ -794,7 +794,7 @@ function BlockActionMenu({
                 key={target.paneId}
                 type="button"
                 role="menuitem"
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-black/5 reader-dark:hover:bg-white/10 transition-colors"
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-surface-hover transition-colors"
                 onMouseEnter={() => companion?.hoverPane?.(target.paneId)}
                 onMouseLeave={() => companion?.hoverPane?.(null)}
                 onClick={() => {
@@ -806,23 +806,23 @@ function BlockActionMenu({
                 {target.logo ? (
                   <img src={target.logo} alt="" className="w-4 h-4 rounded object-contain shrink-0" />
                 ) : (
-                  <span className="w-4 h-4 rounded bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                  <span className="w-4 h-4 rounded bg-accent-indigo-fill text-on-fill flex items-center justify-center shrink-0">
                     <AppIcon name="smart_toy" size={10} />
                   </span>
                 )}
                 <span className="min-w-0 flex-1">
-                  <span className="block text-label font-medium text-text-primary truncate">{target.label}</span>
-                  <span className="block text-caption text-text-secondary truncate">{target.sublabel}</span>
+                  <span className="block text-label font-medium text-fg-primary truncate">{target.label}</span>
+                  <span className="block text-caption text-fg-muted truncate">{target.sublabel}</span>
                 </span>
               </button>
             ))}
             {companion?.fillUnified && aiSubmenu.targets.filter((t) => t.kind === 'ai').length >= 2 && (
               <>
-                <div className="my-1 border-t border-black/5 reader-dark:border-white/10" />
+                <div className="my-1 border-t border-border-subtle" />
                 <button
                   type="button"
                   role="menuitem"
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-primary hover:bg-black/5 reader-dark:hover:bg-white/10 transition-colors"
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-primary hover:bg-surface-hover transition-colors"
                   onClick={() => {
                     const text = getAiText?.() ?? ''
                     if (text) companion.fillUnified?.(aiSubmenu.action, text)
@@ -986,8 +986,8 @@ function MarkdownSideMenu(): JSX.Element | null {
         data-mc-block-id={block.id ?? ''}
         className={`h-6 flex items-center rounded-md border shadow-sm backdrop-blur-sm transition-colors select-none ${
           menuOpen
-            ? 'border-black/[0.16] bg-black/[0.06] reader-dark:border-white/25 reader-dark:bg-white/10'
-            : 'border-black/[0.08] bg-white/90 hover:border-black/[0.14] hover:bg-white reader-dark:border-white/10 reader-dark:bg-gray-800/90 reader-dark:hover:border-white/20 reader-dark:hover:bg-gray-800'
+            ? 'border-border-strong bg-surface-hover'
+            : 'border-border-subtle bg-surface-panel hover:border-border-strong hover:bg-surface-solid'
         } cursor-grab active:cursor-grabbing`}
         onClick={() => {
           if (menuOpen) {
@@ -1026,7 +1026,7 @@ function MarkdownSideMenu(): JSX.Element | null {
           </span>
         )}
         <div
-          className="w-5 h-6 flex items-center justify-center cursor-grab active:cursor-grabbing text-text-secondary hover:text-text-primary transition-colors"
+          className="w-5 h-6 flex items-center justify-center cursor-grab active:cursor-grabbing text-fg-muted hover:text-fg-primary transition-colors"
         >
           <AppIcon name="drag_indicator" size={18} />
         </div>

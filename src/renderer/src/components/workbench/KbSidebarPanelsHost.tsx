@@ -92,16 +92,15 @@ function KbPanelShell({
   // 位置态变化只换 props 引用，不触碰 React key——实例节点保持原位。
   const isPrimaryPos = pos === 'primary'
   const isSecondaryPos = pos === 'secondary-active' || pos === 'secondary-inactive' || pos === 'secondary-collapsed'
-  const darkChrome = panel.kind === 'terminal'
   const headerLeading = useMemo(
-    () => (isPrimaryPos ? <KbPanelBadge panel={panel} darkChrome={darkChrome} /> : undefined),
-    [isPrimaryPos, panel, darkChrome]
+    () => (isPrimaryPos ? <KbPanelBadge panel={panel} /> : undefined),
+    [isPrimaryPos, panel]
   )
   const headerActions = useMemo(() => {
-    if (isPrimaryPos) return <KbPrimaryPanelActions darkChrome={darkChrome} />
-    if (isSecondaryPos) return <KbSecondaryPanelActions panelId={panel.id} darkChrome={darkChrome} />
+    if (isPrimaryPos) return <KbPrimaryPanelActions />
+    if (isSecondaryPos) return <KbSecondaryPanelActions panelId={panel.id} />
     return undefined
-  }, [isPrimaryPos, isSecondaryPos, panel.id, darkChrome])
+  }, [isPrimaryPos, isSecondaryPos, panel.id])
 
   const content = useMemo(() => {
     switch (panel.kind) {
@@ -239,7 +238,7 @@ function KbSidebarPanelsHostInner({
       {/* 主栏空态引导：无当前面板时占位（该节点非面板实例，重建无成本） */}
       {emptyPrimary && (
         <div
-          className="absolute flex flex-col items-center justify-center gap-2 text-gray-300 dark:text-gray-600 bg-white dark:bg-gray-900"
+          className="absolute flex flex-col items-center justify-center gap-2 text-fg-disabled bg-surface-solid"
           style={{ left: 0, top: 0, width: effectivePrimaryWidth, bottom: 0 }}
         >
           <CustomDropdown
@@ -248,7 +247,7 @@ function KbSidebarPanelsHostInner({
             className="relative"
             dropdownWidth="w-56"
             hideArrow
-            buttonClassName="flex flex-col items-center gap-2 px-4 py-3 rounded-xl text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors"
+            buttonClassName="flex flex-col items-center gap-2 px-4 py-3 rounded-xl text-fg-muted hover:text-fg-secondary hover:bg-surface-hover transition-colors"
             renderButton={() => (
               <>
                 <AppIcon name="view_column_2" size={26} />
@@ -270,7 +269,7 @@ function KbSidebarPanelsHostInner({
           title="拖拽调节主/副栏宽度"
         >
           <div
-            className={`absolute inset-y-0 left-1/2 -translate-x-1/2 w-px transition-colors group-hover:bg-blue-500/40 ${isDraggingInner ? 'bg-primary-fill/60' : 'bg-black/[0.12] dark:bg-white/[0.14]'}`}
+            className={`absolute inset-y-0 left-1/2 -translate-x-1/2 w-px transition-colors group-hover:bg-info/40 ${isDraggingInner ? 'bg-primary-fill/60' : 'bg-border-subtle'}`}
           />
         </div>
       )}

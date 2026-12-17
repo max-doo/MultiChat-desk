@@ -674,18 +674,18 @@ export default function WorkbenchGitPanel({
       {status?.isRepository && (
         <>
           {status.conflictCount > 0 ? (
-            <span className="text-rose-500">{status.conflictCount} 冲突</span>
+            <span className="text-danger">{status.conflictCount} 冲突</span>
           ) : (
-            changeCount > 0 && <span className="text-amber-500">{changeCount}</span>
+            changeCount > 0 && <span className="text-warning">{changeCount}</span>
           )}
           {status.behind > 0 && (
-            <span className="flex items-center gap-0.5 text-sky-500" title={`落后远程 ${status.behind} 个提交`}>
+            <span className="flex items-center gap-0.5 text-accent-sky" title={`落后远程 ${status.behind} 个提交`}>
               <AppIcon name="arrow_downward" size={12} />
               {status.behind}
             </span>
           )}
           {status.ahead > 0 && (
-            <span className="flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400" title={`领先远程 ${status.ahead} 个提交`}>
+            <span className="flex items-center gap-0.5 text-success" title={`领先远程 ${status.ahead} 个提交`}>
               <AppIcon name="arrow_upward" size={12} />
               {status.ahead}
             </span>
@@ -710,8 +710,8 @@ export default function WorkbenchGitPanel({
           compact ? 'px-2' : 'px-2.5'
         } ${
           isOpen
-            ? 'bg-black/5 text-text-primary dark:bg-white/10'
-            : 'text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/5'
+            ? 'bg-surface-hover text-fg-primary'
+            : 'text-fg-muted hover:bg-surface-subtle hover:text-fg-primary'
         }`}
         title={footerTitle}
       >
@@ -720,7 +720,7 @@ export default function WorkbenchGitPanel({
         {!compact && <span className="max-w-[84px] truncate">{branchLabel}</span>}
         {hasBranchBadge && <span className="flex shrink-0 items-center gap-1">{branchBadge}</span>}
         {hasLargeUntracked && (
-          <span className="shrink-0 text-amber-500" title="有较大的未跟踪文件">
+          <span className="shrink-0 text-warning" title="有较大的未跟踪文件">
             <AppIcon name="warning" size={12} />
           </span>
         )}
@@ -753,7 +753,7 @@ export default function WorkbenchGitPanel({
                     }
                   }}
                   disabled={isGitLoading || isLogLoading}
-                  className="w-6 h-6 flex items-center justify-center rounded-md text-text-secondary hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-40"
+                  className="w-6 h-6 flex items-center justify-center rounded-md text-fg-muted hover:bg-surface-hover disabled:opacity-40"
                   title="刷新"
                 >
                   <AppIcon name="refresh" size={15} className={isGitLoading || isLogLoading ? 'animate-spin' : ''} />
@@ -763,40 +763,40 @@ export default function WorkbenchGitPanel({
           />
 
           {!status ? (
-            <div className="px-3 py-6 text-center text-label text-text-secondary">
+            <div className="px-3 py-6 text-center text-label text-fg-muted">
               {isGitLoading ? '读取中…' : '暂无状态'}
             </div>
           ) : !status.available ? (
-            <div className="px-3 py-5 text-label leading-relaxed text-text-secondary">
+            <div className="px-3 py-5 text-label leading-relaxed text-fg-muted">
               {status.error ?? '未检测到 Git'}
             </div>
           ) : !status.isRepository ? (
             <div className="flex flex-col gap-3 px-3 py-4">
-              <p className="text-label text-text-secondary">当前工作区还不是 Git 仓库</p>
+              <p className="text-label text-fg-muted">当前工作区还不是 Git 仓库</p>
               <button
                 type="button"
                 onClick={() => void handleInit()}
                 disabled={isGitBusy}
-                className="h-8 rounded-lg bg-primary-fill px-3 text-label font-medium text-white hover:bg-primary-fill/90 disabled:opacity-50"
+                className="h-8 rounded-lg bg-primary-fill px-3 text-label font-medium text-on-fill hover:bg-primary-fill/90 disabled:opacity-50"
               >
                 初始化仓库
               </button>
             </div>
           ) : (
             <>
-              <div className="flex shrink-0 border-b border-black/5 px-3 dark:border-white/5">
+              <div className="flex shrink-0 border-b border-border-subtle px-3">
                 <button
                   type="button"
                   onClick={() => setActiveTab('changes')}
                   className={`relative flex items-center gap-1.5 px-3 py-2 text-body transition-colors ${
                     activeTab === 'changes'
                       ? 'font-semibold text-primary'
-                      : 'font-medium text-text-secondary hover:text-text-primary'
+                      : 'font-medium text-fg-muted hover:text-fg-primary'
                   }`}
                 >
                   <span>改动</span>
                   {changeCount > 0 && (
-                    <span className="rounded-full bg-amber-500/15 px-1.5 text-tiny font-medium text-amber-600 dark:text-amber-400">
+                    <span className="rounded-full bg-warning/15 px-1.5 text-tiny font-medium text-warning">
                       {changeCount}
                     </span>
                   )}
@@ -810,7 +810,7 @@ export default function WorkbenchGitPanel({
                   className={`relative flex items-center gap-1.5 px-3 py-2 text-body transition-colors ${
                     activeTab === 'history'
                       ? 'font-semibold text-primary'
-                      : 'font-medium text-text-secondary hover:text-text-primary'
+                      : 'font-medium text-fg-muted hover:text-fg-primary'
                   }`}
                 >
                   <span>历史</span>
@@ -831,7 +831,7 @@ export default function WorkbenchGitPanel({
                     className={`ml-auto flex items-center gap-1 self-center rounded-full px-2 py-0.5 text-caption transition-colors ${
                       legendOpen
                         ? 'bg-primary-fill/10 text-primary'
-                        : 'text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/5'
+                        : 'text-fg-muted hover:bg-surface-subtle hover:text-fg-primary'
                     }`}
                     title="状态符号说明"
                   >
@@ -840,10 +840,10 @@ export default function WorkbenchGitPanel({
                   </button>
                 )}
                 {activeTab === 'history' && (
-                  <div className="ml-auto flex items-center gap-1.5 pr-1 text-caption text-text-secondary/75">
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400 dark:bg-slate-500" />
+                  <div className="ml-auto flex items-center gap-1.5 pr-1 text-caption text-fg-muted/75">
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-fg-subtle" />
                     <span>已推送</span>
-                    <span className="ml-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
+                    <span className="ml-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-warning-fill" />
                     <span>未推送</span>
                   </div>
                 )}
@@ -853,7 +853,7 @@ export default function WorkbenchGitPanel({
                 {activeTab === 'changes' ? (
                   <>
                     {status.merging && (
-                      <div className="mx-3 mt-3 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-label text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                      <div className="mx-3 mt-3 rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-2 text-label text-warning">
                         <div className="flex items-center gap-1.5 font-medium">
                           <AppIcon name="warning" size={14} />
                           <span>合并尚未完成</span>
@@ -867,7 +867,7 @@ export default function WorkbenchGitPanel({
                           type="button"
                           onClick={() => void gitAbortMerge()}
                           disabled={isGitBusy}
-                          className="mt-2 h-7 w-full rounded-md bg-amber-500/90 text-label font-medium text-white hover:bg-amber-500 disabled:opacity-50"
+                          className="mt-2 h-7 w-full rounded-md bg-warning-fill/90 text-label font-medium text-on-fill hover:bg-warning-fill disabled:opacity-50"
                         >
                           撤销本次拉取
                         </button>
@@ -875,7 +875,7 @@ export default function WorkbenchGitPanel({
                     )}
 
                     {hasLargeUntracked && (
-                      <div className="mx-3 mt-3 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-label leading-relaxed text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                      <div className="mx-3 mt-3 rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-2 text-label leading-relaxed text-warning">
                         <div className="flex items-center gap-1.5 font-medium">
                           <AppIcon name="warning" size={14} />
                           <span>{status.largeUntracked.length} 个未跟踪文件超过 50 MB</span>
@@ -889,7 +889,7 @@ export default function WorkbenchGitPanel({
                             closePopover()
                             onOpenWorkspaceSettings()
                           }}
-                          className="mt-1.5 h-7 rounded-md bg-amber-500/90 px-2.5 text-label font-medium text-white hover:bg-amber-500"
+                          className="mt-1.5 h-7 rounded-md bg-warning-fill/90 px-2.5 text-label font-medium text-on-fill hover:bg-warning-fill"
                         >
                           去忽略
                         </button>
@@ -924,8 +924,8 @@ export default function WorkbenchGitPanel({
                               }}
                               className={`flex items-center gap-2 rounded-md px-2 py-1 text-body transition-colors ${
                                 deleted
-                                  ? `cursor-default opacity-60 ${isMenuTarget ? 'bg-black/5 dark:bg-white/5' : 'hover:bg-black/5 dark:hover:bg-white/5'}`
-                                  : `cursor-pointer ${isMenuTarget ? 'bg-black/5 dark:bg-white/5' : 'hover:bg-black/5 dark:hover:bg-white/5'}`
+                                  ? `cursor-default opacity-60 ${isMenuTarget ? 'bg-surface-subtle' : 'hover:bg-surface-hover'}`
+                                  : `cursor-pointer ${isMenuTarget ? 'bg-surface-subtle' : 'hover:bg-surface-hover'}`
                               }`}
                               title={
                                 deleted
@@ -946,21 +946,21 @@ export default function WorkbenchGitPanel({
                               >
                                 {badge.letter}
                               </span>
-                              <span className="min-w-0 flex-1 truncate text-text-primary">
+                              <span className="min-w-0 flex-1 truncate text-fg-primary">
                                 {change.path.split('/').pop()}
                               </span>
-                              <span className="max-w-[40%] shrink-0 truncate text-caption text-text-secondary/70">
+                              <span className="max-w-[40%] shrink-0 truncate text-caption text-fg-muted/70">
                                 {change.path.includes('/') ? change.path.slice(0, change.path.lastIndexOf('/')) : ''}
                               </span>
                             </div>
                           )
                         })}
                         {status.changesTruncated && (
-                          <div className="px-2 py-1 text-caption text-text-secondary">仅显示前 500 项</div>
+                          <div className="px-2 py-1 text-caption text-fg-muted">仅显示前 500 项</div>
                         )}
                       </div>
                     ) : (
-                      <div className="flex h-full flex-1 items-center justify-center px-3 py-5 text-label text-text-secondary">
+                      <div className="flex h-full flex-1 items-center justify-center px-3 py-5 text-label text-fg-muted">
                         没有未提交的改动
                       </div>
                     )}
@@ -968,13 +968,13 @@ export default function WorkbenchGitPanel({
                 ) : (
                   <div className="h-full min-h-0 flex-1 overflow-y-auto px-2 py-1.5">
                     {isLogLoading && logItems.length === 0 ? (
-                      <div className="flex h-full items-center justify-center px-3 py-6 text-label text-text-secondary">
+                      <div className="flex h-full items-center justify-center px-3 py-6 text-label text-fg-muted">
                         读取中…
                       </div>
                     ) : logError ? (
-                      <div className="flex h-full items-center justify-center px-3 py-5 text-label text-rose-500 dark:text-rose-300">{logError}</div>
+                      <div className="flex h-full items-center justify-center px-3 py-5 text-label text-danger">{logError}</div>
                     ) : graphLayout.rows.length === 0 ? (
-                      <div className="flex h-full items-center justify-center px-3 py-6 text-label text-text-secondary">
+                      <div className="flex h-full items-center justify-center px-3 py-6 text-label text-fg-muted">
                         还没有提交记录
                       </div>
                     ) : (
@@ -1008,15 +1008,15 @@ export default function WorkbenchGitPanel({
                                     toggleCommitDetail(item.id)
                                   }
                                 }}
-                                className={`flex h-10 cursor-pointer items-center gap-1.5 rounded-md px-1 hover:bg-black/5 dark:hover:bg-white/5 ${
-                                  isExpanded ? 'bg-black/5 dark:bg-white/5' : ''
+                                className={`flex h-10 cursor-pointer items-center gap-1.5 rounded-md px-1 hover:bg-surface-hover ${
+                                  isExpanded ? 'bg-surface-subtle' : ''
                                 }`}
                                 title={tooltipLines.join('\n')}
                               >
                                 <GitHistoryGraph row={row} laneCount={graphLayout.laneCount} />
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center gap-1.5">
-                                    <span className="min-w-0 flex-1 truncate text-body leading-5 text-text-primary">
+                                    <span className="min-w-0 flex-1 truncate text-body leading-5 text-fg-primary">
                                       {item.message}
                                     </span>
                                     {item.refs.slice(0, 2).map((ref) => (
@@ -1030,10 +1030,10 @@ export default function WorkbenchGitPanel({
                                     <AppIcon
                                       name={isExpanded ? 'expand_less' : 'expand_more'}
                                       size={14}
-                                      className="shrink-0 text-text-secondary/60"
+                                      className="shrink-0 text-fg-muted/60"
                                     />
                                   </div>
-                                  <div className="flex items-center gap-1.5 text-caption leading-4 text-text-secondary/75">
+                                  <div className="flex items-center gap-1.5 text-caption leading-4 text-fg-muted/75">
                                     <span className="shrink-0 font-mono">{item.shortId}</span>
                                     <span className="truncate">{item.author}</span>
                                     <span className="ml-auto shrink-0">{timeLabel}</span>
@@ -1041,28 +1041,28 @@ export default function WorkbenchGitPanel({
                                 </div>
                               </div>
                               {isExpanded && (
-                                <div className="ml-[13px] border-l border-black/10 pl-2.5 pr-1 pb-1.5 dark:border-white/10">
+                                <div className="ml-[13px] border-l border-border-subtle pl-2.5 pr-1 pb-1.5">
                                   {detail === 'loading' || detail === undefined ? (
-                                    <div className="px-2 py-2 text-caption text-text-secondary">读取文件列表…</div>
+                                    <div className="px-2 py-2 text-caption text-fg-muted">读取文件列表…</div>
                                   ) : detail === 'error' ? (
-                                    <div className="px-2 py-2 text-caption text-rose-500 dark:text-rose-300">读取提交详情失败</div>
+                                    <div className="px-2 py-2 text-caption text-danger">读取提交详情失败</div>
                                   ) : (
                                     <>
-                                      <div className="px-2 pt-1.5 text-caption text-text-secondary/75">
+                                      <div className="px-2 pt-1.5 text-caption text-fg-muted/75">
                                         {detail.author} · {fullTimeLabel(detail.date)}
                                       </div>
                                       {detail.body && (
-                                        <div className="whitespace-pre-wrap px-2 pt-1.5 text-caption leading-relaxed text-text-secondary">
+                                        <div className="whitespace-pre-wrap px-2 pt-1.5 text-caption leading-relaxed text-fg-muted">
                                           {detail.body}
                                         </div>
                                       )}
-                                      <div className="px-2 pt-1 text-caption text-text-secondary/75">
+                                      <div className="px-2 pt-1 text-caption text-fg-muted/75">
                                         {detail.files.length} 个文件
                                         {(detail.insertions > 0 || detail.deletions > 0) && (
                                           <span className="ml-1.5 font-mono">
-                                            <span className="text-emerald-600 dark:text-emerald-400">+{detail.insertions}</span>
+                                            <span className="text-success">+{detail.insertions}</span>
                                             {' / '}
-                                            <span className="text-rose-500">-{detail.deletions}</span>
+                                            <span className="text-danger">-{detail.deletions}</span>
                                           </span>
                                         )}
                                       </div>
@@ -1077,7 +1077,7 @@ export default function WorkbenchGitPanel({
                                               onClick={openable ? () => void openFile(wsPath) : undefined}
                                               className={`flex items-center gap-2 rounded-md px-2 py-1 text-caption ${
                                                 openable
-                                                  ? 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/5'
+                                                  ? 'cursor-pointer hover:bg-surface-hover'
                                                   : 'cursor-default opacity-70'
                                               }`}
                                               title={
@@ -1093,16 +1093,16 @@ export default function WorkbenchGitPanel({
                                               >
                                                 {badge.letter}
                                               </span>
-                                              <span className="min-w-0 flex-1 truncate text-caption text-text-primary">
+                                              <span className="min-w-0 flex-1 truncate text-caption text-fg-primary">
                                                 {file.oldPath ? `${file.oldPath.split('/').pop()} → ${file.path.split('/').pop()}` : file.path.split('/').pop()}
                                               </span>
                                               {(file.insertions !== null || file.deletions !== null) && (
                                                 <span className="shrink-0 font-mono text-tiny">
                                                   {file.insertions !== null && file.insertions > 0 && (
-                                                    <span className="text-emerald-600 dark:text-emerald-400">+{file.insertions}</span>
+                                                    <span className="text-success">+{file.insertions}</span>
                                                   )}
                                                   {file.deletions !== null && file.deletions > 0 && (
-                                                    <span className="text-rose-500"> -{file.deletions}</span>
+                                                    <span className="text-danger"> -{file.deletions}</span>
                                                   )}
                                                 </span>
                                               )}
@@ -1110,7 +1110,7 @@ export default function WorkbenchGitPanel({
                                           )
                                         })}
                                         {detail.filesTruncated && (
-                                          <div className="px-2 py-1 text-caption text-text-secondary">仅显示前 500 个文件</div>
+                                          <div className="px-2 py-1 text-caption text-fg-muted">仅显示前 500 个文件</div>
                                         )}
                                       </div>
                                     </>
@@ -1133,14 +1133,14 @@ export default function WorkbenchGitPanel({
                       title="点击关闭"
                       className={`pointer-events-auto inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-label font-medium shadow-md backdrop-blur-md transition-opacity hover:opacity-90 ${
                         gitNotice.tone === 'success'
-                          ? 'border-emerald-200/80 bg-white/95 text-emerald-700 dark:border-emerald-500/30 dark:bg-gray-800/95 dark:text-emerald-300'
-                          : 'border-black/10 bg-white/95 text-text-primary dark:border-white/10 dark:bg-gray-800/95'
+                          ? 'border-success/30 bg-surface-panel text-success'
+                          : 'border-border-subtle bg-surface-panel text-fg-primary'
                       }`}
                     >
                       <AppIcon
                         name={gitNotice.tone === 'success' ? 'check_circle' : 'info'}
                         size={14}
-                        className={gitNotice.tone === 'success' ? 'shrink-0 text-emerald-500' : 'shrink-0 text-primary'}
+                        className={gitNotice.tone === 'success' ? 'shrink-0 text-success' : 'shrink-0 text-primary'}
                       />
                       <span className="truncate">{gitNotice.message}</span>
                     </button>
@@ -1149,7 +1149,7 @@ export default function WorkbenchGitPanel({
               </div>
 
               {activeTab === 'changes' && (
-                <div className="border-t border-black/5 p-2.5 dark:border-white/5">
+                <div className="border-t border-border-subtle p-2.5">
                   <input
                     ref={titleRef}
                     value={titleTouched ? title : ''}
@@ -1162,13 +1162,13 @@ export default function WorkbenchGitPanel({
                       if (event.key === 'Enter') void handleCommit()
                       if (event.key === 'Escape') closePopover()
                     }}
-                    className="mb-2 h-8 w-full rounded-lg border border-black/15 bg-black/5 px-2.5 text-label text-text-primary placeholder:text-text-secondary/60 focus:border-primary focus:bg-white focus:outline-none dark:border-white/15 dark:bg-white/5 dark:focus:bg-gray-900"
+                    className="mb-2 h-8 w-full rounded-lg border border-border-strong bg-surface-subtle px-2.5 text-label text-fg-primary placeholder:text-fg-muted/60 focus:border-primary focus:bg-surface-solid focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={() => void handleCommit()}
                     disabled={!canCommit || isGitBusy}
-                    className="mb-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-primary-fill text-label font-medium text-white transition-colors hover:bg-primary-fill/90 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="mb-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-primary-fill text-label font-medium text-on-fill transition-colors hover:bg-primary-fill/90 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <AppIcon name="git_commit" size={15} />
                     <span>提交 {changeCount > 0 ? changeCount : ''} 项改动</span>
@@ -1179,7 +1179,7 @@ export default function WorkbenchGitPanel({
                       type="button"
                       onClick={() => void (diverged ? handleMerge() : handlePull())}
                       disabled={isGitBusy || isSyncing || !status.upstream}
-                      className="flex h-8 flex-1 items-center justify-center gap-1 rounded-md border border-black/10 text-label text-text-primary hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:hover:bg-white/5"
+                      className="flex h-8 flex-1 items-center justify-center gap-1 rounded-md border border-border-subtle text-label text-fg-primary hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-40"
                       title={
                         !status.upstream
                           ? '尚未关联远程分支'
@@ -1199,7 +1199,7 @@ export default function WorkbenchGitPanel({
                       type="button"
                       onClick={() => void handlePush()}
                       disabled={isGitBusy || isSyncing || status.detached || status.unborn || (!status.hasRemote && !status.upstream)}
-                      className="flex h-8 flex-1 items-center justify-center gap-1 rounded-md border border-black/10 text-label text-text-primary hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:hover:bg-white/5"
+                      className="flex h-8 flex-1 items-center justify-center gap-1 rounded-md border border-border-subtle text-label text-fg-primary hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-40"
                       title={
                         !status.hasRemote && !status.upstream
                           ? '尚未配置远程仓库，可在工作区设置中填写地址'
@@ -1237,8 +1237,8 @@ export default function WorkbenchGitPanel({
             <div
               className={`mx-2.5 mb-2.5 flex items-start gap-2 rounded-lg border px-2.5 py-2 text-label leading-relaxed ${
                 gitNotice.tone === 'error'
-                  ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300'
-                  : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200'
+                  ? 'border-danger/30 bg-danger/10 text-danger'
+                  : 'border-warning/30 bg-warning/10 text-warning'
               }`}
             >
               <AppIcon
@@ -1275,7 +1275,7 @@ export default function WorkbenchGitPanel({
         >
           {contextMenuItems.map((entry, idx) => {
             if ('type' in entry) {
-              return <div key={`sep-${idx}`} className="my-1 border-t border-black/5 dark:border-white/5" role="separator" />
+              return <div key={`sep-${idx}`} className="my-1 border-t border-border-subtle" role="separator" />
             }
             return (
               <button
@@ -1289,14 +1289,14 @@ export default function WorkbenchGitPanel({
                 }}
                 className={`flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors disabled:opacity-40 ${
                   entry.danger
-                    ? 'text-rose-500 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/20'
-                    : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/5'
+                    ? 'text-danger hover:bg-danger/10'
+                    : 'text-fg-primary hover:bg-surface-hover'
                 }`}
               >
                 <AppIcon
                   name={entry.icon}
                   size={16}
-                  className={entry.danger ? 'shrink-0 text-rose-500 dark:text-rose-300' : 'shrink-0 text-text-secondary'}
+                  className={entry.danger ? 'shrink-0 text-danger' : 'shrink-0 text-fg-muted'}
                 />
                 <span className="truncate">{entry.label}</span>
               </button>
@@ -1324,14 +1324,14 @@ export default function WorkbenchGitPanel({
             left: Math.max(8, Math.min(badgeTooltip.x, window.innerWidth - 260)),
             top: Math.max(8, badgeTooltip.y - 34)
           }}
-          className="pointer-events-none fixed z-popover flex items-center gap-1.5 liquid-glass-menu rounded-lg px-2.5 py-1 text-caption text-text-primary"
+          className="pointer-events-none fixed z-popover flex items-center gap-1.5 liquid-glass-menu rounded-lg px-2.5 py-1 text-caption text-fg-primary"
         >
           <span className={`font-mono font-semibold ${badgeTooltip.meta.colorClass}`}>
             {badgeTooltip.meta.letter}
           </span>
           <span>{badgeTooltip.meta.label}</span>
-          <span className="font-mono text-text-secondary">({badgeTooltip.meta.gitWord})</span>
-          <span className="text-text-secondary">· {badgeTooltip.meta.shortDesc}</span>
+          <span className="font-mono text-fg-muted">({badgeTooltip.meta.gitWord})</span>
+          <span className="text-fg-muted">· {badgeTooltip.meta.shortDesc}</span>
         </div>,
         document.body
       )}
@@ -1352,8 +1352,8 @@ export default function WorkbenchGitPanel({
             className="fixed z-popover liquid-glass-menu rounded-xl p-3 context-menu-animate context-menu-origin-top-right"
           >
             <div className="mb-2 flex items-center justify-between">
-              <span className="text-label font-semibold text-text-primary">状态说明</span>
-              <span className="text-caption text-text-secondary">悬停徽标可查看</span>
+              <span className="text-label font-semibold text-fg-primary">状态说明</span>
+              <span className="text-caption text-fg-muted">悬停徽标可查看</span>
             </div>
             <div className="flex flex-col gap-1.5">
               {GIT_BADGE_LEGEND_ORDER.map((code) => {
@@ -1361,16 +1361,16 @@ export default function WorkbenchGitPanel({
                 return (
                   <div
                     key={code}
-                    className="flex items-center gap-2 rounded-lg bg-black/[0.03] px-2 py-1 dark:bg-white/[0.04]"
+                    className="flex items-center gap-2 rounded-lg bg-surface-subtle px-2 py-1"
                   >
                     <span
                       className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md font-mono text-caption font-semibold ${meta.bgClass} ${meta.colorClass}`}
                     >
                       {meta.letter}
                     </span>
-                    <span className="text-label font-medium text-text-primary">{meta.label}</span>
-                    <span className="text-caption text-text-secondary">{meta.shortDesc}</span>
-                    <span className="ml-auto font-mono text-tiny text-text-secondary/75">{meta.gitWord}</span>
+                    <span className="text-label font-medium text-fg-primary">{meta.label}</span>
+                    <span className="text-caption text-fg-muted">{meta.shortDesc}</span>
+                    <span className="ml-auto font-mono text-tiny text-fg-muted/75">{meta.gitWord}</span>
                   </div>
                 )
               })}

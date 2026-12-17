@@ -172,16 +172,16 @@ export function FileTreeToolbar({
       className={
         bare
           ? 'h-full px-2 flex items-center gap-1 shrink-0 min-w-0'
-          : 'h-12 px-2 border-b border-black/5 dark:border-white/5 flex items-center justify-center gap-1 shrink-0'
+          : 'h-12 px-2 border-b border-border-subtle flex items-center justify-center gap-1 shrink-0'
       }
     >
-      <div className="flex items-center gap-0.5 text-text-secondary">
+      <div className="flex items-center gap-0.5 text-fg-muted">
         <button
           ref={searchButtonRef}
           type="button"
           onClick={onSearchToggle}
-          className={`${btnSize} flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 transition-colors ${
-            isSearchMode ? 'text-primary bg-black/5 dark:bg-white/10' : ''
+          className={`${btnSize} flex items-center justify-center rounded-md hover:bg-surface-hover transition-colors ${
+            isSearchMode ? 'text-primary bg-surface-hover' : ''
           }`}
           title="搜索笔记"
           aria-label="搜索笔记"
@@ -192,21 +192,21 @@ export function FileTreeToolbar({
           ref={annotationsButtonRef}
           type="button"
           onClick={onAnnotationsToggle}
-          className={`${btnSize} flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 transition-colors ${
-            isAnnotationsMode ? 'text-primary bg-black/5 dark:bg-white/10' : ''
+          className={`${btnSize} flex items-center justify-center rounded-md hover:bg-surface-hover transition-colors ${
+            isAnnotationsMode ? 'text-primary bg-surface-hover' : ''
           }`}
           title="全部标注"
           aria-label="全部标注"
         >
           <AppIcon name="annotation" size={iconSize} />
         </button>
-        <div className="h-4 w-px mx-0.5 bg-black/10 dark:bg-white/10 shrink-0" aria-hidden="true" />
+        <div className="h-4 w-px mx-0.5 bg-surface-active shrink-0" aria-hidden="true" />
         <div className="relative">
           <button
             type="button"
             onClick={() => setIsCreateMenuOpen((v) => !v)}
-            className={`${btnSize} flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors ${
-              isCreateMenuOpen ? 'text-primary bg-black/5 dark:bg-white/10' : ''
+            className={`${btnSize} flex items-center justify-center rounded-md hover:bg-surface-hover hover:text-fg-primary transition-colors ${
+              isCreateMenuOpen ? 'text-primary bg-surface-hover' : ''
             }`}
             title="新建"
             aria-label="新建"
@@ -228,23 +228,23 @@ export function FileTreeToolbar({
                       setIsCreateMenuOpen(false)
                       onCreateFile(kind)
                     }}
-                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
                   >
                     <CreateFileKindIcon fileKind={kind} />
                     <span>{meta.menuLabel}</span>
                   </button>
                 )
               })}
-              <div className="my-1 border-t border-black/5 dark:border-white/5" />
+              <div className="my-1 border-t border-border-subtle" />
               <button
                 type="button"
                 onClick={() => {
                   setIsCreateMenuOpen(false)
                   onCreateFolder()
                 }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
               >
-                <AppIcon name="create_new_folder" size={19} className="text-amber-500" />
+                <AppIcon name="create_new_folder" size={19} className="text-warning" />
                 <span>新建文件夹</span>
               </button>
             </div>
@@ -254,8 +254,8 @@ export function FileTreeToolbar({
           <button
             type="button"
             onClick={() => setIsSortMenuOpen((v) => !v)}
-            className={`${btnSize} flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors ${
-              isSortMenuOpen ? 'text-primary bg-black/5 dark:bg-white/10' : ''
+            className={`${btnSize} flex items-center justify-center rounded-md hover:bg-surface-hover hover:text-fg-primary transition-colors ${
+              isSortMenuOpen ? 'text-primary bg-surface-hover' : ''
             }`}
             title="排序方式"
           >
@@ -274,7 +274,7 @@ export function FileTreeToolbar({
                     setFileSort({ ...fileSort, key })
                     setIsSortMenuOpen(false)
                   }}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
                 >
                   <span className="flex-1">{SORT_LABELS[key]}</span>
                   {fileSort.key === key && (
@@ -282,16 +282,16 @@ export function FileTreeToolbar({
                   )}
                 </button>
               ))}
-              <div className="my-1 border-t border-black/5 dark:border-white/5" />
+              <div className="my-1 border-t border-border-subtle" />
               <button
                 type="button"
                 onClick={() => {
                   setFileSort({ ...fileSort, order: fileSort.order === 'asc' ? 'desc' : 'asc' })
                   setIsSortMenuOpen(false)
                 }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
               >
-                <AppIcon name={fileSort.order === 'asc' ? 'arrow_upward' : 'arrow_downward'} size={19} className="text-text-secondary" />
+                <AppIcon name={fileSort.order === 'asc' ? 'arrow_upward' : 'arrow_downward'} size={19} className="text-fg-muted" />
                 <span className="flex-1">{fileSort.order === 'asc' ? '升序' : '降序'}</span>
               </button>
             </div>
@@ -301,8 +301,8 @@ export function FileTreeToolbar({
           type="button"
           onClick={() => void toggleShowHiddenFiles()}
           aria-pressed={showHiddenFiles}
-          className={`${btnSize} flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors ${
-            showHiddenFiles ? 'text-primary bg-black/5 dark:bg-white/10' : ''
+          className={`${btnSize} flex items-center justify-center rounded-md hover:bg-surface-hover hover:text-fg-primary transition-colors ${
+            showHiddenFiles ? 'text-primary bg-surface-hover' : ''
           }`}
           title={showHiddenFiles ? '隐藏工程与环境文件' : '显示隐藏项（依赖、缓存、配置等）'}
           aria-label={showHiddenFiles ? '隐藏工程与环境文件' : '显示隐藏项'}
@@ -312,7 +312,7 @@ export function FileTreeToolbar({
         <button
           type="button"
           onClick={collapseAllFolders}
-          className={`${btnSize} flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors`}
+          className={`${btnSize} flex items-center justify-center rounded-md hover:bg-surface-hover hover:text-fg-primary transition-colors`}
           title="折叠全部"
         >
           <AppIcon name="unfold_less" size={iconSize} />
@@ -327,7 +327,7 @@ export function FileTreeToolbar({
               setIsRefreshing(false)
             }
           }}
-          className={`${btnSize} flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors`}
+          className={`${btnSize} flex items-center justify-center rounded-md hover:bg-surface-hover hover:text-fg-primary transition-colors`}
           title="刷新目录"
         >
           <AppIcon name="refresh" size={iconSize} className={`${isRefreshing || isLoadingTree ? 'animate-spin' : ''}`} />
@@ -344,19 +344,19 @@ function resolveMultideckFolderVisual(
 ): { icon: AppIconName; colorClass: string } | null {
   const normalized = nodePath.replace(/\\/g, '/').toLowerCase()
   if (normalized === '.multideck') {
-    return { icon: 'folder_managed', colorClass: 'text-slate-500 dark:text-slate-400' }
+    return { icon: 'folder_managed', colorClass: 'text-fg-muted' }
   }
   if (normalized === '.multideck/image' || normalized === '.multideck/images') {
-    return { icon: 'image', colorClass: 'text-sky-500' }
+    return { icon: 'image', colorClass: 'text-accent-sky' }
   }
   if (normalized === 'mindmaps' || normalized === '.multideck/mindmap' || normalized === '.multideck/mindmaps') {
-    return { icon: 'diagram_flow_horizontal', colorClass: 'text-indigo-500' }
+    return { icon: 'diagram_flow_horizontal', colorClass: 'text-accent-indigo' }
   }
   if (normalized === '.multideck/annotation' || normalized === '.multideck/annotations') {
-    return { icon: 'annotation', colorClass: 'text-emerald-500' }
+    return { icon: 'annotation', colorClass: 'text-success' }
   }
   if (normalized === 'conversations') {
-    return { icon: 'forum', colorClass: 'text-cyan-500' }
+    return { icon: 'forum', colorClass: 'text-accent-cyan' }
   }
   return null
 }
@@ -506,33 +506,33 @@ function sortTreeNodes(nodes: WorkbenchFileNode[], fileSort: TreeSortOption): Wo
 
 function getNodeIcon(node: WorkbenchFileNode): { icon: string; color: string } {
   if (node.isDirectory) {
-    return { icon: 'folder', color: 'text-amber-500' }
+    return { icon: 'folder', color: 'text-warning' }
   }
 
   const ext = (node.extension || '').toLowerCase()
 
   // .mindmap.md 优先于 markdown：后缀 ext 是 .md，但语义是导图
   if (node.category === 'mindmap' || node.name.toLowerCase().endsWith('.mindmap.md')) {
-    return { icon: 'diagram_flow_horizontal', color: 'text-indigo-500 dark:text-indigo-400' }
+    return { icon: 'diagram_flow_horizontal', color: 'text-accent-indigo' }
   }
 
   if (MARKDOWN_EXTENSIONS.has(ext)) {
-    return { icon: 'description', color: 'text-blue-500 dark:text-blue-400' }
+    return { icon: 'description', color: 'text-info' }
   }
 
   if (IMAGE_EXTENSIONS.has(ext)) {
-    return { icon: 'image', color: 'text-purple-500 dark:text-purple-400' }
+    return { icon: 'image', color: 'text-accent-purple' }
   }
 
   if (ext === '.svg') {
-    return { icon: 'draw', color: 'text-purple-500 dark:text-purple-400' }
+    return { icon: 'draw', color: 'text-accent-purple' }
   }
 
   if (ext === '.drawio' || ext === '.dio') {
-    return { icon: 'diagram_flow_vertical', color: 'text-[#F08705]' }
+    return { icon: 'diagram_flow_vertical', color: 'text-accent-orange' }
   }
 
-  return { icon: 'draft', color: 'text-text-secondary/70' }
+  return { icon: 'draft', color: 'text-fg-muted/70' }
 }
 
 /** 新建菜单 / 内联新建输入框的类型图标：与文件树中的类型图标保持一致。 */
@@ -543,7 +543,7 @@ function CreateFileKindIcon({ fileKind }: { fileKind: WorkbenchCreateFileKind })
       <AppIcon
         name="description"
         size={19}
-        className="shrink-0 text-blue-500 dark:text-blue-400"
+        className="shrink-0 text-info"
       />
     )
   }
@@ -552,12 +552,12 @@ function CreateFileKindIcon({ fileKind }: { fileKind: WorkbenchCreateFileKind })
       <AppIcon
         name="diagram_flow_horizontal"
         size={19}
-        className="shrink-0 text-indigo-500 dark:text-indigo-400"
+        className="shrink-0 text-accent-indigo"
       />
     )
   }
   if (fileKind === 'drawio') {
-    return <AppIcon name="diagram_flow_vertical" size={19} className="shrink-0 text-[#F08705]" />
+    return <AppIcon name="diagram_flow_vertical" size={19} className="shrink-0 text-accent-orange" />
   }
   return (
     <FileTypeIcon
@@ -635,7 +635,7 @@ const InlineCreateInput = memo(function InlineCreateInput({
         }}
         disabled={isCreating}
         placeholder={isFile ? kindMeta.defaultName : DEFAULT_FOLDER_NAME}
-        className="flex-1 min-w-0 h-6 px-1.5 rounded-sm border border-primary/70 bg-white dark:bg-gray-900 text-text-primary text-body focus:outline-none focus:ring-1 focus:ring-primary/40"
+        className="flex-1 min-w-0 h-6 px-1.5 rounded-sm border border-primary/70 bg-surface-solid text-fg-primary text-body focus:outline-none focus:ring-1 focus:ring-primary/40"
       />
     </div>
   )
@@ -702,7 +702,7 @@ const InlineRenameInput = memo(function InlineRenameInput({
       onClick={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
       disabled={isBusy}
-      className="flex-1 min-w-0 h-6 px-1.5 rounded-sm border border-primary/70 bg-white dark:bg-gray-900 text-text-primary text-body focus:outline-none focus:ring-1 focus:ring-primary/40"
+      className="flex-1 min-w-0 h-6 px-1.5 rounded-sm border border-primary/70 bg-surface-solid text-fg-primary text-body focus:outline-none focus:ring-1 focus:ring-primary/40"
     />
   )
 })
@@ -843,14 +843,14 @@ const FileTreeRow = memo(function FileTreeRow({
           isDropTarget
             ? 'bg-primary-fill/15 ring-1 ring-inset ring-primary/50'
             : isSelected || isRenaming
-            ? 'bg-black/10 dark:bg-white/10'
-            : 'hover:bg-black/5 dark:hover:bg-white/5'
-        } text-text-primary ${revealFlash ? 'mc-tree-reveal-flash' : ''}`}
+            ? 'bg-surface-active'
+            : 'hover:bg-surface-hover'
+        } text-fg-primary ${revealFlash ? 'mc-tree-reveal-flash' : ''}`}
       >
         <AppIcon
           name={isExpanded ? 'expand_more' : 'chevron_right'}
           size={19}
-          className="text-text-secondary transition-transform duration-150 shrink-0"
+          className="text-fg-muted transition-transform duration-150 shrink-0"
         />
         {isRenaming ? (
           <InlineRenameInput
@@ -870,14 +870,14 @@ const FileTreeRow = memo(function FileTreeRow({
               />
             )}
             {isAssetsDirRoot && (
-              <AppIcon name="attachment" size={15} className={`shrink-0 text-slate-400 ${rowIconDimClass}`} />
+              <AppIcon name="attachment" size={15} className={`shrink-0 text-fg-muted ${rowIconDimClass}`} />
             )}
             <span
               className={`truncate min-w-0 font-medium ${cutDimClass} ${
                 isHiddenItem
-                  ? 'text-text-secondary/60'
+                  ? 'text-fg-muted/60'
                   : usesMutedFolderLabel || isGitIgnored
-                  ? 'text-text-secondary/75'
+                  ? 'text-fg-muted/75'
                   : ''
               }`}
               onMouseEnter={(e) => handleNameMouseEnter(e, node.name)}
@@ -925,10 +925,10 @@ const FileTreeRow = memo(function FileTreeRow({
       style={{ paddingLeft: `${level * 14 + 24}px` }}
       className={`flex items-center gap-1.5 py-1 px-2 rounded-md cursor-pointer text-body transition-colors group select-none ${
         isActive
-          ? 'bg-blue-500/10 dark:bg-blue-500/20 text-primary dark:text-blue-400 font-medium'
+          ? 'bg-info/10 text-info font-medium'
           : isSelected || isRenaming
-          ? 'bg-black/10 dark:bg-white/10 text-text-primary'
-          : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/5'
+          ? 'bg-surface-active text-fg-primary'
+          : 'text-fg-primary hover:bg-surface-hover'
       } ${revealFlash ? 'mc-tree-reveal-flash' : ''}`}
     >
       {iconVisual ? (
@@ -951,9 +951,9 @@ const FileTreeRow = memo(function FileTreeRow({
           <span
             className={`truncate flex-1 ${cutDimClass} ${
               !isActive && isHiddenItem
-                ? 'text-text-secondary/60'
+                ? 'text-fg-muted/60'
                 : !isActive && isGitIgnored
-                ? 'text-text-secondary/75'
+                ? 'text-fg-muted/75'
                 : ''
             }`}
             onMouseEnter={(e) => handleNameMouseEnter(e, node.name)}
@@ -961,10 +961,10 @@ const FileTreeRow = memo(function FileTreeRow({
             {node.name}
           </span>
           {isActive && isDirty && (
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" title="未保存的修改" />
+            <span className="w-1.5 h-1.5 rounded-full bg-primary-fill shrink-0" title="未保存的修改" />
           )}
           {hasDiffReview && (
-            <span className="w-1.5 h-1.5 rounded-full bg-violet-500 shrink-0" />
+            <span className="w-1.5 h-1.5 rounded-full bg-accent-violet shrink-0" />
           )}
           {gitBadgeElement}
         </>
@@ -2413,17 +2413,17 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                     className="flex items-center gap-1.5 py-1 px-2"
                   >
                     {!row.isFile && <span className="w-[19px] shrink-0" />}
-                    <span className="w-[19px] h-[19px] shrink-0 rounded bg-black/[0.07] dark:bg-white/[0.09]" />
+                    <span className="w-[19px] h-[19px] shrink-0 rounded bg-surface-active" />
                     <span
                       style={{ width: row.width }}
-                      className="h-3 rounded-full bg-black/[0.07] dark:bg-white/[0.09]"
+                      className="h-3 rounded-full bg-surface-active"
                     />
                   </div>
                 ))}
               </div>
             )}
             {fileTree.length === 0 && !isLoadingTree && (
-              <div className="py-10 px-4 flex flex-col items-center justify-center text-center text-text-secondary/70">
+              <div className="py-10 px-4 flex flex-col items-center justify-center text-center text-fg-muted/70">
                 <AppIcon name="folder_off" size={24} className="mx-auto mb-2 opacity-40 block" />
                 <span>当前工作区为空，点击上方图标新建笔记</span>
               </div>
@@ -2447,7 +2447,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                   <div
                     key={row.key}
                     style={{ paddingLeft: `${row.level * 14 + 24}px` }}
-                    className="py-1 text-body text-text-secondary/60 italic"
+                    className="py-1 text-body text-fg-muted/60 italic"
                   >
                     加载中...
                   </div>
@@ -2458,7 +2458,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                   <div
                     key={row.key}
                     style={{ paddingLeft: `${row.level * 14 + 24}px` }}
-                    className="py-1 text-caption text-text-secondary/60 italic"
+                    className="py-1 text-caption text-fg-muted/60 italic"
                   >
                     已省略其余 {row.count} 项
                   </div>
@@ -2469,7 +2469,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                   <div
                     key={row.key}
                     style={{ paddingLeft: `${row.level * 14 + 24}px` }}
-                    className="py-1 text-body text-text-secondary/60 italic"
+                    className="py-1 text-body text-fg-muted/60 italic"
                   >
                     (空目录)
                   </div>
@@ -2519,7 +2519,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
         )}
       </div>
 
-      <div data-filetree-footer className="relative shrink-0 border-t border-black/5 dark:border-white/5">
+      <div data-filetree-footer className="relative shrink-0 border-t border-border-subtle">
         <div className={`flex h-10 items-center ${isCompactFooter ? 'gap-1 px-1.5' : 'gap-1.5 px-2'}`}>
           <button
             ref={workspaceButtonRef}
@@ -2528,18 +2528,18 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
               setIsWorkspaceSettingsOpen(false)
               setIsVaultMenuOpen((v) => !v)
             }}
-            className={`flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg text-body font-medium text-text-primary transition-colors ${
+            className={`flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg text-body font-medium text-fg-primary transition-colors ${
               isCompactFooter ? 'px-1.5' : 'px-2'
             } ${
-              isVaultMenuOpen ? 'bg-black/5 dark:bg-white/10' : 'hover:bg-black/5 dark:hover:bg-white/5'
+              isVaultMenuOpen ? 'bg-surface-hover' : 'hover:bg-surface-hover'
             }`}
             title={workspacePath || ''}
           >
-            <AppIcon name="folder_open" size={19} className="shrink-0 text-amber-500" />
+            <AppIcon name="folder_open" size={19} className="shrink-0 text-warning" />
             <span className="min-w-0 truncate text-left">{workspaceName || '未选工作区'}</span>
-            <AppIcon name="unfold_more" size={16} className="shrink-0 text-text-secondary/70" />
+            <AppIcon name="unfold_more" size={16} className="shrink-0 text-fg-muted/70" />
           </button>
-          <div className="h-4 w-px shrink-0 bg-black/10 dark:bg-white/10" aria-hidden="true" />
+          <div className="h-4 w-px shrink-0 bg-surface-active" aria-hidden="true" />
           <div className={`flex shrink-0 items-center ${isCompactFooter ? 'gap-1.5' : 'gap-2.5'}`}>
             <WorkbenchGitPanel
               compact={isCompactFooter}
@@ -2554,8 +2554,8 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
               }}
               className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
                 isWorkspaceSettingsOpen
-                  ? 'bg-black/5 text-text-primary dark:bg-white/10'
-                  : 'text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/5'
+                  ? 'bg-surface-hover text-fg-primary'
+                  : 'text-fg-muted hover:bg-surface-subtle hover:text-fg-primary'
               }`}
               title="工作区设置"
             >
@@ -2598,7 +2598,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                 }
                 setContextMenu(null)
               }}
-              className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+              className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
             >
               <AppIcon name="edit" size={19} />
               <span>重命名</span>
@@ -2623,7 +2623,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                       cancelMoveMenuClose()
                       setIsCreateMenuOpen((v) => !v)
                     }}
-                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
                   >
                     <AppIcon name="add" size={19} />
                     <span className="flex-1">新建</span>
@@ -2643,7 +2643,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                           beginInlineCreate('file', null, kind, true)
                           setContextMenu(null)
                         }}
-                        className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                        className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
                       >
                         <CreateFileKindIcon fileKind={kind} />
                         <span>{meta.menuLabel}</span>
@@ -2656,14 +2656,14 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                       beginInlineCreate('folder', null, undefined, true)
                       setContextMenu(null)
                     }}
-                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
                   >
-                    <AppIcon name="create_new_folder" size={19} className="text-amber-500" />
+                    <AppIcon name="create_new_folder" size={19} className="text-warning" />
                     <span>新建文件夹</span>
                   </button>
                 </>
               )}
-              <div className="my-1 border-t border-black/5 dark:border-white/5" />
+              <div className="my-1 border-t border-border-subtle" />
             </>
           )}
 
@@ -2684,7 +2684,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                   }
                   setContextMenu(null)
                 }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
               >
                 <AppIcon name="content_cut" size={19} />
                 <span>
@@ -2707,7 +2707,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                   }
                   setContextMenu(null)
                 }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
               >
                 <AppIcon name="content_copy" size={19} />
                 <span>
@@ -2727,7 +2727,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                 pasteTreeClipboard(targetDir)
                 setContextMenu(null)
               }}
-              className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+              className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
             >
               <AppIcon name="content_paste" size={19} />
               <span>粘贴{treeClipboard.paths.length > 1 ? ` ${treeClipboard.paths.length} 项` : ''}</span>
@@ -2745,7 +2745,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                 void importExternalItems(parentDir, [`${root}/${node.path}`])
                 setContextMenu(null)
               }}
-              className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+              className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
             >
               <AppIcon name="file_copy" size={19} />
               <span>创建副本</span>
@@ -2768,7 +2768,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                 void navigator.clipboard.writeText(text)
                 setContextMenu(null)
               }}
-              className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+              className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
             >
               <AppIcon name="link" size={19} />
               <span>
@@ -2781,7 +2781,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
             </button>
           )}
           {(contextMenu.node || treeClipboard) && (
-            <div className="my-1 border-t border-black/5 dark:border-white/5" />
+            <div className="my-1 border-t border-border-subtle" />
           )}
 
           {contextMenu.node && (
@@ -2794,9 +2794,9 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                     setContextMenu(null)
                     if (nodes.length > 0) requestUploadNodesToAi({ nodes })
                   }}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
                 >
-                  <AppIcon name="send" size={19} className="text-blue-500" />
+                  <AppIcon name="send" size={19} className="text-primary" />
                   <span>上传到 AI</span>
                 </button>
               )}
@@ -2816,7 +2816,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                       cancelMoveMenuClose()
                       setIsMoveMenuOpen((v) => !v)
                     }}
-                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
                   >
                     <AppIcon name="folder_output" size={19} />
                     <span className="flex-1">移动到其他工作区</span>
@@ -2834,7 +2834,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                       if (node) void handleExtractArchive(node, 'here')
                       setContextMenu(null)
                     }}
-                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-50"
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover disabled:opacity-50"
                   >
                     <AppIcon name="inventory_2" size={19} />
                     <span>
@@ -2849,7 +2849,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                       if (node) void handleExtractArchive(node, 'subdir')
                       setContextMenu(null)
                     }}
-                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-50"
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover disabled:opacity-50"
                   >
                     <AppIcon name="folder_output" size={19} />
                     <span className="truncate">
@@ -2864,7 +2864,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                   if (contextMenu.node) void revealFile(contextMenu.node.path)
                   setContextMenu(null)
                 }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
               >
                 <AppIcon name="folder" size={19} />
                 <span>在资源管理器中显示</span>
@@ -2877,9 +2877,9 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                     if (node) void runScriptFile(node.path)
                     setContextMenu(null)
                   }}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
                 >
-                  <AppIcon name="play_arrow" size={19} className="text-emerald-500" />
+                  <AppIcon name="play_arrow" size={19} className="text-success" />
                   <span>在终端中运行</span>
                 </button>
               )}
@@ -2890,7 +2890,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                     if (contextMenu.node) void openInSystem(contextMenu.node.path)
                     setContextMenu(null)
                   }}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
                 >
                   <AppIcon name="open_in_new" size={19} />
                   <span>使用系统默认程序打开</span>
@@ -2930,7 +2930,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                       setIsCleaningImages(false)
                     }
                   }}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-50"
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover disabled:opacity-50"
                 >
                   <AppIcon name="image_not_supported" size={19} />
                   <span>{isCleaningImages ? '扫描中…' : '清理未引用图片'}</span>
@@ -2938,14 +2938,14 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
               )}
               {deletableContextPaths.length > 0 && (
                 <>
-                  <div className="my-1 border-t border-black/5 dark:border-white/5" />
+                  <div className="my-1 border-t border-border-subtle" />
                   <button
                     type="button"
                     onClick={() => {
                       void beginDeleteConfirmation(contextPathEntries, contextMenu.node)
                       setContextMenu(null)
                     }}
-              className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-rose-500 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/20"
+              className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-danger hover:bg-danger/10"
                   >
                     <AppIcon name="delete" size={19} />
                     <span>
@@ -3001,7 +3001,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                 void moveToWorkspace(target.path, paths)
                 setSelectedPaths(new Set())
               }}
-              className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+              className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
               title={target.path}
             >
               <AppIcon name="folder" size={19} />
@@ -3043,14 +3043,14 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                   beginInlineCreate('file', contextMenu.node, kind)
                   setContextMenu(null)
                 }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
               >
                 <CreateFileKindIcon fileKind={kind} />
                 <span>{meta.menuLabel}</span>
               </button>
             )
           })}
-          <div className="my-1 border-t border-black/5 dark:border-white/5" />
+          <div className="my-1 border-t border-border-subtle" />
           <button
             type="button"
             onClick={() => {
@@ -3058,9 +3058,9 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
               beginInlineCreate('folder', contextMenu.node)
               setContextMenu(null)
             }}
-            className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+            className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
           >
-            <AppIcon name="create_new_folder" size={19} className="text-amber-500" />
+            <AppIcon name="create_new_folder" size={19} className="text-warning" />
             <span>新建文件夹</span>
           </button>
         </div>,
@@ -3076,7 +3076,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
       >
         {actionModal && (
           <form onSubmit={handleModalSubmit} className="flex flex-col gap-4">
-            <div className="flex items-center justify-between font-semibold text-title text-text-primary">
+            <div className="flex items-center justify-between font-semibold text-title text-fg-primary">
               <span>
                 {actionModal.type === 'deleteMulti'
                   ? '确认批量删除'
@@ -3087,21 +3087,21 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
               <button
                 type="button"
                 onClick={() => setActionModal(null)}
-                className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-fg-muted hover:bg-surface-hover hover:text-fg-primary"
               >
                 <AppIcon name="close" size={19} />
               </button>
             </div>
 
             {actionModal.type === 'deleteMulti' || actionModal.type === 'delete' ? (
-              <div className="text-text-secondary text-body leading-relaxed space-y-2">
+              <div className="text-fg-muted text-body leading-relaxed space-y-2">
                 <p>
                   {actionModal.type === 'deleteMulti'
-                    ? <>确定要将选中的 <strong className="text-text-primary">{multiDeleteCount}</strong> 项移至系统回收站吗？</>
-                    : <>确定要将「<strong className="text-text-primary">{actionModal.targetNode?.name}</strong>」移至系统回收站吗？</>}
+                    ? <>确定要将选中的 <strong className="text-fg-primary">{multiDeleteCount}</strong> 项移至系统回收站吗？</>
+                    : <>确定要将「<strong className="text-fg-primary">{actionModal.targetNode?.name}</strong>」移至系统回收站吗？</>}
                 </p>
                 {!!actionModal.annotationCount && (
-                  <div className="rounded-lg bg-amber-50 px-3 py-2 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                  <div className="rounded-lg bg-warning/10 px-3 py-2 text-warning">
                     <p>
                       文档里的 <strong>{actionModal.annotationCount}</strong> 条标注会一起删除；
                       原文标注不受影响。
@@ -3110,14 +3110,14 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                 )}
               </div>
             ) : actionModal.type === 'cleanImages' ? (
-              <div className="text-text-secondary text-body leading-relaxed">
+              <div className="text-fg-muted text-body leading-relaxed">
                 {actionModal.unreferencedImages && actionModal.unreferencedImages.length > 0 ? (
                   <>
                     <p className="mb-2">
-                      「<strong className="text-text-primary">{actionModal.targetNode?.name}</strong>」
-                      的附件目录中有 <strong className="text-rose-500">{actionModal.unreferencedImages.length}</strong> 张图片未被文档引用：
+                      「<strong className="text-fg-primary">{actionModal.targetNode?.name}</strong>」
+                      的附件目录中有 <strong className="text-danger">{actionModal.unreferencedImages.length}</strong> 张图片未被文档引用：
                     </p>
-                    <div className="max-h-[180px] overflow-y-auto rounded-lg border border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.02] p-2 font-mono text-label">
+                    <div className="max-h-[180px] overflow-y-auto rounded-lg border border-border-subtle bg-surface-subtle p-2 font-mono text-label">
                       {actionModal.unreferencedImages.map((p) => (
                         <div key={p} className="truncate py-0.5" title={p}>
                           {p.split('/').pop()}

@@ -765,8 +765,8 @@ export function MarkdownMarqueeSelection(): JSX.Element | null {
         top: overlayRect.top,
         width: overlayRect.width,
         height: overlayRect.height,
-        border: '1px solid rgba(59, 130, 246, 0.85)',
-        background: 'rgba(59, 130, 246, 0.08)',
+        border: '1px solid rgb(var(--color-primary-rgb) / 0.85)',
+        background: 'rgb(var(--color-primary-rgb) / 0.08)',
         borderRadius: 2
       }}
     />

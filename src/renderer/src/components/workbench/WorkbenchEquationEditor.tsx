@@ -258,21 +258,21 @@ export function WorkbenchEquationEditor({
     >
       {shouldShowPreview && (
         <div
-          className={`border-b border-black/8 px-3.5 py-2 dark:border-white/10 reader-dark:border-white/10 ${
+          className={`border-b border-border-subtle px-3.5 py-2 ${
             inline ? 'text-left' : 'text-center'
           }`}
         >
           {trimmed ? (
             previewResult.html !== null ? (
               <div
-                className="overflow-x-auto text-text-primary"
+                className="overflow-x-auto text-fg-primary"
                 dangerouslySetInnerHTML={{ __html: previewResult.html }}
               />
             ) : (
-              <div className="font-mono text-label text-red-500 dark:text-red-400 reader-dark:text-red-400">{trimmed}</div>
+              <div className="font-mono text-label text-danger">{trimmed}</div>
             )
           ) : (
-            <span className="text-label text-text-secondary/70">输入 LaTeX 实时预览</span>
+            <span className="text-label text-fg-muted/70">输入 LaTeX 实时预览</span>
           )}
         </div>
       )}
@@ -300,7 +300,7 @@ export function WorkbenchEquationEditor({
           placeholder={inline ? '例如：E = mc^2' : '输入 LaTeX 公式（Enter 换行，Ctrl+Enter 确定）'}
           aria-label="LaTeX 公式"
           spellCheck={false}
-          className="min-h-[22px] w-full flex-1 resize-none border-0 bg-transparent p-0 font-mono text-body leading-relaxed text-text-primary outline-none placeholder:text-text-secondary/60"
+          className="min-h-[22px] w-full flex-1 resize-none border-0 bg-transparent p-0 font-mono text-body leading-relaxed text-fg-primary outline-none placeholder:text-fg-muted/60"
         />
 
         <button
@@ -308,14 +308,14 @@ export function WorkbenchEquationEditor({
           onClick={() => commit(true)}
           disabled={!trimmed && !onClear}
           title="确定（Ctrl/Cmd + Enter）· Enter 换行 · Esc 取消"
-          className="shrink-0 rounded-md bg-primary-fill px-2.5 py-1 text-caption font-medium text-white transition-colors hover:bg-primary-fill/90 disabled:cursor-default disabled:opacity-35"
+          className="shrink-0 rounded-md bg-primary-fill px-2.5 py-1 text-caption font-medium text-on-fill transition-colors hover:bg-primary-fill/90 disabled:cursor-default disabled:opacity-35"
         >
           确定
         </button>
       </div>
 
       {displayError && (
-        <div className="border-t border-black/8 px-3.5 py-1.5 font-mono text-caption break-words text-red-500 dark:border-white/10 dark:text-red-400 reader-dark:border-white/10 reader-dark:text-red-400">
+        <div className="border-t border-border-subtle px-3.5 py-1.5 font-mono text-caption break-words text-danger">
           {displayError}
         </div>
       )}

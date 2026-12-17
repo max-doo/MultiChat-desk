@@ -157,10 +157,10 @@ function SplitHandle({ handle }: SplitHandleProps): JSX.Element {
           isRow ? 'w-[3px] h-14' : 'h-[3px] w-14'
         } ${
           isClamped
-            ? 'bg-amber-500/90'
+            ? 'bg-warning-fill/90'
             : isActive
               ? 'bg-primary-fill'
-              : 'bg-gray-300/60 group-hover:bg-primary-fill/70'
+              : 'bg-surface-active group-hover:bg-primary-fill/70'
         }`}
       />
     </div>

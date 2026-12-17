@@ -194,16 +194,16 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
       return (
         <>
           {surfaceStack}
-          <div className="relative flex-1 h-full bg-white dark:bg-gray-900 select-none overflow-hidden" aria-hidden="true">
+          <div className="relative flex-1 h-full bg-surface-solid select-none overflow-hidden" aria-hidden="true">
             <div className="animate-pulse-slow max-w-2xl mx-auto px-10 pt-9 flex flex-col">
-              <div className="h-6 w-2/5 rounded-md bg-black/[0.07] dark:bg-white/[0.09]" />
-              <div className="h-3 w-1/4 rounded-full bg-black/[0.07] dark:bg-white/[0.09] mt-4" />
-              <div className="h-3.5 w-full rounded-full bg-black/[0.06] dark:bg-white/[0.08] mt-7" />
-              <div className="h-3.5 w-full rounded-full bg-black/[0.06] dark:bg-white/[0.08] mt-3.5" />
-              <div className="h-3.5 w-3/4 rounded-full bg-black/[0.06] dark:bg-white/[0.08] mt-3.5" />
-              <div className="h-3.5 w-full rounded-full bg-black/[0.06] dark:bg-white/[0.08] mt-6" />
-              <div className="h-3.5 w-5/6 rounded-full bg-black/[0.06] dark:bg-white/[0.08] mt-3.5" />
-              <div className="h-3.5 w-2/5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] mt-3.5" />
+              <div className="h-6 w-2/5 rounded-md bg-surface-active" />
+              <div className="h-3 w-1/4 rounded-full bg-surface-active mt-4" />
+              <div className="h-3.5 w-full rounded-full bg-surface-hover mt-7" />
+              <div className="h-3.5 w-full rounded-full bg-surface-hover mt-3.5" />
+              <div className="h-3.5 w-3/4 rounded-full bg-surface-hover mt-3.5" />
+              <div className="h-3.5 w-full rounded-full bg-surface-hover mt-6" />
+              <div className="h-3.5 w-5/6 rounded-full bg-surface-hover mt-3.5" />
+              <div className="h-3.5 w-2/5 rounded-full bg-surface-hover mt-3.5" />
             </div>
           </div>
         </>
@@ -251,9 +251,9 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
         : [])
     ]
     const emptyState = (
-      <div className="relative flex-1 h-full flex flex-col items-center justify-center p-8 bg-white dark:bg-gray-900 select-none">
+      <div className="relative flex-1 h-full flex flex-col items-center justify-center p-8 bg-surface-solid select-none">
         <div className="flex flex-col items-center w-[224px] gap-2">
-          <p className="text-body font-medium text-text-secondary/80 mb-2">
+          <p className="text-body font-medium text-fg-muted/80 mb-2">
             {isVirtualNewTab ? '新标签页' : '未打开任何文档'}
           </p>
           {actions.map((item) => (
@@ -261,19 +261,19 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
               key={item.key}
               type="button"
               onClick={item.onClick}
-              className="group w-full h-10 px-3.5 rounded-xl border border-gray-200/80 dark:border-white/10 bg-gray-50/60 dark:bg-gray-800/50 hover:bg-blue-50/50 dark:hover:bg-primary-fill/10 hover:border-primary/35 text-body text-text-primary flex items-center justify-between transition-all duration-150"
+              className="group w-full h-10 px-3.5 rounded-xl border border-border-subtle bg-surface-subtle hover:bg-primary-fill/10 hover:border-primary/35 text-body text-fg-primary flex items-center justify-between transition-all duration-150"
             >
               <span className="flex items-center gap-2.5">
                 <AppIcon
                   name={item.icon}
                   size={16}
-                  className="text-text-secondary group-hover:text-primary transition-colors"
+                  className="text-fg-muted group-hover:text-primary transition-colors"
                 />
                 <span className="font-medium group-hover:text-primary transition-colors">
                   {item.label}
                 </span>
               </span>
-              <span className="text-caption text-text-secondary/50 group-hover:text-primary/70 transition-colors">
+              <span className="text-caption text-fg-muted/50 group-hover:text-primary/70 transition-colors">
                 {item.shortcut}
               </span>
             </button>

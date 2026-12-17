@@ -294,15 +294,15 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
   const isDefaultZoom = Math.abs(scale - 1) < 0.05
   const canManipulateImage = !activeFileOversized && !loadError
   const toolBtnClass =
-    'flex h-7 w-7 items-center justify-center rounded-lg text-white/85 transition-colors hover:bg-white/15 hover:text-white disabled:opacity-35 disabled:hover:bg-transparent'
+    'flex h-7 w-7 items-center justify-center rounded-lg text-overlay-fg transition-colors hover:bg-overlay-control-hover hover:text-overlay-fg-strong disabled:opacity-35 disabled:hover:bg-transparent'
 
   return (
-    <div className="flex-1 h-full flex flex-col overflow-hidden bg-slate-100 dark:bg-gray-900 select-none">
+    <div className="flex-1 h-full flex flex-col overflow-hidden bg-surface-hover select-none">
       <PreviewHeader
         left={
           <>
-            <AppIcon name="image" size={19} className="text-purple-500" />
-            <span className="font-medium text-text-primary truncate" title={activeFilePath || ''}>
+            <AppIcon name="image" size={19} className="text-accent-purple" />
+            <span className="font-medium text-fg-primary truncate" title={activeFilePath || ''}>
               {activeFilePath}
             </span>
           </>
@@ -312,20 +312,20 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
             <button
               type="button"
               onClick={toggleBgTheme}
-              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors"
+              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-surface-hover hover:text-fg-primary transition-colors"
               title={`切换画布衬底 (当前: ${getImageBackgroundLabel(bgTheme)})`}
             >
               <AppIcon name={getImageBackgroundIcon(bgTheme)} size={19} />
             </button>
 
-            <div className="w-[1px] h-4 bg-black/10 dark:bg-white/10 mx-1" />
+            <div className="w-[1px] h-4 bg-surface-active mx-1" />
 
             <button
               type="button"
               onClick={() => {
                 if (activeFilePath) void openInSystem(activeFilePath)
               }}
-              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors"
+              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-surface-hover hover:text-fg-primary transition-colors"
               title="在操作系统默认看图软件中打开"
             >
               <AppIcon name="open_in_new" size={19} />
@@ -336,7 +336,7 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
               onClick={() => {
                 if (activeFilePath) void revealFile(activeFilePath)
               }}
-              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors"
+              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-surface-hover hover:text-fg-primary transition-colors"
               title="在系统资源管理器中定位"
             >
               <AppIcon name="folder_open" size={19} />
@@ -349,23 +349,20 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
       <div
         onWheel={canManipulateImage ? handleWheel : undefined}
         onContextMenu={handleContextMenu}
-        className={`relative flex-1 overflow-hidden flex items-center justify-center px-16 pt-8 pb-24 transition-colors ${getImageBackgroundClass(
-          bgTheme,
-          'preview'
-        )}`}
+        className={`relative flex-1 overflow-hidden flex items-center justify-center px-16 pt-8 pb-24 transition-colors ${getImageBackgroundClass(bgTheme)}`}
       >
         {activeFileOversized ? (
           <PreviewFallbackState
             framed
             icon={
-              <div className="w-14 h-14 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-500 mb-1">
+              <div className="w-14 h-14 rounded-2xl bg-warning/10 flex items-center justify-center text-warning mb-1">
                 <AppIcon name="image" size={24} />
               </div>
             }
             title="图片超出内嵌预览上限"
             description={
               <>
-                该图片大小为 <span className="font-semibold text-text-primary">{formattedSize}</span>，超出工作台内嵌 20MB 预览限制。推荐在操作系统默认看图软件中全速查看。
+                该图片大小为 <span className="font-semibold text-fg-primary">{formattedSize}</span>，超出工作台内嵌 20MB 预览限制。推荐在操作系统默认看图软件中全速查看。
               </>
             }
             actionLabel="在外部看图软件中打开"
@@ -375,7 +372,7 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
           />
         ) : loadError ? (
           <PreviewFallbackState
-            icon={<AppIcon name="broken_image" size={24} className="text-rose-500 mb-2" />}
+            icon={<AppIcon name="broken_image" size={24} className="text-danger mb-2" />}
             title="无法加载或解析该图片文件"
             actionLabel="在外部看图软件中打开"
             onAction={() => {
@@ -411,7 +408,7 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
             <button
               type="button"
               onClick={handlePrevImage}
-              className="absolute left-4 top-1/2 z-dropdown flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white/90 shadow-lg transition-colors hover:bg-black/75 hover:text-white"
+              className="absolute left-4 top-1/2 z-dropdown flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-overlay-border bg-overlay-control text-overlay-fg shadow-lg transition-colors hover:bg-overlay-control-hover hover:text-overlay-fg-strong"
               title="上一张 (←)"
               aria-label="上一张图片"
             >
@@ -420,7 +417,7 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
             <button
               type="button"
               onClick={handleNextImage}
-              className="absolute right-4 top-1/2 z-dropdown flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white/90 shadow-lg transition-colors hover:bg-black/75 hover:text-white"
+              className="absolute right-4 top-1/2 z-dropdown flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-overlay-border bg-overlay-control text-overlay-fg shadow-lg transition-colors hover:bg-overlay-control-hover hover:text-overlay-fg-strong"
               title="下一张 (→)"
               aria-label="下一张图片"
             >
@@ -432,7 +429,7 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
         {(siblingImages.length > 0 || canManipulateImage) && (
           <div className="pointer-events-none absolute bottom-4 left-1/2 z-dropdown flex max-w-[92%] -translate-x-1/2 flex-col items-center gap-1.5">
             {canManipulateImage && (naturalDimensions || formattedSize) && (
-              <div className="flex items-center gap-2 rounded-full bg-black/50 px-3 py-0.5 text-caption text-white/85">
+              <div className="flex items-center gap-2 rounded-full bg-overlay-control px-3 py-0.5 text-caption text-overlay-fg">
                 <span className="whitespace-nowrap tabular-nums">
                   {naturalDimensions && `${naturalDimensions.width} × ${naturalDimensions.height} px`}
                   {naturalDimensions && formattedSize && ' · '}
@@ -442,7 +439,7 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
             )}
 
             {(hasMultiple || canManipulateImage) && (
-              <div className="pointer-events-auto flex items-center gap-0.5 rounded-xl border border-white/15 bg-neutral-900/90 px-2 py-1.5 text-white shadow-2xl">
+              <div className="pointer-events-auto flex items-center gap-0.5 rounded-xl border border-overlay-border bg-overlay-control px-2 py-1.5 text-overlay-fg-strong shadow-2xl">
                 {siblingImages.length > 0 && (
                   <>
                     <button
@@ -455,7 +452,7 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
                     >
                       <AppIcon name="chevron_left" size={16} />
                     </button>
-                    <span className="px-1.5 text-label font-medium tabular-nums text-white/85">
+                    <span className="px-1.5 text-label font-medium tabular-nums text-overlay-fg">
                       {currentIndex >= 0 ? `${currentIndex + 1}/${siblingImages.length}` : `1/${siblingImages.length}`}
                     </span>
                     <button
@@ -472,7 +469,7 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
                 )}
 
                 {siblingImages.length > 0 && canManipulateImage && (
-                  <div className="mx-1 h-4 w-[1px] bg-white/15" />
+                  <div className="mx-1 h-4 w-[1px] bg-overlay-border" />
                 )}
 
                 {canManipulateImage && (
@@ -490,7 +487,7 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
                     <button
                       type="button"
                       onClick={handleResetView}
-                      className="h-7 min-w-[46px] rounded-lg px-1.5 text-label font-medium tabular-nums text-white/90 transition-colors hover:bg-white/15 hover:text-white"
+                      className="h-7 min-w-[46px] rounded-lg px-1.5 text-label font-medium tabular-nums text-overlay-fg transition-colors hover:bg-overlay-control-hover hover:text-overlay-fg-strong"
                       title="复位为适应视窗 (快捷键 0)"
                     >
                       {Math.round(scale * 100)}%
@@ -514,7 +511,7 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
                     >
                       <AppIcon name={isDefaultZoom ? 'center_focus_strong' : 'compress'} size={16} />
                     </button>
-                    <div className="mx-1 h-4 w-[1px] bg-white/15" />
+                    <div className="mx-1 h-4 w-[1px] bg-overlay-border" />
                     <button
                       type="button"
                       onClick={handleRotate}
@@ -561,9 +558,9 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
                 closeMenu()
                 if (src) requestSendImageToAi({ srcURL: src })
               }}
-              className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+              className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-hover"
             >
-              <AppIcon name="send" size={19} className="shrink-0 text-blue-500" />
+              <AppIcon name="send" size={19} className="shrink-0 text-primary" />
               发送到 AI 侧边栏
             </button>
             {canManipulateImage && (
@@ -571,9 +568,9 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
                 type="button"
                 role="menuitem"
                 onClick={handleCopyImage}
-                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-hover"
               >
-                <AppIcon name="image" size={19} className="shrink-0 text-text-secondary" />
+                <AppIcon name="image" size={19} className="shrink-0 text-fg-muted" />
                 复制图片
               </button>
             )}
@@ -585,13 +582,13 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
                 closeMenu()
                 if (src) void window.api?.saveImageFromURL?.(src, workspacePath || undefined)
               }}
-              className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+              className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-hover"
             >
-              <AppIcon name="download" size={19} className="shrink-0 text-text-secondary" />
+              <AppIcon name="download" size={19} className="shrink-0 text-fg-muted" />
               图片另存为...
             </button>
             {moveTargets.length > 0 && (
-              <div className="my-1 border-t border-black/5 dark:border-white/5" role="separator" />
+              <div className="my-1 border-t border-border-subtle" role="separator" />
             )}
             {moveTargets.length > 0 && (
               <div
@@ -604,11 +601,11 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
                   type="button"
                   role="menuitem"
                   onClick={() => setIsMoveMenuOpen((v) => !v)}
-                  className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                  className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-hover"
                 >
-                  <AppIcon name="folder_output" size={19} className="shrink-0 text-amber-500" />
+                  <AppIcon name="folder_output" size={19} className="shrink-0 text-warning" />
                   <span className="flex-1">移动到</span>
-                  <AppIcon name="chevron_right" size={16} className="shrink-0 text-text-secondary" />
+                  <AppIcon name="chevron_right" size={16} className="shrink-0 text-fg-muted" />
                 </button>
                 {isMoveMenuOpen && (
                   <div
@@ -635,7 +632,7 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
                         type="button"
                         role="menuitem"
                         onClick={() => handleMoveToFolder(target.path)}
-                        className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                        className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-fg-primary transition-colors hover:bg-surface-hover"
                         title={target.path ? target.path : '移动到工作区根目录'}
                       >
                         <span
@@ -645,7 +642,7 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
                           <AppIcon
                             name={target.path ? 'folder' : 'home'}
                             size={19}
-                            className={`shrink-0 ${target.path ? 'text-amber-500' : 'text-text-secondary'}`}
+                            className={`shrink-0 ${target.path ? 'text-warning' : 'text-fg-muted'}`}
                           />
                           <span className="truncate">{target.name}</span>
                         </span>
@@ -663,9 +660,9 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
                 closeMenu()
                 if (path) void openInSystem(path)
               }}
-              className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+              className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-hover"
             >
-              <AppIcon name="open_in_new" size={19} className="shrink-0 text-text-secondary" />
+              <AppIcon name="open_in_new" size={19} className="shrink-0 text-fg-muted" />
               使用系统默认程序打开
             </button>
             <button
@@ -676,9 +673,9 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
                 closeMenu()
                 if (path) void revealFile(path)
               }}
-              className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+              className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-hover"
             >
-              <AppIcon name="folder_open" size={19} className="shrink-0 text-text-secondary" />
+              <AppIcon name="folder_open" size={19} className="shrink-0 text-fg-muted" />
               在资源管理器中显示
             </button>
           </div>,

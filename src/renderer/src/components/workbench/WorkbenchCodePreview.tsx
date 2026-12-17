@@ -186,7 +186,7 @@ function CsvTableView({
 
   if (grid.rows.length === 0) {
     return (
-      <div className="reader-canvas-surface flex-1 h-full flex items-center justify-center text-text-secondary text-body select-none">
+      <div className="reader-canvas-surface flex-1 h-full flex items-center justify-center text-fg-muted text-body select-none">
         空文件
       </div>
     )
@@ -231,46 +231,27 @@ const PLAIN_TEXT_EXTENSIONS = new Set([
   'lock'
 ])
 
-const darkCodeHighlight = HighlightStyle.define([
-  { tag: tags.comment, color: '#858585', fontStyle: 'italic' },
-  { tag: [tags.string, tags.special(tags.string)], color: '#34d399' },
-  { tag: [tags.keyword, tags.controlKeyword, tags.operatorKeyword, tags.definitionKeyword], color: '#c084fc', fontWeight: '600' },
-  { tag: [tags.bool, tags.null, tags.atom], color: '#fb7185' },
-  { tag: tags.number, color: '#fbbf24' },
-  { tag: [tags.typeName, tags.className, tags.tagName], color: '#7dd3fc' },
-  { tag: [tags.propertyName, tags.attributeName, tags.function(tags.variableName)], color: '#93c5fd' },
-  { tag: tags.heading, color: '#79c0ff', fontWeight: '600' },
-  { tag: tags.strong, color: '#f5f5f5', fontWeight: '700' },
-  { tag: tags.emphasis, color: '#e5e5e5', fontStyle: 'italic' },
-  { tag: [tags.link, tags.url], color: '#79c0ff' },
-  { tag: tags.monospace, color: '#ffa657' }
+const codeHighlight = HighlightStyle.define([
+  { tag: tags.comment, color: 'rgb(var(--color-fg-muted-rgb))', fontStyle: 'italic' },
+  { tag: [tags.string, tags.special(tags.string)], color: 'rgb(var(--color-success-rgb))' },
+  { tag: [tags.keyword, tags.controlKeyword, tags.operatorKeyword, tags.definitionKeyword], color: 'rgb(var(--color-accent-purple-rgb))', fontWeight: '600' },
+  { tag: [tags.bool, tags.null, tags.atom], color: 'rgb(var(--color-danger-rgb))' },
+  { tag: tags.number, color: 'rgb(var(--color-warning-rgb))' },
+  { tag: [tags.typeName, tags.className, tags.tagName], color: 'rgb(var(--color-accent-cyan-rgb))' },
+  { tag: [tags.propertyName, tags.attributeName, tags.function(tags.variableName)], color: 'rgb(var(--color-primary-rgb))' },
+  { tag: tags.heading, color: 'rgb(var(--color-accent-sky-rgb))', fontWeight: '600' },
+  { tag: tags.strong, color: 'rgb(var(--color-fg-primary-rgb))', fontWeight: '700' },
+  { tag: tags.emphasis, color: 'rgb(var(--color-fg-secondary-rgb))', fontStyle: 'italic' },
+  { tag: [tags.link, tags.url], color: 'rgb(var(--color-primary-rgb))' },
+  { tag: tags.monospace, color: 'rgb(var(--color-accent-orange-rgb))' }
 ])
 
-const lightCodeHighlight = HighlightStyle.define([
-  { tag: tags.comment, color: '#6b7280', fontStyle: 'italic' },
-  { tag: [tags.string, tags.special(tags.string)], color: '#0f766e' },
-  { tag: [tags.keyword, tags.controlKeyword, tags.operatorKeyword, tags.definitionKeyword], color: '#7c3aed', fontWeight: '600' },
-  { tag: [tags.bool, tags.null, tags.atom], color: '#be123c' },
-  { tag: tags.number, color: '#b45309' },
-  { tag: [tags.typeName, tags.className, tags.tagName], color: '#0369a1' },
-  { tag: [tags.propertyName, tags.attributeName, tags.function(tags.variableName)], color: '#2563eb' },
-  { tag: tags.heading, color: '#1d4ed8', fontWeight: '600' },
-  { tag: tags.strong, color: '#171717', fontWeight: '700' },
-  { tag: tags.emphasis, color: '#404040', fontStyle: 'italic' },
-  { tag: [tags.link, tags.url], color: '#2563eb' },
-  { tag: tags.monospace, color: '#c2410c' }
-])
-
-function buildCodeEditorTheme(
-  isEditable: boolean,
-  mode: 'light' | 'dark'
-): Extension {
-  const dark = mode === 'dark'
-  const foreground = dark ? '#e5e5e5' : '#262626'
-  const muted = dark ? '#858585' : '#737373'
-  const gutterBackground = dark ? '#181818' : '#f8fafc'
-  const border = dark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(38, 38, 38, 0.08)'
-  const activeLine = dark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(38, 38, 38, 0.04)'
+function buildCodeEditorTheme(isEditable: boolean): Extension {
+  const foreground = 'rgb(var(--color-fg-primary-rgb))'
+  const muted = 'rgb(var(--color-fg-muted-rgb))'
+  const gutterBackground = 'rgb(var(--color-surface-elevated-rgb))'
+  const border = 'rgb(var(--color-border-subtle-rgb) / var(--color-border-subtle-alpha))'
+  const activeLine = 'rgb(var(--color-surface-subtle-rgb) / var(--color-surface-subtle-alpha))'
   return EditorView.theme(
     {
       '&': {
@@ -324,13 +305,12 @@ function buildCodeEditorTheme(
         backgroundColor: activeLine
       },
       '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': {
-        backgroundColor: 'rgba(59, 130, 246, 0.28)'
+        backgroundColor: 'rgb(var(--color-primary-rgb) / 0.28)'
       },
       '.cm-content ::selection': {
-        backgroundColor: 'rgba(59, 130, 246, 0.28)'
+        backgroundColor: 'rgb(var(--color-primary-rgb) / 0.28)'
       }
-    },
-    { dark }
+    }
   )
 }
 
@@ -794,8 +774,6 @@ export default function WorkbenchCodePreview({
   const cmHostRef = useRef<HTMLDivElement | null>(null)
   const cmViewRef = useRef<EditorView | null>(null)
   const contentRef = useRef(activeFileContent)
-  const readerThemeModeRef = useRef(readerTheme.mode)
-  readerThemeModeRef.current = readerTheme.mode
   const updateActiveContentRef = useRef(updateActiveContent)
   const isEditableRef = useRef(isEditable)
   const lastEmittedValueRef = useRef(activeFileContent)
@@ -990,10 +968,8 @@ export default function WorkbenchCodePreview({
           history(),
           languageCompartment.of(initialLangExt),
           codeThemeCompartment.of([
-            syntaxHighlighting(
-              readerThemeModeRef.current === 'dark' ? darkCodeHighlight : lightCodeHighlight
-            ),
-            buildCodeEditorTheme(isEditableRef.current, readerThemeModeRef.current)
+            syntaxHighlighting(codeHighlight),
+            buildCodeEditorTheme(isEditableRef.current)
           ]),
           readOnlyCompartment.of(EditorState.readOnly.of(!isEditableRef.current)),
           keymap.of([indentWithTab, ...historyKeymap, ...defaultKeymap]),
@@ -1066,14 +1042,12 @@ export default function WorkbenchCodePreview({
       effects: [
         readOnlyCompartment.reconfigure(EditorState.readOnly.of(!isEditable)),
         codeThemeCompartment.reconfigure([
-          syntaxHighlighting(
-            readerTheme.mode === 'dark' ? darkCodeHighlight : lightCodeHighlight
-          ),
-          buildCodeEditorTheme(isEditable, readerTheme.mode)
+          syntaxHighlighting(codeHighlight),
+          buildCodeEditorTheme(isEditable)
         ])
       ]
     })
-  }, [isEditable, readerTheme.mode])
+  }, [isEditable])
 
   useEffect(() => {
     const view = cmViewRef.current
@@ -1362,51 +1336,35 @@ export default function WorkbenchCodePreview({
     }
   }
 
-  // 浅色 chrome 的样式切换（CSV 表格态与 drawio 预览态激活）：分段控件、按钮、文字色三族，
-  // 与 xlsx 预览的浅色惯例（bg-black/5 hover、text-text-primary/secondary）对齐。
-  const headerLight = readerTheme.mode === 'light'
-  const iconBtnClass = headerLight
-    ? 'w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 text-text-secondary hover:text-text-primary transition-colors'
-    : 'w-8 h-8 flex items-center justify-center rounded-md hover:bg-white/10 text-[#D4D4D4] hover:text-white transition-colors'
+  const iconBtnClass =
+    'w-8 h-8 flex items-center justify-center rounded-md text-fg-muted hover:bg-surface-hover hover:text-fg-primary transition-colors'
   const headerActionClass = iconBtnClass
-  const segmentedTrackClass = headerLight
-    ? 'flex items-center p-0.5 bg-black/[0.05] rounded-lg border border-black/10'
-    : 'flex items-center p-0.5 bg-[#181818] rounded-lg border border-white/10'
-  const viewActiveClass = headerLight
-    ? 'bg-white text-text-primary font-medium shadow-sm'
-    : 'bg-[#323232] text-white font-medium'
-  const viewIdleClass = headerLight
-    ? 'text-text-secondary hover:text-text-primary'
-    : 'text-[#a3a3a3] hover:text-[#e5e5e5]'
+  const segmentedTrackClass =
+    'flex items-center p-0.5 bg-surface-subtle rounded-lg border border-border-subtle'
+  const viewActiveClass = 'bg-surface-solid text-fg-primary font-medium shadow-sm'
+  const viewIdleClass = 'text-fg-muted hover:text-fg-primary'
 
   return (
     <div
-      className="reader-canvas-surface flex-1 h-full flex flex-col overflow-hidden select-text text-text-primary"
+      className="reader-canvas-surface flex-1 h-full flex flex-col overflow-hidden select-text text-fg-primary"
     >
       <PreviewHeader
-        theme={headerLight ? 'light' : 'dark'}
+        theme={readerTheme.mode}
         compact
         left={
           <>
             <AppIcon
               name={isDrawioFile ? 'diagram_flow_vertical' : 'code'}
               size={19}
-              className={isDrawioFile ? 'text-[#F08705]' : 'text-amber-400'}
+              className="text-accent-orange"
             />
-            <span
-              className={`font-mono text-body truncate ${
-                headerLight
-                  ? 'text-text-primary'
-                  : 'text-[#e5e5e5]'
-              }`}
-              title={activeFilePath || ''}
-            >
+            <span className="font-mono text-body truncate text-fg-primary" title={activeFilePath || ''}>
               {activeFilePath}
             </span>
             {/* HTML 渲染/可视化编辑态保留顶栏状态提示，不做行级 DOM 映射 */}
             {isHtmlFile && viewMode !== 'source' && fileGitChange && !fileGitChange.untracked && (
               <span
-                className="ml-1 px-1.5 py-0.5 rounded-full text-tiny font-semibold bg-white/10 text-sky-300 border border-white/15 select-none shrink-0"
+                className="ml-1 px-1.5 py-0.5 rounded-full text-tiny font-semibold bg-info/10 text-info border border-info/30 select-none shrink-0"
                 title="切换至源码模式查看具体修改行"
               >
                 {fileGitChange.staged === 'added' ? 'A' : fileGitChange.conflicted ? '!' : 'M'}
@@ -1419,7 +1377,6 @@ export default function WorkbenchCodePreview({
             {isHtmlFile && viewMode === 'render' && (
               <>
                 <PreviewZoomControls
-                  theme="dark"
                   zoom={previewZoom}
                   minZoom={HTML_ZOOM_MIN}
                   maxZoom={HTML_ZOOM_MAX}
@@ -1434,12 +1391,12 @@ export default function WorkbenchCodePreview({
                 <button
                   type="button"
                   onClick={() => setPreviewReloadKey((k) => k + 1)}
-                  className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-white/10 text-[#D4D4D4] hover:text-white transition-colors"
+                  className={iconBtnClass}
                   title="刷新渲染预览"
                 >
                   <AppIcon name="refresh" size={19} />
                 </button>
-                <div className="h-4 w-px bg-white/10" />
+                <div className="h-4 w-px bg-surface-active" />
               </>
             )}
             {isVisualEditing && (
@@ -1450,7 +1407,7 @@ export default function WorkbenchCodePreview({
                   type="button"
                   disabled={!visualHistory.canUndo || saveStatus === 'saving'}
                   onClick={() => visualEditorRef.current?.requestHistory('undo')}
-                  className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-white/10 text-[#D4D4D4] hover:text-white transition-colors disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent"
+                  className={`${iconBtnClass} disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent`}
                   title={`撤销 (${undoShortcutLabel()})`}
                   aria-label="撤销"
                 >
@@ -1460,13 +1417,13 @@ export default function WorkbenchCodePreview({
                   type="button"
                   disabled={!visualHistory.canRedo || saveStatus === 'saving'}
                   onClick={() => visualEditorRef.current?.requestHistory('redo')}
-                  className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-white/10 text-[#D4D4D4] hover:text-white transition-colors disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent"
+                  className={`${iconBtnClass} disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent`}
                   title={`重做 (${redoShortcutLabel()})`}
                   aria-label="重做"
                 >
                   <AppIcon name="redo" size={19} />
                 </button>
-                <div className="h-4 w-px bg-white/10" />
+                <div className="h-4 w-px bg-surface-active" />
               </>
             )}
             {isVisualEditing && (
@@ -1474,7 +1431,7 @@ export default function WorkbenchCodePreview({
                 type="button"
                 disabled={!visualDirty || saveStatus === 'saving'}
                 onClick={() => void handleVisualSave()}
-                className="h-7 px-2.5 flex items-center gap-1 rounded-md bg-primary-fill text-white text-label font-medium transition-colors hover:bg-primary-fill/90 disabled:cursor-default disabled:opacity-40"
+                className="h-7 px-2.5 flex items-center gap-1 rounded-md bg-primary-fill text-on-fill text-label font-medium transition-colors hover:bg-primary-fill/90 disabled:cursor-default disabled:opacity-40"
                 title={`保存到原文件 (${modShortcutLabel('s')})`}
               >
                 <AppIcon
@@ -1503,7 +1460,7 @@ export default function WorkbenchCodePreview({
                     }
                   }}
                   className={`${iconBtnClass} disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent ${
-                    scriptRunning ? 'text-rose-500 hover:text-rose-400' : 'text-emerald-500 hover:text-emerald-400'
+                    scriptRunning ? 'text-danger hover:text-danger/80' : 'text-success hover:text-success/80'
                   }`}
                   title={
                     scriptLaunching
@@ -1520,7 +1477,7 @@ export default function WorkbenchCodePreview({
                     className={scriptLaunching ? 'animate-spin' : ''}
                   />
                 </button>
-                <div className={`h-4 w-px ${headerLight ? 'bg-black/10' : 'bg-white/10'}`} />
+                <div className="h-4 w-px bg-surface-active" />
               </>
             )}
             {isDrawioFile && viewMode === 'preview' && (
@@ -1547,7 +1504,7 @@ export default function WorkbenchCodePreview({
                 >
                   <AppIcon name="redo" size={19} />
                 </button>
-                <div className={`h-4 w-px ${headerLight ? 'bg-black/10' : 'bg-white/10'}`} />
+                <div className="h-4 w-px bg-surface-active" />
                 <div ref={drawioExportRef} className="relative">
                   <button
                     type="button"
@@ -1568,7 +1525,7 @@ export default function WorkbenchCodePreview({
                   {drawioExportOpen && (
                     <div
                       role="menu"
-                      className="liquid-glass-menu absolute right-0 top-full z-dropdown mt-1 min-w-[132px] rounded-xl py-1.5 text-body text-text-primary"
+                      className="liquid-glass-menu absolute right-0 top-full z-dropdown mt-1 min-w-[132px] rounded-xl py-1.5 text-body text-fg-primary"
                     >
                       {(Object.keys(DRAWIO_EXPORT_FORMATS) as DrawioExportFormat[]).map((format) => (
                         <button
@@ -1579,12 +1536,12 @@ export default function WorkbenchCodePreview({
                             setDrawioExportOpen(false)
                             void drawioPreviewRef.current?.exportAs(format)
                           }}
-                          className="flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors hover:bg-black/5 reader-dark:hover:bg-white/5"
+                          className="flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors hover:bg-surface-subtle"
                         >
                           <AppIcon
                             name={DRAWIO_EXPORT_FORMAT_ICONS[format]}
                             size={16}
-                            className="shrink-0 text-text-secondary"
+                            className="shrink-0 text-fg-muted"
                           />
                           {format.toUpperCase()}
                         </button>
@@ -1592,7 +1549,7 @@ export default function WorkbenchCodePreview({
                     </div>
                   )}
                 </div>
-                <div className={`h-4 w-px ${headerLight ? 'bg-black/10' : 'bg-white/10'}`} />
+                <div className="h-4 w-px bg-surface-active" />
               </>
             )}
             <div className={segmentedTrackClass}>
@@ -1613,7 +1570,7 @@ export default function WorkbenchCodePreview({
                     onClick={() => void handleModeClick('source')}
                     className={`px-2 py-0.5 rounded text-body transition-colors ${
                       viewMode === 'source'
-                        ? 'bg-blue-600 text-white font-medium'
+                        ? 'bg-primary-fill text-on-fill font-medium'
                         : viewIdleClass
                     }`}
                     title={`源码编辑模式（${modShortcutLabel('s')} 保存）`}
@@ -1641,7 +1598,7 @@ export default function WorkbenchCodePreview({
                     onClick={() => void handleModeClick('edit')}
                     className={`px-2 py-0.5 rounded text-body transition-colors disabled:cursor-default disabled:opacity-40 ${
                       viewMode === 'edit'
-                        ? 'bg-primary-fill text-white font-medium'
+                        ? 'bg-primary-fill text-on-fill font-medium'
                         : viewIdleClass
                     }`}
                     title={
@@ -1659,7 +1616,7 @@ export default function WorkbenchCodePreview({
                     onClick={() => void handleModeClick('source')}
                     className={`px-2 py-0.5 rounded text-body transition-colors ${
                       viewMode === 'source'
-                        ? 'bg-blue-600 text-white font-medium'
+                        ? 'bg-primary-fill text-on-fill font-medium'
                         : viewIdleClass
                     }`}
                     title={`源码编辑模式（${modShortcutLabel('s')} 保存）`}
@@ -1688,7 +1645,7 @@ export default function WorkbenchCodePreview({
                         onClick={() => void handleModeClick('source')}
                         className={`px-2 py-0.5 rounded text-body transition-colors ${
                           viewMode === 'source'
-                            ? 'bg-blue-600 text-white font-medium'
+                            ? 'bg-primary-fill text-on-fill font-medium'
                             : viewIdleClass
                         }`}
                         title={`源码编辑模式（${modShortcutLabel('s')} 保存）`}
@@ -1715,7 +1672,7 @@ export default function WorkbenchCodePreview({
                     onClick={() => setIsEditing(true)}
                     className={`px-2 py-0.5 rounded text-body transition-colors ${
                       isEditing
-                        ? 'bg-blue-600 text-white font-medium'
+                        ? 'bg-primary-fill text-on-fill font-medium'
                         : viewIdleClass
                     }`}
                     title="代码编辑模式 (可保存)"
@@ -1802,16 +1759,15 @@ export default function WorkbenchCodePreview({
               />
             ) : activeFileOversized ? (
               <PreviewFallbackState
-                theme="light"
                 icon={
-                  <div className="w-16 h-16 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-400 mb-4">
+                  <div className="w-16 h-16 rounded-2xl bg-warning/10 flex items-center justify-center text-warning mb-4">
                     <AppIcon name="code" size={24} />
                   </div>
                 }
                 title="HTML 文件超出渲染上限"
                 description={
                   <>
-                    当前文件大小为 <span className="font-semibold text-slate-200">{formattedSize}</span>，超出工作台 50MB HTML 预览与可视化编辑保护上限。建议在本地系统默认浏览器或编辑器中打开查看。
+                    当前文件大小为 <span className="font-semibold text-fg-primary">{formattedSize}</span>，超出工作台 50MB HTML 预览与可视化编辑保护上限。建议在本地系统默认浏览器或编辑器中打开查看。
                   </>
                 }
                 actionLabel="在系统编辑器中打开"
@@ -1820,13 +1776,13 @@ export default function WorkbenchCodePreview({
                 }}
               />
             ) : (
-              <div className="reader-canvas-surface w-full h-full flex flex-col items-center justify-center p-8 text-center text-text-secondary">
+              <div className="reader-canvas-surface w-full h-full flex flex-col items-center justify-center p-8 text-center text-fg-muted">
                 <AppIcon name="error" size={24} className="mb-3" />
                 <p className="text-body">未能生成预览地址</p>
               </div>
             )}
             {isDirty && (
-              <div className="absolute top-3 right-3 z-10 px-2.5 py-1 rounded-lg border border-amber-500/25 bg-white/90 dark:bg-amber-950/80 reader-dark:bg-amber-950/80 text-label text-amber-700 dark:text-amber-300 reader-dark:text-amber-300 shadow-sm backdrop-blur-sm select-none">
+              <div className="absolute top-3 right-3 z-10 px-2.5 py-1 rounded-lg border border-warning/30 bg-surface-panel text-label text-warning shadow-sm backdrop-blur-sm select-none">
                 预览为磁盘已保存版本，有未保存修改
               </div>
             )}
@@ -1850,9 +1806,8 @@ export default function WorkbenchCodePreview({
           <CsvTableView key={activeFilePath || 'csv'} isActive={isActive} editable={csvTableEditable} hostRef={csvGridHostRef} />
         ) : activeFileOversized ? (
           <PreviewFallbackState
-            theme="dark"
             icon={
-              <div className="w-16 h-16 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-400 mb-4">
+              <div className="w-16 h-16 rounded-2xl bg-warning/10 flex items-center justify-center text-warning mb-4">
                 <AppIcon name="code" size={24} />
               </div>
             }
@@ -1860,11 +1815,11 @@ export default function WorkbenchCodePreview({
             description={
               isHtmlFile && activeFileUrl ? (
                 <>
-                  当前文件大小为 <span className="font-semibold text-slate-200">{formattedSize}</span>，超出工作台 5MB 源码直读保护上限。可在顶部切换至「渲染」或「编辑」模式预览与修改，或使用本地系统默认编辑器查看源码。
+                  当前文件大小为 <span className="font-semibold text-fg-primary">{formattedSize}</span>，超出工作台 5MB 源码直读保护上限。可在顶部切换至「渲染」或「编辑」模式预览与修改，或使用本地系统默认编辑器查看源码。
                 </>
               ) : (
                 <>
-                  当前文件大小为 <span className="font-semibold text-slate-200">{formattedSize}</span>，超出工作台 5MB 文本直接加载与渲染保护上限。建议在本地系统默认关联的代码编辑器（如 VSCode）中全速打开查看。
+                  当前文件大小为 <span className="font-semibold text-fg-primary">{formattedSize}</span>，超出工作台 5MB 文本直接加载与渲染保护上限。建议在本地系统默认关联的代码编辑器（如 VSCode）中全速打开查看。
                 </>
               )
             }

@@ -103,38 +103,38 @@ export const SubagentWorkerGroup = memo(function SubagentWorkerGroup({
     : `${runningCount} 个子 Agent 运行中`
 
   return (
-    <div className="my-1.5 rounded-xl border border-slate-200/80 bg-white/85 shadow-sm text-label select-none dark:border-slate-700/60 dark:bg-slate-900/60">
+    <div className="my-1.5 rounded-xl border border-border-subtle bg-surface-solid shadow-sm text-label select-none">
       <button
         type="button"
-        className="w-full flex items-center gap-2 px-2.5 py-2 text-left rounded-xl hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/50"
+        className="w-full flex items-center gap-2 px-2.5 py-2 text-left rounded-xl hover:bg-surface-subtle transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/50"
         onClick={() => setExpanded((value) => !value)}
         aria-expanded={expanded}
       >
         <AppIcon
           name={allDone ? 'check' : 'progress_activity'}
           size={15}
-          className={`shrink-0 ${allDone ? 'text-emerald-600 dark:text-emerald-400' : 'text-primary animate-spin'}`}
+          className={`shrink-0 ${allDone ? 'text-success' : 'text-primary animate-spin'}`}
         />
-        <span className="shrink-0 text-label font-medium text-text-primary">{headline}</span>
+        <span className="shrink-0 text-label font-medium text-fg-primary">{headline}</span>
         {firstActive && (
-          <span className="min-w-0 flex-1 truncate text-caption text-text-secondary">
+          <span className="min-w-0 flex-1 truncate text-caption text-fg-muted">
             {firstActive.record.currentActivity ?? workerStatusVisual(firstActive.record).label}
           </span>
         )}
         {longestMs > 0 && (
-          <span className="shrink-0 text-caption text-text-secondary tabular-nums">
+          <span className="shrink-0 text-caption text-fg-muted tabular-nums">
             {formatDurationMs(longestMs)}
           </span>
         )}
         <AppIcon
           name="arrow_drop_down"
           size={16}
-          className={`shrink-0 text-slate-400 transition-transform ${expanded ? 'rotate-180' : ''}`}
+          className={`shrink-0 text-fg-muted transition-transform ${expanded ? 'rotate-180' : ''}`}
         />
       </button>
 
       {expanded && (
-        <div className="border-t border-slate-100 dark:border-slate-800">
+        <div className="border-t border-border-subtle">
           {entries.map((entry) => {
             const record = entry.record
             const visual = workerStatusVisual(record)
@@ -149,7 +149,7 @@ export const SubagentWorkerGroup = memo(function SubagentWorkerGroup({
               return (
                 <div
                   key={entry.key}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left border-t border-slate-100/70 first:border-t-0 dark:border-slate-800/70"
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left border-t border-border-subtle first:border-t-0"
                 >
                   <AppIcon
                     name={visual.icon}
@@ -158,12 +158,12 @@ export const SubagentWorkerGroup = memo(function SubagentWorkerGroup({
                     title={visual.label}
                   />
                   <WorkerTypeBadge type={record.type} />
-                  <span className="min-w-0 flex-1 truncate text-caption font-medium text-text-primary">
+                  <span className="min-w-0 flex-1 truncate text-caption font-medium text-fg-primary">
                     {record.description}
                   </span>
                   {statsText && (
                     <span
-                      className="shrink min-w-0 truncate text-caption text-text-secondary tabular-nums"
+                      className="shrink min-w-0 truncate text-caption text-fg-muted tabular-nums"
                       title={record.model ? `${record.model.providerId}/${record.model.modelId}` : undefined}
                     >
                       {statsText}
@@ -178,7 +178,7 @@ export const SubagentWorkerGroup = memo(function SubagentWorkerGroup({
                 key={entry.key}
                 type="button"
                 onClick={() => handleOpen(record.id)}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left border-t border-slate-100/70 first:border-t-0 hover:bg-slate-50/70 dark:border-slate-800/70 dark:hover:bg-slate-800/40 transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/50"
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left border-t border-border-subtle first:border-t-0 hover:bg-surface-subtle transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/50"
                 title="点击查看该子 Agent 的完整对话过程"
               >
                 <AppIcon
@@ -188,24 +188,24 @@ export const SubagentWorkerGroup = memo(function SubagentWorkerGroup({
                   title={visual.label}
                 />
                 <WorkerTypeBadge type={record.type} />
-                <span className="min-w-0 flex-1 truncate text-caption font-medium text-text-primary">
+                <span className="min-w-0 flex-1 truncate text-caption font-medium text-fg-primary">
                   {record.description}
                 </span>
                 {statsText && (
                   <span
-                    className="shrink min-w-0 truncate text-caption text-text-secondary tabular-nums"
+                    className="shrink min-w-0 truncate text-caption text-fg-muted tabular-nums"
                     title={record.model ? `${record.model.providerId}/${record.model.modelId}` : undefined}
                   >
                     {statsText}
                   </span>
                 )}
                 {active && (
-                  <span className="shrink-0 max-w-[38%] truncate text-caption text-text-secondary">
+                  <span className="shrink-0 max-w-[38%] truncate text-caption text-fg-muted">
                     {record.currentActivity ?? visual.label}
                   </span>
                 )}
                 <WorkerStateTag worker={record} />
-                <AppIcon name="chevron_right" size={15} className="shrink-0 text-slate-400" />
+                <AppIcon name="chevron_right" size={15} className="shrink-0 text-fg-muted" />
               </button>
             )
           })}

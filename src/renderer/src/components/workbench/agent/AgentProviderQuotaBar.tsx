@@ -31,10 +31,10 @@ function QuotaWindowRow({ win }: { win: AgentQuotaWindow }): JSX.Element {
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-2 text-caption">
-        <span className="truncate font-medium text-text-primary">{win.name}</span>
-        <div className="flex shrink-0 items-center gap-2 text-text-secondary">
+        <span className="truncate font-medium text-fg-primary">{win.name}</span>
+        <div className="flex shrink-0 items-center gap-2 text-fg-muted">
           {win.unlimited ? (
-            <span className="font-medium text-emerald-600 dark:text-emerald-400">无限</span>
+            <span className="font-medium text-success">无限</span>
           ) : win.text ? (
             <span>{win.text}</span>
           ) : (
@@ -46,17 +46,17 @@ function QuotaWindowRow({ win }: { win: AgentQuotaWindow }): JSX.Element {
                 </span>
               )}
               {remaining !== null && (
-                <span className="font-mono font-medium text-text-primary">
+                <span className="font-mono font-medium text-fg-primary">
                   剩余 {Math.round(remaining)}%
                 </span>
               )}
             </>
           )}
-          {resetText && <span className="text-text-secondary/80">{resetText}</span>}
+          {resetText && <span className="text-fg-muted/80">{resetText}</span>}
         </div>
       </div>
       {remaining !== null && !win.unlimited && (
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/10">
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
           <div
             aria-label={`剩余 ${Math.round(remaining)}%`}
             className="h-full rounded-full bg-primary-fill transition-all duration-300"
@@ -97,7 +97,7 @@ export function AgentProviderQuotaBar({
     Boolean(quota?.error)
 
   return (
-    <div className="mt-2 rounded-lg border border-black/[0.05] bg-white/55 px-3 py-2 dark:border-white/10 dark:bg-white/[0.04]">
+    <div className="mt-2 rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-caption">
           {quota?.plan && (
@@ -106,23 +106,23 @@ export function AgentProviderQuotaBar({
             </span>
           )}
           {quota?.account && (
-            <span className="max-w-[180px] truncate text-text-secondary" title={quota.account}>
+            <span className="max-w-[180px] truncate text-fg-muted" title={quota.account}>
               {quota.account}
             </span>
           )}
           {quota?.balanceText && (
-            <span className="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-caption font-medium text-emerald-700 dark:text-emerald-300">
+            <span className="inline-flex items-center gap-1 rounded bg-success/10 px-1.5 py-0.5 font-mono text-caption font-medium text-success">
               余额 {quota.balanceText}
             </span>
           )}
           {quota?.stale && (
-            <span className="text-tiny text-amber-600 dark:text-amber-400">缓存数据</span>
+            <span className="text-tiny text-warning">缓存数据</span>
           )}
           {!quota && loading && (
-            <span className="text-text-secondary">正在查询额度…</span>
+            <span className="text-fg-muted">正在查询额度…</span>
           )}
           {quota?.sourceLabel && !quota.balanceText && quota.windows.length === 0 && !quota.error && (
-            <span className="text-text-secondary">{quota.sourceLabel}</span>
+            <span className="text-fg-muted">{quota.sourceLabel}</span>
           )}
         </div>
 
@@ -133,7 +133,7 @@ export function AgentProviderQuotaBar({
               onClick={onRefresh}
               disabled={loading}
               title="刷新额度"
-              className="flex h-6 w-6 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-primary disabled:opacity-40 dark:hover:bg-white/10"
+              className="flex h-6 w-6 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-hover hover:text-primary disabled:opacity-40"
             >
               <AppIcon name="refresh" size={14} className={loading ? 'animate-spin' : ''} />
             </button>
@@ -148,7 +148,7 @@ export function AgentProviderQuotaBar({
           ))}
 
           {quota.error && (
-            <div className="text-caption text-amber-700 dark:text-amber-300">
+            <div className="text-caption text-warning">
               {quota.error}
             </div>
           )}

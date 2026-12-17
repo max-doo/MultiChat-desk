@@ -146,16 +146,16 @@ export default function WorkbenchMediaPreview({
   )
 
   return (
-    <div className="flex-1 h-full flex flex-col overflow-hidden bg-slate-100 dark:bg-gray-900">
+    <div className="flex-1 h-full flex flex-col overflow-hidden bg-surface-hover">
       <PreviewHeader
         left={
           <>
             <FileTypeIcon node={mediaNode} className="w-[19px] h-[19px]" />
-            <span className="font-medium text-text-primary truncate" title={activeFilePath || ''}>
+            <span className="font-medium text-fg-primary truncate" title={activeFilePath || ''}>
               {activeFilePath}
             </span>
             {formattedSize && (
-              <span className="shrink-0 text-label text-text-secondary">{formattedSize}</span>
+              <span className="shrink-0 text-label text-fg-muted">{formattedSize}</span>
             )}
           </>
         }
@@ -165,7 +165,7 @@ export default function WorkbenchMediaPreview({
             onClick={() => {
               if (activeFilePath) void openInSystem(activeFilePath)
             }}
-            className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors"
+            className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-surface-hover hover:text-fg-primary transition-colors"
             title="在系统默认程序中打开"
           >
             <AppIcon name="open_in_new" size={19} />
@@ -176,7 +176,7 @@ export default function WorkbenchMediaPreview({
       {audioWarning && (
         <div
           role="status"
-          className="flex shrink-0 items-center gap-2 border-b border-amber-500/20 bg-amber-50 px-3 py-2 text-body text-amber-700 dark:border-amber-400/15 dark:bg-amber-400/10 dark:text-amber-200"
+          className="flex shrink-0 items-center gap-2 border-b border-warning/25 bg-warning/10 px-3 py-2 text-body text-warning"
         >
           <AppIcon name="volume_off" size={16} />
           <span>未检测到可播放的音轨</span>
@@ -193,9 +193,9 @@ export default function WorkbenchMediaPreview({
           }}
         />
       ) : isVideo ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center bg-black">{mediaElement}</div>
+        <div className="flex min-h-0 flex-1 items-center justify-center bg-image-canvas-dark">{mediaElement}</div>
       ) : (
-        <div className="flex flex-1 items-center justify-center bg-slate-100 px-8 dark:bg-gray-900">
+        <div className="flex flex-1 items-center justify-center bg-surface-hover px-8">
           <div className="flex w-full max-w-xl flex-col items-center gap-6">
             <FileTypeIcon node={mediaNode} className="w-20 h-20" />
             {mediaElement}

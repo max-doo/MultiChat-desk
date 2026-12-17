@@ -93,14 +93,14 @@ export const WorkerCard = memo(function WorkerCard({
   }
 
   return (
-    <div className="my-1.5 rounded-xl border border-slate-200/80 bg-white/85 shadow-sm text-label select-none dark:border-slate-700/60 dark:bg-slate-900/60">
+    <div className="my-1.5 rounded-xl border border-border-subtle bg-surface-solid shadow-sm text-label select-none">
       {/* 紧凑行（含运行中固定第二行）：主按钮与独立停止按钮兄弟并排，不嵌套 button */}
       <div className="flex items-start">
         <button
           type="button"
           className={`flex-1 min-w-0 px-2.5 py-2 text-left rounded-xl focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/50 ${
             isCardClickable
-              ? 'cursor-pointer hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors'
+              ? 'cursor-pointer hover:bg-surface-subtle transition-colors'
               : ''
           }`}
           onClick={handleCardHeaderClick}
@@ -115,7 +115,7 @@ export const WorkerCard = memo(function WorkerCard({
               title={visual.label}
             />
             <WorkerTypeBadge type={worker.type} />
-            <span className="min-w-0 flex-1 truncate text-text-primary font-medium">
+            <span className="min-w-0 flex-1 truncate text-fg-primary font-medium">
               {worker.description}
             </span>
             {/* 窄面板契约：description 是卡片第一信息。flex-basis:0 的 flex-1 在 flexbox
@@ -123,7 +123,7 @@ export const WorkerCard = memo(function WorkerCard({
                 description 始终保有徽章之外的剩余宽度。 */}
             {statsText && (
               <span
-                className="shrink min-w-0 truncate text-caption text-text-secondary tabular-nums"
+                className="shrink min-w-0 truncate text-caption text-fg-muted tabular-nums"
                 title={worker.model ? `${worker.model.providerId}/${worker.model.modelId}` : undefined}
               >
                 {statsText}
@@ -131,19 +131,19 @@ export const WorkerCard = memo(function WorkerCard({
             )}
             <WorkerStateTag worker={worker} />
             {directOpenTranscript ? (
-              <AppIcon name="chevron_right" size={16} className="shrink-0 text-slate-400" />
+              <AppIcon name="chevron_right" size={16} className="shrink-0 text-fg-muted" />
             ) : canExpand ? (
               <AppIcon
                 name="arrow_drop_down"
                 size={16}
-                className={`shrink-0 text-slate-400 transition-transform ${expanded ? 'rotate-180' : ''}`}
+                className={`shrink-0 text-fg-muted transition-transform ${expanded ? 'rotate-180' : ''}`}
               />
             ) : null}
           </div>
 
           {/* 运行中固定第二行槽位：避免活动文本出现/清空时卡片高度反复跳变 */}
           {running && (
-            <div className="mt-1 pl-6 truncate text-caption text-text-secondary">
+            <div className="mt-1 pl-6 truncate text-caption text-fg-muted">
               ⎿ {worker.currentActivity || '思考中…'}
             </div>
           )}
@@ -153,7 +153,7 @@ export const WorkerCard = memo(function WorkerCard({
           <button
             type="button"
             onClick={() => onAbort?.(worker.id)}
-            className="mt-1.5 mr-1.5 p-1 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors shrink-0"
+            className="mt-1.5 mr-1.5 p-1 rounded-lg text-fg-muted hover:text-danger hover:bg-danger/10 transition-colors shrink-0"
             title="停止 Worker"
             aria-label="停止 Worker"
           >
@@ -164,14 +164,14 @@ export const WorkerCard = memo(function WorkerCard({
 
       {/* 摘要区 */}
       {!directOpenTranscript && expanded && canExpand && (
-        <div className="px-3 pb-2.5 pt-1 border-t border-slate-100 dark:border-slate-800">
+        <div className="px-3 pb-2.5 pt-1 border-t border-border-subtle">
           {awaiting && (
-            <div className="mt-1.5 p-2 rounded-lg border border-blue-200/80 bg-blue-50/70 dark:border-blue-500/25 dark:bg-blue-500/10">
-              <div className="flex items-center gap-1.5 text-caption font-medium text-blue-700 dark:text-blue-300">
+            <div className="mt-1.5 p-2 rounded-lg border border-info/30 bg-info/10">
+              <div className="flex items-center gap-1.5 text-caption font-medium text-info">
                 <AppIcon name="help" size={13} />
                 等待回答
               </div>
-              <div className="mt-1 text-label text-text-primary whitespace-pre-wrap leading-relaxed">
+              <div className="mt-1 text-label text-fg-primary whitespace-pre-wrap leading-relaxed">
                 {worker.pendingQuestion}
               </div>
             </div>
@@ -182,7 +182,7 @@ export const WorkerCard = memo(function WorkerCard({
               {worker.updates.map((update, idx) => (
                 <div
                   key={`${update.at}:${idx}`}
-                  className="pl-2 border-l-2 border-slate-200 dark:border-slate-700 text-caption text-text-secondary leading-relaxed"
+                  className="pl-2 border-l-2 border-border-subtle text-caption text-fg-muted leading-relaxed"
                 >
                   {update.message}
                 </div>
@@ -191,7 +191,7 @@ export const WorkerCard = memo(function WorkerCard({
           )}
 
           {worker.error !== undefined && worker.error.length > 0 && (
-            <div className="mt-2 text-caption text-red-600 dark:text-red-400 whitespace-pre-wrap">
+            <div className="mt-2 text-caption text-danger whitespace-pre-wrap">
               {worker.error}
             </div>
           )}
@@ -239,13 +239,13 @@ export const WorkerCard = memo(function WorkerCard({
                 rows={2}
                 autoFocus
                 placeholder={awaiting ? '回答 Worker 的问题…' : '续跑指令…'}
-                className="flex-1 resize-none px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-label text-text-primary placeholder:text-slate-400 focus:outline-none focus:border-primary/50 dark:border-slate-700 dark:bg-slate-900"
+                className="flex-1 resize-none px-2.5 py-1.5 rounded-lg border border-border-subtle bg-surface-solid text-label text-fg-primary placeholder:text-fg-subtle focus:outline-none focus:border-primary/50"
               />
               <button
                 type="button"
                 onClick={submitResume}
                 disabled={!resumeDraft.trim()}
-                className="p-1.5 rounded-lg text-primary hover:bg-primary-fill/10 disabled:text-slate-300 disabled:hover:bg-transparent dark:disabled:text-slate-600"
+                className="p-1.5 rounded-lg text-primary hover:bg-primary-fill/10 disabled:text-fg-subtle disabled:hover:bg-transparent"
                 title="发送"
               >
                 <AppIcon name="send" size={15} />
@@ -274,8 +274,8 @@ function WorkerCardButton({
   const cls = primary
     ? 'border-primary/40 bg-primary-fill/10 text-primary hover:bg-primary-fill/15'
     : danger
-      ? 'border-slate-200 text-red-600 hover:bg-red-50 dark:border-slate-700 dark:text-red-400 dark:hover:bg-red-500/10'
-      : 'border-slate-200 text-text-secondary hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800'
+      ? 'border-border-subtle text-danger hover:bg-danger/10'
+      : 'border-border-subtle text-fg-muted hover:bg-surface-hover'
   return (
     <button
       type="button"

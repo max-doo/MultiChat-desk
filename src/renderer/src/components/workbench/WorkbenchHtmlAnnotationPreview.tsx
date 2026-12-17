@@ -766,7 +766,7 @@ export default function WorkbenchHtmlAnnotationPreview({
       />
 
       {frameFailed && (
-        <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-center gap-2 bg-amber-500/95 px-3 py-2 text-label text-white">
+        <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-center gap-2 bg-warning-fill px-3 py-2 text-label text-on-fill">
           <AppIcon name="warning" size={15} />
           <span>标注脚本未启动，暂时无法添加标注</span>
         </div>
@@ -774,7 +774,7 @@ export default function WorkbenchHtmlAnnotationPreview({
 
       {hint && (
         <div
-          className={`pointer-events-none absolute left-1/2 z-popover -translate-x-1/2 rounded-lg bg-slate-900/90 px-3 py-1.5 text-label text-white shadow-lg ${
+          className={`pointer-events-none absolute left-1/2 z-popover -translate-x-1/2 rounded-lg bg-overlay-control px-3 py-1.5 text-label text-overlay-fg-strong shadow-lg ${
             frameFailed ? 'top-12' : 'top-3'
           }`}
         >
@@ -783,13 +783,13 @@ export default function WorkbenchHtmlAnnotationPreview({
       )}
 
       {annotations.length >= 400 && (
-        <div className="absolute left-1/2 top-12 z-dropdown -translate-x-1/2 rounded-lg border border-amber-500/30 bg-amber-50/95 px-3 py-1.5 text-label text-amber-700 shadow-sm dark:border-amber-400/30 dark:bg-amber-950/80 dark:text-amber-300">
+        <div className="absolute left-1/2 top-12 z-dropdown -translate-x-1/2 rounded-lg border border-warning/30 bg-surface-panel px-3 py-1.5 text-label text-warning shadow-sm">
           当前文档标注 {annotations.length} 条，建议清理未解决注释
         </div>
       )}
 
       {unresolvedError && (
-        <div className="absolute left-1/2 top-12 z-dropdown -translate-x-1/2 rounded-lg border border-rose-500/30 bg-rose-50/95 px-3 py-1.5 text-label text-rose-600 shadow-sm dark:border-rose-400/30 dark:bg-rose-950/80 dark:text-rose-300">
+        <div className="absolute left-1/2 top-12 z-dropdown -translate-x-1/2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-1.5 text-label text-danger shadow-sm">
           {unresolvedError}
         </div>
       )}
@@ -799,21 +799,21 @@ export default function WorkbenchHtmlAnnotationPreview({
           <button
             type="button"
             onClick={() => setShowUnresolved((previous) => !previous)}
-            className="rounded-lg border border-rose-500/30 bg-white/95 px-2 py-1 text-label font-semibold text-rose-600 shadow-sm dark:bg-gray-800/95 dark:text-rose-400"
+            className="rounded-lg border border-danger/30 bg-surface-panel px-2 py-1 text-label font-semibold text-danger shadow-sm"
           >
             未定位 {unlocatedIds.length}
           </button>
           {showUnresolved && (
-            <div className="absolute right-0 top-9 w-64 max-h-72 overflow-y-auto rounded-lg border border-rose-500/30 bg-white p-2 text-left shadow-lg dark:bg-gray-800">
+            <div className="absolute right-0 top-9 w-64 max-h-72 overflow-y-auto rounded-lg border border-danger/30 bg-surface-solid p-2 text-left shadow-lg">
               {unlocatedIds.map((id) => {
                 const annotation = annotations.find((item) => item.id === id)
                 if (!annotation) return null
                 return (
-                  <div key={id} className="mb-2 rounded-md bg-rose-50/70 p-2 text-caption dark:bg-rose-950/30">
-                    <div className="line-through decoration-rose-400/60 break-words text-text-secondary/70">
+                  <div key={id} className="mb-2 rounded-md bg-danger/10 p-2 text-caption">
+                    <div className="line-through decoration-danger/60 break-words text-fg-muted/70">
                       {annotation.originalQuote || annotation.quote}
                     </div>
-                    <div className="mt-1 break-words text-text-primary">
+                    <div className="mt-1 break-words text-fg-primary">
                       {annotation.comment || '暂无评论'}
                     </div>
                     <div className="mt-1 flex gap-2">
@@ -839,7 +839,7 @@ export default function WorkbenchHtmlAnnotationPreview({
                           if (busyRef.current) return
                           void deleteUnlocatedAnnotation(id)
                         }}
-                        className="rounded px-1.5 py-0.5 text-caption text-rose-600 hover:bg-rose-100 dark:text-rose-400 dark:hover:bg-rose-900/40"
+                        className="rounded px-1.5 py-0.5 text-caption text-danger hover:bg-danger/15"
                       >
                         删除
                       </button>
@@ -847,11 +847,11 @@ export default function WorkbenchHtmlAnnotationPreview({
                   </div>
                 )
               })}
-              <div className="mt-1.5 border-t border-rose-500/10 pt-1.5">
+              <div className="mt-1.5 border-t border-danger/10 pt-1.5">
                 <button
                   type="button"
                   onClick={openCleanup}
-                  className="w-full rounded px-1.5 py-0.5 text-caption text-rose-600 hover:bg-rose-100 dark:text-rose-400 dark:hover:bg-rose-900/40"
+                  className="w-full rounded px-1.5 py-0.5 text-caption text-danger hover:bg-danger/15"
                 >
                   清理未解决
                 </button>
@@ -862,13 +862,13 @@ export default function WorkbenchHtmlAnnotationPreview({
       )}
 
       {showCleanup && (
-        <div className="absolute right-3 top-14 z-dropdown w-72 rounded-lg border border-rose-500/30 bg-white p-3 text-left shadow-lg dark:bg-gray-800">
-          <div className="text-label font-semibold text-text-primary">清理未解决</div>
+        <div className="absolute right-3 top-14 z-dropdown w-72 rounded-lg border border-danger/30 bg-surface-solid p-3 text-left shadow-lg">
+          <div className="text-label font-semibold text-fg-primary">清理未解决</div>
           {unlocatedIds.map((id) => {
             const annotation = annotations.find((item) => item.id === id)
             if (!annotation) return null
             return (
-              <label key={id} className="mt-1.5 flex items-start gap-2 text-caption text-text-secondary">
+              <label key={id} className="mt-1.5 flex items-start gap-2 text-caption text-fg-muted">
                 <input
                   type="checkbox"
                   checked={cleanupIds.includes(id)}
@@ -891,7 +891,7 @@ export default function WorkbenchHtmlAnnotationPreview({
             <button
               type="button"
               onClick={() => setShowCleanup(false)}
-              className="rounded px-2 py-1 text-caption text-text-secondary hover:bg-black/5 dark:hover:bg-white/10"
+              className="rounded px-2 py-1 text-caption text-fg-muted hover:bg-surface-hover"
             >
               取消
             </button>
@@ -899,7 +899,7 @@ export default function WorkbenchHtmlAnnotationPreview({
               type="button"
               disabled={busy || cleanupIds.length === 0}
               onClick={() => void deleteUnlocatedAnnotations()}
-              className="rounded bg-rose-600 px-2 py-1 text-caption font-semibold text-white hover:bg-rose-700 disabled:opacity-40"
+              className="rounded bg-danger-fill px-2 py-1 text-caption font-semibold text-on-fill hover:opacity-90 disabled:opacity-40"
             >
               删除
             </button>
@@ -925,7 +925,7 @@ export default function WorkbenchHtmlAnnotationPreview({
             card.mode === 'edit' ? (
               <button
                 type="button"
-                className="text-caption text-rose-500 hover:underline disabled:opacity-40"
+                className="text-caption text-danger hover:underline disabled:opacity-40"
                 disabled={busy}
                 onClick={() => void deleteAnnotation()}
               >

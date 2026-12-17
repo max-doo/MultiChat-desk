@@ -105,7 +105,7 @@ const AgentUserMessageItem = memo(function AgentUserMessageItem({
               key={i}
               type="button"
               onClick={() => onPreviewImage(message.id, i)}
-              className="group/hist-img relative overflow-hidden rounded-lg border border-slate-200/70 shadow-sm transition-transform hover:scale-[1.02] cursor-zoom-in dark:border-white/10"
+              className="group/hist-img relative overflow-hidden rounded-lg border border-border-subtle shadow-sm transition-transform hover:scale-[1.02] cursor-zoom-in"
               title="点击查看大图"
               aria-label="查看大图"
             >
@@ -121,7 +121,7 @@ const AgentUserMessageItem = memo(function AgentUserMessageItem({
       )}
       <div className="flex justify-end">
         <div
-          className="relative max-w-[85%] rounded-2xl rounded-tr-sm bg-primary-fill text-white text-body leading-relaxed shadow-sm"
+          className="relative max-w-[85%] rounded-2xl rounded-tr-sm bg-primary-fill text-on-fill text-body leading-relaxed shadow-sm"
         >
           <div
             ref={scrollContainerRef}
@@ -154,7 +154,7 @@ const AgentUserMessageItem = memo(function AgentUserMessageItem({
               onClick={() => setExpanded((v) => !v)}
               title={expanded ? '收起' : '展开'}
               aria-expanded={expanded}
-              className="absolute bottom-1 left-1/2 flex h-4 w-8 -translate-x-1/2 items-center justify-center rounded-full bg-white/15 text-white/80 transition-colors hover:bg-white/30 hover:text-white"
+              className="absolute bottom-1 left-1/2 flex h-4 w-8 -translate-x-1/2 items-center justify-center rounded-full bg-on-fill/15 text-on-fill/80 transition-colors hover:bg-on-fill/30 hover:text-on-fill"
             >
               <AppIcon
                 name="expand_more"
@@ -170,7 +170,7 @@ const AgentUserMessageItem = memo(function AgentUserMessageItem({
           <button
             type="button"
             onClick={onRewindClick}
-            className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-body text-text-secondary transition-colors hover:bg-gray-100 hover:text-text-primary dark:hover:bg-white/10"
+            className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-body text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary"
             title="编辑并撤回此条消息"
           >
             <AppIcon name="undo" size={16} />
@@ -180,7 +180,7 @@ const AgentUserMessageItem = memo(function AgentUserMessageItem({
         <button
           type="button"
           onClick={() => onCopy(message.id, userText)}
-          className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-body text-text-secondary transition-colors hover:bg-gray-100 hover:text-text-primary dark:hover:bg-white/10"
+          className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-body text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary"
           title="复制消息内容"
         >
           <AppIcon name="content_copy" size={16} />
@@ -229,7 +229,7 @@ const AgentQueuedMessageItem = memo(function AgentQueuedMessageItem({
               key={i}
               type="button"
               onClick={() => onPreviewImage(bubbleKey, i)}
-              className="group/hist-img relative overflow-hidden rounded-lg border border-primary/25 shadow-sm transition-transform hover:scale-[1.02] cursor-zoom-in dark:border-primary/30"
+              className="group/hist-img relative overflow-hidden rounded-lg border border-primary/25 shadow-sm transition-transform hover:scale-[1.02] cursor-zoom-in"
               title="点击查看大图"
               aria-label="查看大图"
             >
@@ -244,12 +244,12 @@ const AgentQueuedMessageItem = memo(function AgentQueuedMessageItem({
         </div>
       )}
       <div className="flex justify-end">
-        <div className="relative max-w-[85%] rounded-2xl rounded-tr-sm border border-dashed border-primary/45 bg-primary-fill/10 px-4 py-2.5 text-body leading-relaxed text-text-primary break-words whitespace-pre-wrap select-text dark:border-primary/40 dark:bg-primary-fill/15 dark:text-neutral-100">
+        <div className="relative max-w-[85%] rounded-2xl rounded-tr-sm border border-dashed border-primary/45 bg-primary-fill/10 px-4 py-2.5 text-body leading-relaxed text-fg-primary break-words whitespace-pre-wrap select-text">
           {item.text ? <InlineMentionText text={item.text} cwd={cwd} tone="subtle" /> : null}
         </div>
       </div>
       <div className="mt-1 flex items-center justify-end gap-2 pr-1">
-        <span className="inline-flex items-center gap-1 text-caption text-text-secondary dark:text-neutral-400 select-none">
+        <span className="inline-flex items-center gap-1 text-caption text-fg-muted select-none">
           <AppIcon
             name={kind === 'pending' ? 'progress_activity' : 'schedule'}
             size={12}
@@ -262,7 +262,7 @@ const AgentQueuedMessageItem = memo(function AgentQueuedMessageItem({
             type="button"
             disabled={isCancelling}
             onClick={() => onCancel(kind, index)}
-            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption font-medium text-text-secondary transition-colors hover:bg-neutral-100 hover:text-text-primary disabled:opacity-40 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption font-medium text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary disabled:opacity-40"
             title="撤回并放回输入框编辑"
           >
             <AppIcon name="undo" size={12} />
@@ -462,7 +462,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
           workBlocks.push({
             key,
             node: (
-              <div className="py-0.5 text-caption italic text-slate-400 select-text">
+              <div className="py-0.5 text-caption italic text-fg-muted select-text">
                 {block.text}
               </div>
             )
@@ -541,10 +541,10 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
       {showRetryBanner && retryState && (
         <div
           data-agent-status-banner="retrying"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200/90 bg-amber-50/90 px-3 py-2 text-body text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-body text-warning"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <AppIcon name="progress_activity" size={14} className="shrink-0 animate-spin text-amber-600 dark:text-amber-400" />
+            <AppIcon name="progress_activity" size={14} className="shrink-0 animate-spin text-warning" />
             <span className="truncate">
               限流或网络异常，正在自动重试（第 {retryState.attempt}/{retryState.maxAttempts} 次，约{' '}
               {Math.max(1, Math.ceil(retryState.delayMs / 1000))}s 后重发）
@@ -553,7 +553,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
           <button
             type="button"
             onClick={requestOpenModelPicker}
-            className="shrink-0 rounded-md border border-amber-300/80 bg-white/80 px-2 py-0.5 text-caption font-medium text-amber-800 transition-colors hover:bg-amber-100/80 dark:border-amber-500/40 dark:bg-white/10 dark:text-amber-200 dark:hover:bg-white/15"
+            className="shrink-0 rounded-md border border-warning/40 bg-surface-panel px-2 py-0.5 text-caption font-medium text-warning transition-colors hover:bg-surface-hover"
             title="切换到其他可用模型并立即重连"
           >
             切换模型
@@ -564,16 +564,16 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
       {showPausedBanner && (
         <div
           data-agent-status-banner="paused"
-          className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/90 px-3 py-2 text-body text-text-secondary dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+          className="flex items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-body text-fg-muted"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <AppIcon name="pause" size={14} className="shrink-0 text-slate-500 dark:text-slate-400" />
+            <AppIcon name="pause" size={14} className="shrink-0 text-fg-muted" />
             <span className="truncate">任务已暂停</span>
           </div>
           <button
             type="button"
             onClick={() => void continueTask()}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary-fill px-2.5 py-1 text-caption font-medium text-white transition-opacity hover:opacity-90"
+            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary-fill px-2.5 py-1 text-caption font-medium text-on-fill transition-opacity hover:opacity-90"
             title={`继续未完成的任务（使用 ${currentModelLabel}）`}
           >
             <AppIcon name="play_arrow" size={12} className="fill-current" />
@@ -583,11 +583,11 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
       )}
 
       {!showRetryBanner && finalMsg.error && (
-        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-600 text-body font-medium select-text whitespace-pre-wrap break-words dark:bg-rose-500/10 dark:border-rose-500/30 dark:text-rose-300">
+        <div className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-danger text-body font-medium select-text whitespace-pre-wrap break-words">
           <div>{finalMsg.error}</div>
           {showQuotaSwitchGuide && (
-            <div className="mt-2.5 pt-2 border-t border-red-200/80 dark:border-rose-500/25 flex flex-wrap items-center justify-between gap-2 font-normal">
-              <span className="text-caption text-red-700/90 dark:text-rose-200/90">
+            <div className="mt-2.5 pt-2 border-t border-danger/25 flex flex-wrap items-center justify-between gap-2 font-normal">
+              <span className="text-caption text-danger">
                 {modelSwitchedSinceError
                   ? `已切换至 ${currentModelLabel}，可直接接着上文重试`
                   : '当前模型额度不足或触发限流，可切换其他模型继续'}
@@ -596,7 +596,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
                 <button
                   type="button"
                   onClick={() => void continueTask()}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary-fill px-2.5 py-1 text-caption font-medium text-white transition-opacity hover:opacity-90"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary-fill px-2.5 py-1 text-caption font-medium text-on-fill transition-opacity hover:opacity-90"
                 >
                   <AppIcon name="refresh" size={12} />
                   <span>使用 {currentModelLabel} 重试本轮</span>
@@ -605,7 +605,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
                 <button
                   type="button"
                   onClick={requestOpenModelPicker}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-red-300/90 bg-white/80 px-2.5 py-1 text-caption font-medium text-red-700 transition-colors hover:bg-red-100/70 dark:border-rose-400/40 dark:bg-white/10 dark:text-rose-200 dark:hover:bg-white/15"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-danger/35 bg-surface-panel px-2.5 py-1 text-caption font-medium text-danger transition-colors hover:bg-surface-hover"
                 >
                   <span>切换模型</span>
                 </button>
@@ -620,7 +620,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
           <button
             type="button"
             onClick={() => onToggleForkMenu(finalMsg.id)}
-            className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-body text-text-secondary transition-colors hover:bg-gray-100 hover:text-text-primary dark:hover:bg-white/10"
+            className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-body text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary"
             title="从当前位置创建分支会话"
           >
             <AppIcon name="git_branch" size={16} />
@@ -639,7 +639,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
               onClick={() => {
                 void onConfirmFork().finally(() => onCloseForkMenu())
               }}
-              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-caption text-text-primary transition-colors hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-50"
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-caption text-fg-primary transition-colors hover:bg-surface-subtle disabled:opacity-50"
             >
               <AppIcon
                 name={isForking ? 'progress_activity' : 'git_branch'}
@@ -652,7 +652,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
           <button
             type="button"
             onClick={() => onCopy(finalMsg.id, assistantText || finalMsg.error || '')}
-            className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-body text-text-secondary transition-colors hover:bg-gray-100 hover:text-text-primary dark:hover:bg-white/10"
+            className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-body text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary"
             title="复制本轮回复文本"
           >
             <AppIcon name="content_copy" size={16} />
@@ -660,7 +660,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
           </button>
           {(finalMsg.timestamp || finalMsg.createdAt) && (
             <span
-              className="px-1 text-caption text-text-secondary select-none"
+              className="px-1 text-caption text-fg-muted select-none"
               title={
                 finalMsg.turnDurationMs !== undefined
                   ? `完成于 ${formatMessageTime(finalMsg.timestamp ?? finalMsg.createdAt!)} · 用时 ${formatDuration(finalMsg.turnDurationMs)}`
@@ -688,12 +688,12 @@ interface ForkOriginDividerProps {
 function AgentSystemEventItem({ message }: { message: AgentMessage }): JSX.Element | null {
   if (message.systemKind !== 'compaction') return null
   return (
-    <div className="my-1 flex items-center justify-center gap-1.5 select-none text-caption text-text-secondary">
+    <div className="my-1 flex items-center justify-center gap-1.5 select-none text-caption text-fg-muted">
       <AppIcon name="compress_horizontal" size={12} className="shrink-0" />
       <span>上下文已压缩</span>
       {(message.timestamp || message.createdAt) && (
         <>
-          <span className="w-px h-2.5 bg-gray-300 dark:bg-white/15" aria-hidden="true" />
+          <span className="w-px h-2.5 bg-surface-active" aria-hidden="true" />
           <span>{formatMessageTime(message.timestamp ?? message.createdAt!)}</span>
         </>
       )}
@@ -703,7 +703,7 @@ function AgentSystemEventItem({ message }: { message: AgentMessage }): JSX.Eleme
 
 function AgentCompactingEventItem(): JSX.Element {
   return (
-    <div className="my-1 flex items-center justify-center gap-1.5 select-none text-caption text-text-secondary" role="status">
+    <div className="my-1 flex items-center justify-center gap-1.5 select-none text-caption text-fg-muted" role="status">
       <AppIcon name="progress_activity" size={12} className="shrink-0 animate-spin" />
       <span>正在压缩上下文…</span>
     </div>
@@ -721,15 +721,15 @@ function ForkOriginDivider({
 
   return (
     <div className="my-2 flex items-center gap-2 select-none" data-fork-origin-divider>
-      <div className="h-px flex-1 bg-gradient-to-r from-transparent via-gray-200 to-gray-200 dark:via-white/15 dark:to-white/15" />
-      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gray-50/90 dark:bg-white/[0.04] border border-gray-200/80 dark:border-white/10 text-caption text-text-secondary dark:text-gray-400 max-w-[90%]">
+      <div className="h-px flex-1 bg-gradient-to-r from-transparent via-border-subtle to-border-subtle" />
+      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-subtle border border-border-subtle text-caption text-fg-muted max-w-[90%]">
         <AppIcon name="git_branch" size={12} className="text-primary shrink-0" />
         <span className="shrink-0">分支自</span>
         {canJump ? (
           <button
             type="button"
             onClick={() => onJumpToParent(parentSessionId!)}
-            className="inline-flex items-center gap-0.5 font-medium text-text-primary dark:text-gray-200 hover:text-primary dark:hover:text-blue-400 underline decoration-gray-300 dark:decoration-white/25 underline-offset-2 transition-colors max-w-[160px] truncate"
+            className="inline-flex items-center gap-0.5 font-medium text-fg-primary hover:text-primary underline decoration-border-strong underline-offset-2 transition-colors max-w-[160px] truncate"
             title={`点击返回原对话：${titleText}`}
           >
             <span className="truncate">「{titleText}」</span>
@@ -737,14 +737,14 @@ function ForkOriginDivider({
           </button>
         ) : (
           <span
-            className="truncate max-w-[160px] text-text-secondary/80 dark:text-gray-500"
+            className="truncate max-w-[160px] text-fg-subtle"
             title={`原对话已删除：${titleText}`}
           >
             「{titleText}」(原对话已删除)
           </span>
         )}
       </div>
-      <div className="h-px flex-1 bg-gradient-to-l from-transparent via-gray-200 to-gray-200 dark:via-white/15 dark:to-white/15" />
+      <div className="h-px flex-1 bg-gradient-to-l from-transparent via-border-subtle to-border-subtle" />
     </div>
   )
 }

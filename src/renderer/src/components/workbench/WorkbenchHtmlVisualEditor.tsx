@@ -555,10 +555,10 @@ const WorkbenchHtmlVisualEditor = forwardRef<
             aria-label="拖动排序"
             data-html-drag-handle
             onPointerDown={handleBeginDrag}
-            className={`absolute z-dropdown flex h-6 w-6 items-center justify-center rounded-md border border-primary/40 bg-white/95 dark:bg-neutral-800/95 reader-dark:bg-neutral-800/95 text-primary shadow-md backdrop-blur-sm transition-colors ${
+            className={`absolute z-dropdown flex h-6 w-6 items-center justify-center rounded-md border border-primary/40 bg-surface-panel text-primary shadow-md backdrop-blur-sm transition-colors ${
               isDragging
-                ? 'cursor-grabbing bg-primary-fill text-white'
-                : 'cursor-grab hover:bg-primary-fill hover:text-white'
+                ? 'cursor-grabbing bg-primary-fill text-on-fill'
+                : 'cursor-grab hover:bg-primary-fill hover:text-on-fill'
             }`}
             style={{ left: dragHandlePos.left, top: dragHandlePos.top }}
           >
@@ -569,14 +569,14 @@ const WorkbenchHtmlVisualEditor = forwardRef<
         {isDragging && <div className="absolute inset-0 z-dropdown cursor-grabbing" />}
 
         {failed && (
-          <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-center gap-2 bg-amber-500/95 px-3 py-2 text-label text-white">
+          <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-center gap-2 bg-warning-fill/95 px-3 py-2 text-label text-on-fill">
             <AppIcon name="warning" size={15} />
             <span>编辑脚本未启动，请使用源码模式</span>
           </div>
         )}
       </div>
 
-      <div className="h-8 px-3 bg-[#262626]/95 border-t border-white/[0.08] flex items-center justify-between gap-4 shrink-0 select-none text-xs text-[#a3a3a3]">
+      <div className="h-8 px-3 bg-overlay-control-strong border-t border-overlay-border flex items-center justify-between gap-4 shrink-0 select-none text-xs text-overlay-fg">
         <span className="truncate">{selection?.crumb || '点击页面元素开始编辑'}</span>
         <span className="shrink-0">
           {failed

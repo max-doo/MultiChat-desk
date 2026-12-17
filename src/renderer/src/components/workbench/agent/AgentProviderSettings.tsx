@@ -476,8 +476,8 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
     return (
       <div className="space-y-2">
         <div className="flex items-center justify-between px-0.5">
-          <span className="text-label font-medium text-text-secondary">{title}</span>
-          <span className="text-caption text-text-secondary">{list.length}</span>
+          <span className="text-label font-medium text-fg-muted">{title}</span>
+          <span className="text-caption text-fg-muted">{list.length}</span>
         </div>
         {visible.map((provider) => {
           const isBusy = busyProvider === provider.id
@@ -511,7 +511,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
           return (
             <div
               key={provider.id}
-              className={`rounded-lg border border-white/70 bg-white/55 transition-colors hover:bg-white/75 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10 ${provider.disabled ? 'opacity-60' : ''}`}
+              className={`rounded-lg border border-border-subtle bg-surface-panel transition-colors hover:bg-surface-panel-hover ${provider.disabled ? 'opacity-60' : ''}`}
             >
               <div className="px-3.5 py-2.5">
                 <div className="flex items-start justify-between gap-3">
@@ -523,14 +523,14 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                       <span
                         className={`h-2 w-2 shrink-0 rounded-full ${
                           provider.disabled
-                            ? 'bg-gray-300 dark:bg-gray-600'
+                            ? 'bg-surface-active'
                             : provider.configured
-                              ? 'bg-emerald-500'
-                              : 'bg-gray-300 dark:bg-gray-600'
+                              ? 'bg-success-fill'
+                              : 'bg-surface-active'
                         }`}
                       />
                       <ProviderIcon providerId={provider.id} name={provider.name} size={18} />
-                      <span className={`truncate text-body font-medium ${provider.disabled ? 'text-text-secondary' : 'text-text-primary'}`}>
+                      <span className={`truncate text-body font-medium ${provider.disabled ? 'text-fg-muted' : 'text-fg-primary'}`}>
                         {provider.name}
                       </span>
                       {provider.isSubscription && (
@@ -539,18 +539,18 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                         </span>
                       )}
                       {provider.api && (
-                        <span className="rounded bg-black/5 px-1.5 py-0.5 text-tiny text-text-secondary dark:bg-white/10">
+                        <span className="rounded bg-surface-hover px-1.5 py-0.5 text-tiny text-fg-muted">
                           {API_LABELS[provider.api] ?? provider.api}
                         </span>
                       )}
                       {provider.disabled && (
-                        <span className="shrink-0 rounded bg-black/5 px-1.5 py-0.5 text-tiny text-text-secondary dark:bg-white/10">
+                        <span className="shrink-0 rounded bg-surface-hover px-1.5 py-0.5 text-tiny text-fg-muted">
                           已停用
                         </span>
                       )}
                     </div>
 
-                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-text-secondary">
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-fg-muted">
                       <span>{authLabel(provider)}</span>
                       <span>·</span>
                       <span>
@@ -564,12 +564,12 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                               <span className="text-primary">测试中 {provTestingCount}</span>
                             )}
                             {provOkCount > 0 && (
-                              <span className="text-emerald-600 dark:text-emerald-400">
+                              <span className="text-success">
                                 {provOkCount} 可用
                               </span>
                             )}
                             {provErrorCount > 0 && (
-                              <span className="text-rose-600 dark:text-rose-400">
+                              <span className="text-danger">
                                 {provErrorCount} 不可用
                               </span>
                             )}
@@ -597,7 +597,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                             <AppIcon name="edit" size={12} className="shrink-0 opacity-70" />
                           </button>
                           {hasCustomBaseOverride && !isCustom && (
-                            <span className="rounded bg-amber-500/10 px-1 py-0.5 text-tiny text-amber-700 dark:text-amber-300">
+                            <span className="rounded bg-warning/10 px-1 py-0.5 text-tiny text-warning">
                               自定义端点
                             </span>
                           )}
@@ -618,7 +618,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                     </div>
 
                     {inlineError && (
-                      <div className="mt-1 break-words text-label text-rose-600 dark:text-rose-400">
+                      <div className="mt-1 break-words text-label text-danger">
                         {inlineError}
                       </div>
                     )}
@@ -634,7 +634,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                             setGatewayModalOpen(true)
                           }}
                           disabled={isBusy}
-                          className="flex h-8 items-center gap-1 rounded-lg px-2.5 text-label font-medium text-text-secondary transition-colors hover:bg-black/5 hover:text-primary disabled:opacity-40 dark:hover:bg-white/10"
+                          className="flex h-8 items-center gap-1 rounded-lg px-2.5 text-label font-medium text-fg-muted transition-colors hover:bg-surface-hover hover:text-primary disabled:opacity-40"
                           title="编辑供应商配置、协议、Key 与额度接口"
                         >
                           <AppIcon name="edit" size={14} />
@@ -644,7 +644,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                           type="button"
                           onClick={() => void handleRemoveCustom(provider.id)}
                           disabled={isBusy}
-                          className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-rose-500/10 hover:text-rose-500 disabled:opacity-40"
+                          className="flex h-8 w-8 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-danger/10 hover:text-danger disabled:opacity-40"
                           title="移除自定义供应商"
                         >
                           <AppIcon name="delete" size={15} />
@@ -659,7 +659,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                           else startEditKey(provider)
                         }}
                         disabled={isBusy}
-                        className="flex h-8 items-center gap-1 rounded-lg px-2.5 text-label font-medium text-text-secondary transition-colors hover:bg-black/5 hover:text-primary disabled:opacity-40 dark:hover:bg-white/10"
+                        className="flex h-8 items-center gap-1 rounded-lg px-2.5 text-label font-medium text-fg-muted transition-colors hover:bg-surface-hover hover:text-primary disabled:opacity-40"
                         title="配置 API Key"
                       >
                         <AppIcon name="key" size={14} />
@@ -671,7 +671,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                         type="button"
                         onClick={() => void handleLogin(provider, 'oauth')}
                         disabled={isBusy || Boolean(running)}
-                        className="flex h-8 items-center gap-1 rounded-lg px-2.5 text-label font-medium text-text-secondary transition-colors hover:bg-black/5 hover:text-primary disabled:opacity-40 dark:hover:bg-white/10"
+                        className="flex h-8 items-center gap-1 rounded-lg px-2.5 text-label font-medium text-fg-muted transition-colors hover:bg-surface-hover hover:text-primary disabled:opacity-40"
                         title={provider.oauthName || 'OAuth 登录'}
                       >
                         <AppIcon name="verified_user" size={14} />
@@ -683,7 +683,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                         type="button"
                         onClick={() => void handleLogout(provider)}
                         disabled={isBusy}
-                        className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-rose-500/10 hover:text-rose-500 disabled:opacity-40"
+                        className="flex h-8 w-8 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-danger/10 hover:text-danger disabled:opacity-40"
                         title="退出登录"
                       >
                         <AppIcon name="logout" size={15} />
@@ -705,8 +705,8 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                         disabled={isBusy}
                         className={`flex h-8 items-center gap-1 rounded-lg px-2.5 text-label font-medium transition-colors disabled:opacity-40 ${
                           provTestingCount > 0
-                            ? 'text-primary hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400'
-                            : 'text-text-secondary hover:bg-black/5 hover:text-primary dark:hover:bg-white/10'
+                            ? 'text-primary hover:bg-danger/10 hover:text-danger'
+                            : 'text-fg-muted hover:bg-surface-hover hover:text-primary'
                         }`}
                         title={
                           provTestingCount > 0
@@ -727,7 +727,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                         e.stopPropagation()
                         toggleProvider(provider.id)
                       }}
-                      className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/10"
+                      className="flex h-8 w-8 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-hover hover:text-primary"
                       title={providerOpen ? '收起模型列表' : '展开模型列表'}
                     >
                       <AppIcon
@@ -740,7 +740,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                       type="button"
                       onClick={() => void handleRefresh(provider)}
                       disabled={isBusy}
-                      className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-primary disabled:opacity-40 dark:hover:bg-white/10"
+                      className="flex h-8 w-8 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-hover hover:text-primary disabled:opacity-40"
                       title="刷新模型列表与额度"
                     >
                       <AppIcon name="refresh" size={15} className={isBusy ? 'animate-spin' : ''} />
@@ -763,14 +763,14 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                       }
                       className={`relative ml-1 h-5 w-9 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
                         !provider.configured
-                          ? 'bg-gray-200 dark:bg-gray-700'
+                          ? 'bg-surface-active'
                           : provider.disabled
-                            ? 'bg-gray-300 dark:bg-gray-600'
+                            ? 'bg-surface-active'
                             : 'bg-primary-fill'
                       }`}
                     >
                       <span
-                        className={`absolute top-[2px] h-4 w-4 rounded-full bg-white shadow transition-all ${
+                        className={`absolute top-[2px] h-4 w-4 rounded-full bg-on-fill shadow transition-all ${
                           provider.disabled || !provider.configured ? 'left-[2px]' : 'left-[18px]'
                         }`}
                       />
@@ -788,7 +788,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
               </div>
 
               {isEditingThis && !isCustom && (
-                <div className="space-y-2 border-t border-black/[0.05] px-3.5 py-2.5 dark:border-white/10">
+                <div className="space-y-2 border-t border-border-subtle px-3.5 py-2.5">
                   <div className="flex items-center gap-2">
                     <input
                       type="text"
@@ -829,12 +829,12 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                       取消
                     </Button>
                   </div>
-                  {baseUrlError && <div className="text-label text-rose-600 dark:text-rose-400">{baseUrlError}</div>}
+                  {baseUrlError && <div className="text-label text-danger">{baseUrlError}</div>}
                 </div>
               )}
 
               {editingKey === provider.id && (
-                <div className="space-y-2 border-t border-black/[0.05] px-3.5 py-2.5 dark:border-white/10">
+                <div className="space-y-2 border-t border-border-subtle px-3.5 py-2.5">
                   <div className="flex items-center gap-2">
                     <input
                       type="password"
@@ -858,12 +858,12 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                       {keySaving ? '…' : '保存'}
                     </Button>
                   </div>
-                  {keyError && <div className="text-label text-rose-600 dark:text-rose-400">{keyError}</div>}
+                  {keyError && <div className="text-label text-danger">{keyError}</div>}
                 </div>
               )}
 
               {inlineAuth && activeOperation && activeOperation.providerId === provider.id && (
-                <div className="border-t border-black/[0.05] px-3.5 pb-3 dark:border-white/10">
+                <div className="border-t border-border-subtle px-3.5 pb-3">
                   <AgentAuthDialog
                     inline
                     operation={activeOperation}
@@ -875,10 +875,10 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
               )}
 
               {providerOpen && (
-                <div className="space-y-1 border-t border-black/[0.05] px-3.5 py-2.5 dark:border-white/10">
+                <div className="space-y-1 border-t border-border-subtle px-3.5 py-2.5">
                   {scopePromptProviderId === provider.id && (
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary-fill/5 px-3 py-2 text-caption">
-                      <span className="text-text-primary">
+                      <span className="text-fg-primary">
                         该供应商共有 <span className="font-mono font-medium">{provider.models.length}</span> 个模型，请选择测试范围：
                       </span>
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -886,7 +886,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                           <button
                             type="button"
                             onClick={() => startProviderModelsTest(provider.id, provFavModels)}
-                            className="rounded-md border border-primary/30 bg-white/80 px-2 py-1 font-medium text-primary transition-colors hover:bg-primary-fill/10 dark:bg-white/10"
+                            className="rounded-md border border-primary/30 bg-surface-panel px-2 py-1 font-medium text-primary transition-colors hover:bg-primary-fill/10"
                           >
                             仅测常用 ({provFavModels.length})
                           </button>
@@ -896,7 +896,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                           onClick={() =>
                             startProviderModelsTest(provider.id, provider.models.slice(0, 20))
                           }
-                          className="rounded-md border border-black/10 bg-white/80 px-2 py-1 font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary dark:border-white/10 dark:bg-white/10"
+                          className="rounded-md border border-border-subtle bg-surface-panel px-2 py-1 font-medium text-fg-primary transition-colors hover:border-primary/40 hover:text-primary"
                         >
                           测前 20 个
                         </button>
@@ -905,14 +905,14 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                           onClick={() =>
                             startProviderModelsTest(provider.id, provider.models, true)
                           }
-                          className="rounded-md bg-primary-fill px-2 py-1 font-medium text-white transition-opacity hover:opacity-90"
+                          className="rounded-md bg-primary-fill px-2 py-1 font-medium text-on-fill transition-opacity hover:opacity-90"
                         >
                           测全部 {provider.models.length} 个
                         </button>
                         <button
                           type="button"
                           onClick={() => setScopePromptProviderId(null)}
-                          className="rounded-md px-2 py-1 text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+                          className="rounded-md px-2 py-1 text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary"
                         >
                           取消
                         </button>
@@ -920,7 +920,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                     </div>
                   )}
                   {provider.models.length === 0 && (
-                    <div className="text-label text-text-secondary">
+                    <div className="text-label text-fg-muted">
                       暂无模型目录（可点击右上角刷新按钮或编辑检查端点）
                     </div>
                   )}
@@ -936,7 +936,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                       <div key={key}>
                         <div
                           className={`flex items-center gap-2 py-0.5 text-label ${
-                            model.available || provider.disabled ? 'text-text-primary' : 'text-text-secondary/70'
+                            model.available || provider.disabled ? 'text-fg-primary' : 'text-fg-muted/70'
                           } ${provider.disabled ? 'opacity-70' : ''}`}
                         >
                           <button
@@ -944,8 +944,8 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                             onClick={() => void handleToggleFavorite(provider.id, model.id)}
                             disabled={provider.disabled || favBusy === key}
                             title={fav ? '移出常用模型' : '加入常用模型'}
-                            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/10 ${
-                              fav ? 'text-amber-500' : 'text-gray-300 hover:text-amber-400 dark:text-gray-600'
+                            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover disabled:opacity-40 ${
+                              fav ? 'text-warning' : 'text-fg-disabled hover:text-warning'
                             }`}
                           >
                             <AppIcon name="star" size={14} fill={fav ? 'currentColor' : 'none'} />
@@ -959,7 +959,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                             </span>
                           )}
                           {model.input.includes('image') && (
-                            <span className="shrink-0 rounded bg-black/5 px-1.5 py-0.5 text-tiny text-text-secondary dark:bg-white/10">
+                            <span className="shrink-0 rounded bg-surface-hover px-1.5 py-0.5 text-tiny text-fg-muted">
                               图像
                             </span>
                           )}
@@ -971,7 +971,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                               onToggleError={() => toggleErrorExpanded(key)}
                             />
                             {model.contextWindow ? (
-                              <span className="font-mono text-tiny text-text-secondary">
+                              <span className="font-mono text-tiny text-fg-muted">
                                 {Math.round(model.contextWindow / 1000)}k
                               </span>
                             ) : null}
@@ -985,7 +985,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                                   ])
                                 }
                                 title={connResult ? '重新测试该模型' : '测试该模型连通性'}
-                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-primary disabled:opacity-40 dark:hover:bg-white/10"
+                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-hover hover:text-primary disabled:opacity-40"
                               >
                                 <AppIcon
                                   name={connResult ? 'refresh' : 'play_arrow'}
@@ -1105,7 +1105,7 @@ export function AgentProviderToolbar({ state }: { state: AgentProviderSettingsSt
         <AppIcon
           name="search"
           size={16}
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
+          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-fg-muted"
         />
         <input
           type="text"
@@ -1118,7 +1118,7 @@ export function AgentProviderToolbar({ state }: { state: AgentProviderSettingsSt
           <button
             type="button"
             onClick={() => setQuery('')}
-            className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+            className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-fg-muted hover:bg-surface-hover hover:text-fg-primary"
             aria-label="清空搜索"
           >
             <AppIcon name="close" size={14} />
@@ -1139,7 +1139,7 @@ export function AgentProviderToolbar({ state }: { state: AgentProviderSettingsSt
         type="button"
         onClick={() => void fetchProviderQuotas(true)}
         disabled={quotasLoading}
-        className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3 text-label font-medium text-text-secondary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-45 dark:border-white/10 dark:bg-white/5"
+        className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-subtle px-3 text-label font-medium text-fg-muted transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-45"
         title="刷新所有已连接订阅与网关额度"
       >
         <AppIcon name="refresh" size={14} className={quotasLoading ? 'animate-spin' : ''} />
@@ -1151,7 +1151,7 @@ export function AgentProviderToolbar({ state }: { state: AgentProviderSettingsSt
           setEditingGateway(null)
           setGatewayModalOpen(true)
         }}
-        className="flex h-9 shrink-0 items-center gap-1 rounded-lg bg-primary-fill px-3 text-label font-medium text-white shadow-soft transition-opacity hover:opacity-90"
+        className="flex h-9 shrink-0 items-center gap-1 rounded-lg bg-primary-fill px-3 text-label font-medium text-on-fill shadow-soft transition-opacity hover:opacity-90"
       >
         <AppIcon name="add" size={14} />
         <span>添加供应商</span>
@@ -1207,11 +1207,11 @@ export function AgentProviderContent({ state }: { state: AgentProviderSettingsSt
         onClear={() => void clearModelConnectivity()}
       />
 
-      <div className="space-y-2 rounded-lg border border-white/70 bg-white/55 px-3.5 py-2.5 dark:border-white/10 dark:bg-white/5">
+      <div className="space-y-2 rounded-lg border border-border-subtle bg-surface-panel px-3.5 py-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            <AppIcon name="star" size={14} className="text-amber-500" fill="currentColor" />
-            <span className="text-label font-medium text-text-primary">默认模型集</span>
+            <AppIcon name="star" size={14} className="text-warning" fill="currentColor" />
+            <span className="text-label font-medium text-fg-primary">默认模型集</span>
           </div>
           <div className="flex items-center gap-2">
             {favoriteTestableTargets.length > 0 && (
@@ -1219,18 +1219,18 @@ export function AgentProviderContent({ state }: { state: AgentProviderSettingsSt
                 type="button"
                 disabled={Boolean(connectivityRun?.running)}
                 onClick={() => void testModelConnectivity(favoriteTestableTargets)}
-                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption font-medium text-text-secondary transition-colors hover:bg-black/5 hover:text-primary disabled:opacity-40 dark:hover:bg-white/10"
+                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption font-medium text-fg-muted transition-colors hover:bg-surface-hover hover:text-primary disabled:opacity-40"
                 title="测试默认模型集中所有模型的连通性"
               >
                 <AppIcon name="bolt" size={12} />
                 <span>测试</span>
               </button>
             )}
-            <span className="text-caption text-text-secondary">{favoriteModels.length}</span>
+            <span className="text-caption text-fg-muted">{favoriteModels.length}</span>
           </div>
         </div>
         {favoriteModels.length === 0 ? (
-          <div className="text-caption text-text-secondary">
+          <div className="text-caption text-fg-muted">
             展开下方供应商并点亮星标即可置顶到模型选择器
           </div>
         ) : (
@@ -1240,34 +1240,34 @@ export function AgentProviderContent({ state }: { state: AgentProviderSettingsSt
               return (
                 <div
                   key={`${provider.id}:${model.id}`}
-                  className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/80 bg-white/80 px-2.5 py-1 text-label shadow-sm dark:border-white/10 dark:bg-white/10"
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border-subtle bg-surface-panel px-2.5 py-1 text-label shadow-sm"
                 >
                   {favConn && (favConn.status === 'testing' || favConn.status === 'queued') && (
                     <AppIcon name="progress_activity" size={12} className="shrink-0 animate-spin text-primary" />
                   )}
                   {favConn?.status === 'ok' && (
                     <span
-                      className="inline-flex shrink-0 items-center gap-1 font-mono text-tiny text-emerald-600 dark:text-emerald-400"
+                      className="inline-flex shrink-0 items-center gap-1 font-mono text-tiny text-success"
                       title={`可用 · ${formatLatency(favConn.latencyMs)}`}
                     >
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-success-fill" />
                       {formatLatency(favConn.latencyMs)}
                     </span>
                   )}
                   {favConn?.status === 'error' && (
                     <span
-                      className="h-2 w-2 shrink-0 rounded-full bg-rose-500"
+                      className="h-2 w-2 shrink-0 rounded-full bg-danger-fill"
                       title={favConn.errorSummary || '不可用'}
                     />
                   )}
-                  <span className="truncate font-medium text-text-primary">{model.name}</span>
-                  <span className="shrink-0 font-mono text-tiny text-text-secondary">{provider.id}</span>
+                  <span className="truncate font-medium text-fg-primary">{model.name}</span>
+                  <span className="shrink-0 font-mono text-tiny text-fg-muted">{provider.id}</span>
                   <button
                     type="button"
                     onClick={() => void handleToggleFavorite(provider.id, model.id)}
                     disabled={favBusy === `${provider.id}:${model.id}`}
                     title="移出默认模型集"
-                    className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-rose-500/10 hover:text-rose-500 disabled:opacity-40"
+                    className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-danger/10 hover:text-danger disabled:opacity-40"
                   >
                     <AppIcon name="close" size={12} />
                   </button>
@@ -1279,10 +1279,10 @@ export function AgentProviderContent({ state }: { state: AgentProviderSettingsSt
       </div>
 
       {snapshotLoading && providers.length === 0 && (
-        <div className="py-2 text-label text-text-secondary">正在读取模型目录…</div>
+        <div className="py-2 text-label text-fg-muted">正在读取模型目录…</div>
       )}
       {!snapshotLoading && providers.length === 0 && (
-        <div className="py-2 text-label text-text-secondary">没有可用的供应商目录</div>
+        <div className="py-2 text-label text-fg-muted">没有可用的供应商目录</div>
       )}
 
       {renderGroup('已连接', groups.connected, 12)}
@@ -1296,7 +1296,7 @@ export function AgentProviderContent({ state }: { state: AgentProviderSettingsSt
                 <button
                   type="button"
                   onClick={() => setAvailableExpanded(false)}
-                  className="text-caption text-text-secondary transition-colors hover:text-primary"
+                  className="text-caption text-fg-muted transition-colors hover:text-primary"
                 >
                   收起可连接列表
                 </button>
@@ -1308,7 +1308,7 @@ export function AgentProviderContent({ state }: { state: AgentProviderSettingsSt
           <button
             type="button"
             onClick={() => setAvailableExpanded(true)}
-            className="flex w-full items-center justify-between rounded-lg border border-white/70 bg-white/45 px-3.5 py-2.5 text-left text-label text-text-secondary transition-colors hover:bg-white/75 hover:text-text-primary dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
+            className="flex w-full items-center justify-between rounded-lg border border-border-subtle bg-surface-subtle px-3.5 py-2.5 text-left text-label text-fg-muted transition-colors hover:bg-surface-panel hover:text-fg-primary"
           >
             <span>浏览其他内置可连接供应商（{groups.available.length}）</span>
             <AppIcon name="expand_more" size={16} />

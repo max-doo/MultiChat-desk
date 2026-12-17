@@ -852,38 +852,38 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
   const switcher = (
     <div className="flex items-center gap-1 mr-2 select-none">
       {(saveState !== 'idle' || editCount > 0) && (
-        <span className="flex items-center gap-1 text-label text-text-secondary">
+        <span className="flex items-center gap-1 text-label text-fg-muted">
           {saveState === 'saving' ? (
             <>
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-warning-fill" />
               <span>保存中</span>
             </>
           ) : saveState === 'error' ? (
             <>
-              <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+              <span className="h-1.5 w-1.5 rounded-full bg-danger-fill" />
               <span>保存失败</span>
             </>
           ) : editCount > 0 ? (
             <>
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500/80" />
+              <span className="h-1.5 w-1.5 rounded-full bg-warning-fill/80" />
               <span>未保存</span>
             </>
           ) : (
             <>
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500/80" />
+              <span className="h-1.5 w-1.5 rounded-full bg-success-fill/80" />
               <span>已保存</span>
             </>
           )}
         </span>
       )}
-      <div className="flex items-center rounded-lg bg-black/[0.08] dark:bg-white/[0.06] reader-dark:bg-white/[0.06] p-0.5">
+      <div className="flex items-center rounded-lg bg-surface-active p-0.5">
         <button
           type="button"
           onClick={() => setViewMode('preview')}
           className={`px-2 py-0.5 rounded-md text-label transition-colors ${
             viewMode === 'preview'
-              ? 'bg-white dark:bg-white/[0.12] reader-dark:bg-white/[0.12] shadow-sm font-medium text-text-primary dark:text-[#f4f4f5] reader-dark:text-[#f4f4f5]'
-              : 'text-text-secondary hover:text-text-primary'
+              ? 'bg-surface-elevated shadow-sm font-medium text-fg-primary'
+              : 'text-fg-muted hover:text-fg-primary'
           }`}
         >
           预览
@@ -894,8 +894,8 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
           onClick={() => setViewMode('edit')}
           className={`px-2 py-0.5 rounded-md text-label transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
             viewMode === 'edit'
-              ? 'bg-white dark:bg-white/[0.10] reader-dark:bg-white/[0.10] shadow-sm font-medium text-primary'
-              : 'text-text-secondary hover:text-text-primary'
+              ? 'bg-surface-elevated shadow-sm font-medium text-primary'
+              : 'text-fg-muted hover:text-fg-primary'
           }`}
           title={
             canEdit
@@ -920,7 +920,7 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
     <div
       {...readerScopeAttributes(scopedReaderTheme)}
       className={`flex-1 h-full flex flex-col overflow-hidden select-text ${
-        previewing ? 'reader-canvas-surface text-text-primary' : 'bg-slate-100 dark:bg-gray-900'
+        previewing ? 'reader-canvas-surface text-fg-primary' : 'bg-surface-hover'
       }`}
     >
       <PreviewHeader
@@ -928,7 +928,7 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
         left={
           <>
             <FileTypeIcon node={fileNode} className="w-[19px] h-[19px]" />
-            <span className="font-medium text-text-primary truncate" title={activeFilePath || ''}>
+            <span className="font-medium text-fg-primary truncate" title={activeFilePath || ''}>
               {activeFilePath}
             </span>
           </>
@@ -941,7 +941,7 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
               onClick={() => {
                 if (activeFilePath) void openInSystem(activeFilePath)
               }}
-              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 reader-dark:hover:bg-white/10 hover:text-text-primary transition-colors"
+              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-surface-hover hover:text-fg-primary transition-colors"
               title="使用系统默认程序打开"
             >
               <AppIcon name="open_in_new" size={19} />
@@ -951,7 +951,7 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
               onClick={() => {
                 if (activeFilePath) void revealFile(activeFilePath)
               }}
-              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 reader-dark:hover:bg-white/10 hover:text-text-primary transition-colors"
+              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-surface-hover hover:text-fg-primary transition-colors"
               title="在系统资源管理器中定位"
             >
               <AppIcon name="folder_open" size={19} />
@@ -991,16 +991,15 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
       <div className="flex-1 w-full h-full relative overflow-hidden">
         {oversized ? (
           <PreviewFallbackState
-            theme={previewing ? readerTheme.mode : appTheme}
             icon={
-              <div className="w-16 h-16 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-500 mb-4">
+              <div className="w-16 h-16 rounded-2xl bg-warning/10 flex items-center justify-center text-warning mb-4">
                 <FileTypeIcon node={fileNode} className="w-[30px] h-[30px]" />
               </div>
             }
             title="表格超出内嵌预览上限"
             description={
               <>
-                该文件大小为 <span className="font-semibold text-text-primary">{formattedSize}</span>，超过工作台
+                该文件大小为 <span className="font-semibold text-fg-primary">{formattedSize}</span>，超过工作台
                 10MB 的内嵌预览上限。可用系统默认应用打开查看与编辑。
               </>
             }
@@ -1011,8 +1010,7 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
           />
         ) : opened?.encrypted || loadFailed ? (
           <PreviewFallbackState
-            theme={previewing ? readerTheme.mode : appTheme}
-            icon={<AppIcon name="error" size={24} className="text-rose-400 mb-2" />}
+            icon={<AppIcon name="error" size={24} className="text-danger mb-2" />}
             title={opened?.encrypted ? '文档受密码保护，无法预览或编辑' : '未能渲染这份表格'}
             description={opened?.encrypted ? '' : loadError || '文件已损坏或格式不受支持，可用系统默认应用打开'}
             actionLabel="在本地打开"
@@ -1046,7 +1044,7 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
             }
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center text-text-secondary text-body">
+          <div className="w-full h-full flex items-center justify-center text-fg-muted text-body">
             <AppIcon name="refresh" size={19} className="animate-spin mr-2" />
             正在解析工作表
           </div>
@@ -1055,7 +1053,7 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
       </div>
 
       {/* 底部 footer：sheet 切换（左）+ 发送到 AI / 批量计数 / 文件大小（右），对齐 Excel 底栏习惯 */}
-      <div className="h-9 px-3 flex items-center gap-1 shrink-0 bg-white/60 dark:bg-gray-800/60 reader-dark:bg-zinc-900/60 border-t border-black/5 dark:border-white/5 reader-dark:border-white/5 select-none">
+      <div className="h-9 px-3 flex items-center gap-1 shrink-0 bg-surface-elevated border-t border-border-subtle select-none">
         <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar">
           {sheetNames.length > 1 &&
           sheetNames.map((name, index) => (
@@ -1066,7 +1064,7 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
               className={`px-2.5 py-1 rounded-md text-label whitespace-nowrap transition-colors ${
                 index === activeSheet
                   ? 'bg-primary-fill/10 text-primary font-medium'
-                  : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 reader-dark:hover:bg-white/10'
+                  : 'text-fg-muted hover:text-fg-primary hover:bg-surface-hover'
               }`}
             >
               {name}
@@ -1076,7 +1074,7 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
         <div className="flex items-center gap-2 shrink-0">
           <WorkbenchSendToAiButton size="sm" />
           {batchNotice && (
-            <span className="flex items-center rounded-full border border-black/5 bg-white/95 px-3 py-1 text-label text-text-secondary dark:border-white/10 dark:bg-gray-900/90 reader-dark:border-white/10 reader-dark:bg-gray-900/90">
+            <span className="flex items-center rounded-full border border-border-subtle bg-surface-solid px-3 py-1 text-label text-fg-muted">
               <span className="whitespace-nowrap">{batchNotice}</span>
             </span>
           )}
@@ -1100,15 +1098,15 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
       {conflict && (
         <Modal open onClose={() => setConflict(null)} size="sm" variant="glass" className="p-5 text-body">
           <div>
-            <div className="flex items-center justify-between font-semibold text-text-primary">
+            <div className="flex items-center justify-between font-semibold text-fg-primary">
               <h3 className="text-title flex items-center gap-2">
-                <AppIcon name="warning" size={19} className="text-amber-500" />
+                <AppIcon name="warning" size={19} className="text-warning" />
                 文件在磁盘上被修改
               </h3>
               <button
                 type="button"
                 onClick={() => setConflict(null)}
-                className="text-text-secondary transition-colors hover:text-text-primary"
+                className="text-fg-muted transition-colors hover:text-fg-primary"
                 title="关闭"
                 aria-label="关闭"
               >
@@ -1118,14 +1116,14 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
 
             <dl className="mt-4 space-y-1.5 text-body">
               <div className="flex justify-between">
-                <dt className="text-text-secondary">磁盘版本</dt>
-                <dd className="tabular-nums text-text-primary">
+                <dt className="text-fg-muted">磁盘版本</dt>
+                <dd className="tabular-nums text-fg-primary">
                   {formatMtime(conflict.diskMtime)} · {formatBytes(conflict.diskSize)}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-text-secondary">编辑基线</dt>
-                <dd className="tabular-nums text-text-primary">{formatMtime(conflict.baseMtime)}</dd>
+                <dt className="text-fg-muted">编辑基线</dt>
+                <dd className="tabular-nums text-fg-primary">{formatMtime(conflict.baseMtime)}</dd>
               </div>
             </dl>
 
@@ -1136,14 +1134,14 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
                   setConflict(null)
                   if (activeFilePath) void openInSystem(activeFilePath)
                 }}
-                className="mr-auto rounded-lg px-2.5 py-1.5 text-body font-medium text-text-secondary transition-colors hover:bg-black/5 dark:hover:bg-white/5 reader-dark:hover:bg-white/5"
+                className="mr-auto rounded-lg px-2.5 py-1.5 text-body font-medium text-fg-muted transition-colors hover:bg-surface-hover"
               >
                 系统打开查看
               </button>
               <button
                 type="button"
                 onClick={handleConflictTakeDisk}
-                className="rounded-lg border border-black/10 px-3 py-1.5 text-body font-medium text-text-secondary transition-colors hover:bg-black/5 dark:border-white/10 dark:hover:bg-white/5 reader-dark:border-white/10 reader-dark:hover:bg-white/5"
+                className="rounded-lg border border-border-subtle px-3 py-1.5 text-body font-medium text-fg-muted transition-colors hover:bg-surface-subtle"
                 title="放弃未保存的改动，载入磁盘最新版本"
               >
                 重载磁盘版
@@ -1151,7 +1149,7 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
               <button
                 type="button"
                 onClick={() => void handleConflictKeepMine()}
-                className="rounded-lg bg-amber-500/90 px-3 py-1.5 text-body font-medium text-white shadow-sm transition-colors hover:bg-amber-500"
+                className="rounded-lg bg-warning-fill/90 px-3 py-1.5 text-body font-medium text-on-fill shadow-sm transition-colors hover:bg-warning-fill"
                 title="用当前编辑内容覆盖磁盘版本"
               >
                 保留我的修改

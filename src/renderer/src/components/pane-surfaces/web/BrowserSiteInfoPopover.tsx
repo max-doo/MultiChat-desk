@@ -154,7 +154,7 @@ function BrowserSiteInfoButtonInner({ url, onReload }: BrowserSiteInfoButtonProp
         className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 transition-colors ${
           open
             ? 'text-primary bg-primary-fill/10'
-            : 'text-gray-500 hover:text-gray-700 hover:bg-black/5 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-white/10'
+            : 'text-fg-muted hover:text-fg-primary hover:bg-surface-hover'
         }`}
       >
         <AppIcon name="tune" size={15} />
@@ -171,15 +171,15 @@ function BrowserSiteInfoButtonInner({ url, onReload }: BrowserSiteInfoButtonProp
             }}
             className="fixed z-popover liquid-glass-menu rounded-xl py-1.5 select-none context-menu-animate context-menu-origin-top-left"
           >
-            <div className="px-3 pt-1.5 pb-1 text-label font-medium text-gray-500 dark:text-gray-400">
+            <div className="px-3 pt-1.5 pb-1 text-label font-medium text-fg-muted">
               网站权限
             </div>
             {(entries ?? []).map((item) => (
               <div key={item.permission} className="flex items-center gap-2 px-3 py-1.5">
-                <span className="flex-1 text-body text-gray-700 dark:text-gray-200">
+                <span className="flex-1 text-body text-fg-primary">
                   {permissionName(item.permission)}
                 </span>
-                <div className="flex items-center rounded-md bg-black/[0.04] dark:bg-white/[0.06] p-0.5">
+                <div className="flex items-center rounded-md bg-surface-subtle p-0.5">
                   {(['allow', 'deny'] as const).map((decision) => (
                     <button
                       key={decision}
@@ -188,9 +188,9 @@ function BrowserSiteInfoButtonInner({ url, onReload }: BrowserSiteInfoButtonProp
                       className={`h-6 px-2 rounded text-label transition-colors ${
                         item.decision === decision
                           ? decision === 'allow'
-                            ? 'bg-primary-fill text-white'
-                            : 'bg-gray-500 text-white dark:bg-gray-400 dark:text-gray-900'
-                          : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+                            ? 'bg-primary-fill text-on-fill'
+                            : 'bg-surface-active text-fg-muted'
+                          : 'text-fg-muted hover:text-fg-primary'
                       }`}
                     >
                       {decision === 'allow' ? '允许' : '禁止'}
@@ -199,11 +199,11 @@ function BrowserSiteInfoButtonInner({ url, onReload }: BrowserSiteInfoButtonProp
                 </div>
               </div>
             ))}
-            <div className="mt-1 border-t border-black/[0.06] dark:border-white/[0.08] px-3 pt-1.5 pb-1 flex items-center justify-between">
+            <div className="mt-1 border-t border-border-subtle px-3 pt-1.5 pb-1 flex items-center justify-between">
               <button
                 type="button"
                 onClick={resetAll}
-                className="h-7 px-2 rounded-md text-label text-gray-500 dark:text-gray-400 hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                className="h-7 px-2 rounded-md text-label text-fg-muted hover:bg-surface-hover transition-colors"
               >
                 重置权限
               </button>
@@ -215,7 +215,7 @@ function BrowserSiteInfoButtonInner({ url, onReload }: BrowserSiteInfoButtonProp
                     setDirty(false)
                     onReload()
                   }}
-                  className="h-7 px-2.5 rounded-md text-label font-medium text-white bg-primary-fill hover:bg-primary-fill/90 transition-colors"
+                  className="h-7 px-2.5 rounded-md text-label font-medium text-on-fill bg-primary-fill hover:bg-primary-fill/90 transition-colors"
                 >
                   重新加载
                 </button>

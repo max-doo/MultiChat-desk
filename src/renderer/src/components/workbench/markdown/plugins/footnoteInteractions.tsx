@@ -529,7 +529,7 @@ export function MarkdownFootnoteInteractions(): JSX.Element | null {
               role="tooltip"
               {...readerAttributes}
               // z-[110] 压在普通浮层之上；实色白底避免正文透底（既定样式）
-              className="pointer-events-auto fixed z-[110] rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-caption text-text-primary shadow-lg reader-dark:border-white/10 reader-dark:bg-gray-800"
+              className="pointer-events-auto fixed z-[110] rounded-lg border border-border-subtle bg-surface-solid px-2.5 py-1.5 text-caption text-fg-primary shadow-lg"
               style={{
                 left: tip.left,
                 top: tip.top,
@@ -541,7 +541,7 @@ export function MarkdownFootnoteInteractions(): JSX.Element | null {
             >
               <div className="min-w-0 whitespace-pre-wrap break-words leading-relaxed">
                 {tip.missing ? (
-                  <span className="text-amber-700 reader-dark:text-amber-300">未找到脚注定义</span>
+                  <span className="text-warning">未找到脚注定义</span>
                 ) : tip.content ? (
                   <FootnoteTipContent
                     markdown={tip.content}
@@ -551,7 +551,7 @@ export function MarkdownFootnoteInteractions(): JSX.Element | null {
                     }}
                   />
                 ) : (
-                  <span className="text-text-secondary">（空脚注内容）</span>
+                  <span className="text-fg-muted">（空脚注内容）</span>
                 )}
               </div>
             </div>,

@@ -119,9 +119,9 @@ export default function WorkbenchQuickOpenModal(): JSX.Element | null {
         style={{ left: posLeft, top: posTop, width: QUICK_OPEN_WIDTH }}
         className="fixed z-modal flex flex-col overflow-hidden liquid-glass-modal rounded-2xl context-menu-animate"
       >
-      <div className="p-2.5 border-b border-black/5 dark:border-white/10">
-        <div className="h-9 px-3 rounded-lg border border-black/10 dark:border-white/10 bg-white/75 dark:bg-gray-900/70 flex items-center gap-2 focus-within:border-primary/50">
-          <AppIcon name="search" size={16} className="text-text-secondary shrink-0" />
+      <div className="p-2.5 border-b border-border-subtle">
+        <div className="h-9 px-3 rounded-lg border border-border-subtle bg-surface-panel flex items-center gap-2 focus-within:border-primary/50">
+          <AppIcon name="search" size={16} className="text-fg-muted shrink-0" />
           <input
             ref={inputRef}
             type="text"
@@ -142,13 +142,13 @@ export default function WorkbenchQuickOpenModal(): JSX.Element | null {
               }
             }}
             placeholder="输入文件名或路径以打开..."
-            className="w-full bg-transparent text-body text-text-primary placeholder:text-text-secondary/60 focus:outline-none"
+            className="w-full bg-transparent text-body text-fg-primary placeholder:text-fg-muted/60 focus:outline-none"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
-              className="w-5 h-5 rounded-md flex items-center justify-center text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10"
+              className="w-5 h-5 rounded-md flex items-center justify-center text-fg-muted hover:text-fg-primary hover:bg-surface-hover"
               aria-label="清空搜索"
             >
               <AppIcon name="close" size={12} />
@@ -160,21 +160,21 @@ export default function WorkbenchQuickOpenModal(): JSX.Element | null {
       <div ref={listRef} className="max-h-[340px] overflow-y-auto p-1.5 space-y-0.5 select-none">
         {allFiles.length === 0 ? (
           <div className="py-10 flex flex-col items-center justify-center text-center gap-3">
-            <span className="text-label text-text-secondary">当前工作区暂无文档</span>
+            <span className="text-label text-fg-muted">当前工作区暂无文档</span>
             <button
               type="button"
               onClick={() => {
                 setQuickOpenOpen(false)
                 void createUntitledNote()
               }}
-              className="h-8 px-3 rounded-lg border border-black/10 dark:border-white/10 text-label text-text-primary hover:bg-black/5 dark:hover:bg-white/10 flex items-center gap-1.5 transition-colors"
+              className="h-8 px-3 rounded-lg border border-border-subtle text-label text-fg-primary hover:bg-surface-hover flex items-center gap-1.5 transition-colors"
             >
               <AppIcon name="note_add" size={14} />
               <span>新建笔记</span>
             </button>
           </div>
         ) : filteredFiles.length === 0 ? (
-          <div className="py-8 text-center text-label text-text-secondary">未找到匹配文件</div>
+          <div className="py-8 text-center text-label text-fg-muted">未找到匹配文件</div>
         ) : (
           filteredFiles.map((file, idx) => {
             const active = idx === selectedIndex
@@ -191,8 +191,8 @@ export default function WorkbenchQuickOpenModal(): JSX.Element | null {
                   active
                     ? 'bg-primary-fill/10 text-primary'
                     : file.gitIgnored
-                    ? 'text-text-secondary/80 hover:bg-black/5 dark:hover:bg-white/10'
-                    : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
+                    ? 'text-fg-muted/80 hover:bg-surface-hover'
+                    : 'text-fg-primary hover:bg-surface-hover'
                 }`}
               >
                 <WorkbenchDocumentIcon
@@ -202,12 +202,12 @@ export default function WorkbenchQuickOpenModal(): JSX.Element | null {
                 />
                 <div className="flex-1 min-w-0">
                   <div className={`text-label truncate ${active ? 'font-medium' : ''}`}>{file.name}</div>
-                  <div className="text-caption text-text-secondary truncate font-mono">
+                  <div className="text-caption text-fg-muted truncate font-mono">
                     {getParentRelativeDir(file.path)}
                   </div>
                 </div>
                 {isAlreadyOpen && (
-                  <span className="text-tiny px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-text-secondary shrink-0">
+                  <span className="text-tiny px-1.5 py-0.5 rounded bg-surface-hover text-fg-muted shrink-0">
                     已打开
                   </span>
                 )}
@@ -217,7 +217,7 @@ export default function WorkbenchQuickOpenModal(): JSX.Element | null {
         )}
       </div>
 
-      <div className="px-3 py-1.5 border-t border-black/5 dark:border-white/10 flex items-center justify-between text-caption text-text-secondary select-none">
+      <div className="px-3 py-1.5 border-t border-border-subtle flex items-center justify-between text-caption text-fg-muted select-none">
         <span>↑↓ 选择 · Enter 打开 · Esc 关闭</span>
         <span>共 {allFiles.length} 项</span>
       </div>

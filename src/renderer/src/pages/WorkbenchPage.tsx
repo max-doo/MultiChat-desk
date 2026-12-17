@@ -397,14 +397,14 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
               <button
                 type="button"
                 onClick={() => void confirmMindmapDeletions(pendingMindmapDeletions)}
-                className="px-2 py-1 bg-white/20 hover:bg-white/30 rounded"
+                className="px-2 py-1 bg-on-fill/20 hover:bg-on-fill/30 rounded"
               >
                 全部确认
               </button>
               <button
                 type="button"
                 onClick={() => useWorkbenchStore.setState({ pendingMindmapDeletions: null })}
-                className="px-2 py-1 hover:bg-white/20 rounded"
+                className="px-2 py-1 hover:bg-on-fill/20 rounded"
               >
                 忽略
               </button>
@@ -434,7 +434,7 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
             title="拖拽调整左栏宽度"
           >
             <div
-              className={`absolute inset-y-0 right-0 w-[4px] transition-colors group-hover:bg-blue-500/40 ${
+              className={`absolute inset-y-0 right-0 w-[4px] transition-colors group-hover:bg-primary/40 ${
                 isDraggingLeft ? 'bg-primary-fill/60' : ''
               }`}
             />
@@ -444,7 +444,7 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
         {/* 中栏：编辑器区（侧栏折叠时对应角贴齐窗口边缘，不再圆角）。
             relative 定位是编辑区网页标签宿主的 absolute 覆层锚点（WorkbenchWebTabsHost） */}
         <div
-          className={`relative flex-1 h-full overflow-hidden flex flex-col bg-white dark:bg-gray-900 border-l border-t border-r border-black/5 dark:border-white/5 ${isLeftCollapsed ? '' : 'rounded-tl-xl'} ${sidebarVisible ? 'rounded-tr-xl' : ''}`}
+          className={`relative flex-1 h-full overflow-hidden flex flex-col bg-surface-solid border-l border-t border-r border-border-subtle ${isLeftCollapsed ? '' : 'rounded-tl-xl'} ${sidebarVisible ? 'rounded-tr-xl' : ''}`}
           style={{ minWidth: WORKBENCH_MIN_EDITOR_WIDTH }}
         >
           <WorkbenchEditor isActive={isActive} />
@@ -462,7 +462,7 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
             title="拖拽调整侧边栏宽度"
           >
             <div
-              className={`absolute inset-y-0 right-0 w-[4px] transition-colors group-hover:bg-blue-500/40 ${
+              className={`absolute inset-y-0 right-0 w-[4px] transition-colors group-hover:bg-primary/40 ${
                 isDraggingRight ? 'bg-primary-fill/60' : ''
               }`}
             />
@@ -472,7 +472,7 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
         {/* 右栏：主/副侧边栏容器（单容器 CSS 排序——面板实例池在宿主内绝对定位，
             整体收起时 display:none 保活，副栏折叠态容器缩为 主栏+dock） */}
         <div
-          className="h-full shrink-0 overflow-hidden rounded-tl-xl bg-white dark:bg-gray-900 border-t border-black/5 dark:border-white/5 relative"
+          className="h-full shrink-0 overflow-hidden rounded-tl-xl bg-surface-solid border-t border-border-subtle relative"
           style={{
             width: sidebarVisible ? `${layout.effectiveRightWidth}px` : 0,
             maxWidth: sidebarVisible

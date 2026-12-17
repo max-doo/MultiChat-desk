@@ -102,22 +102,22 @@ export function AgentSkillsSettings({ compact = false }: AgentSkillsSettingsProp
   return (
     <div className="space-y-4 rounded-xl glass-panel p-4 text-label">
       <div>
-        <div className="mb-2 flex items-center gap-2 text-body font-medium text-text-primary">
+        <div className="mb-2 flex items-center gap-2 text-body font-medium text-fg-primary">
           <AppIcon name="folder_open" size={16} className="text-primary" />
           <span>目录</span>
         </div>
         <div
-          className={`overflow-hidden rounded-lg border border-white/70 bg-white/55 divide-y divide-black/[0.05] dark:border-white/10 dark:bg-white/5 dark:divide-white/10 ${
+          className={`overflow-hidden rounded-lg border border-border-subtle bg-surface-panel divide-y divide-border-subtle ${
             compact ? 'max-h-40 overflow-y-auto' : ''
           }`}
         >
           {agentConfig?.bundledSkillDir && (
             <div className="flex items-center gap-2.5 px-3 py-2">
-              <AppIcon name="inventory_2" size={14} className="shrink-0 text-text-secondary" />
-              <span className="truncate font-mono text-label text-text-primary" title={agentConfig.bundledSkillDir}>
+              <AppIcon name="inventory_2" size={14} className="shrink-0 text-fg-muted" />
+              <span className="truncate font-mono text-label text-fg-primary" title={agentConfig.bundledSkillDir}>
                 {agentConfig.bundledSkillDir}
               </span>
-              <span className="ml-auto shrink-0 rounded bg-black/5 px-1.5 py-0.5 text-tiny font-medium text-text-secondary dark:bg-white/10">
+              <span className="ml-auto shrink-0 rounded bg-surface-hover px-1.5 py-0.5 text-tiny font-medium text-fg-muted">
                 随包内置
               </span>
             </div>
@@ -127,7 +127,7 @@ export function AgentSkillsSettings({ compact = false }: AgentSkillsSettingsProp
             return (
               <label
                 key={candidate.path}
-                className="flex cursor-pointer items-center gap-2.5 px-3 py-2 transition-colors hover:bg-white/80 dark:hover:bg-white/10"
+                className="flex cursor-pointer items-center gap-2.5 px-3 py-2 transition-colors hover:bg-surface-hover"
               >
                 <input
                   type="checkbox"
@@ -140,7 +140,7 @@ export function AgentSkillsSettings({ compact = false }: AgentSkillsSettingsProp
                   }}
                   className="rounded accent-primary"
                 />
-                <span className="truncate font-mono text-label text-text-primary" title={candidate.path}>
+                <span className="truncate font-mono text-label text-fg-primary" title={candidate.path}>
                   {candidate.path}
                 </span>
                 {candidate.isDefault && (
@@ -149,13 +149,13 @@ export function AgentSkillsSettings({ compact = false }: AgentSkillsSettingsProp
                   </span>
                 )}
                 {!candidate.isDefault && !candidate.exists && (
-                  <span className="ml-auto shrink-0 text-tiny text-text-secondary/70">未创建</span>
+                  <span className="ml-auto shrink-0 text-tiny text-fg-muted/70">未创建</span>
                 )}
               </label>
             )
           })}
         </div>
-        <div className="mt-1.5 px-1 text-caption text-text-secondary/80">
+        <div className="mt-1.5 px-1 text-caption text-fg-muted/80">
           同名 skill 时，用户目录中的版本优先于随包内置版本
         </div>
         <div className="mt-2 flex items-center gap-2">
@@ -174,7 +174,7 @@ export function AgentSkillsSettings({ compact = false }: AgentSkillsSettingsProp
               setNewDir('')
             }}
             disabled={!newDir.trim()}
-            className="flex h-9 shrink-0 items-center gap-1 rounded-lg border border-gray-200 bg-sidebar px-3 text-label font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-40 dark:border-white/10 dark:bg-white/5"
+            className="flex h-9 shrink-0 items-center gap-1 rounded-lg border border-border-subtle bg-surface-subtle px-3 text-label font-medium text-fg-primary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-40"
           >
             <AppIcon name="add" size={14} />
             <span>添加</span>
@@ -197,13 +197,13 @@ export function AgentSkillsSettings({ compact = false }: AgentSkillsSettingsProp
                 key={dir}
                 className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-primary/20 bg-primary-fill/5 px-2.5 py-1"
               >
-                <span className="truncate font-mono text-caption text-text-primary" title={dir}>
+                <span className="truncate font-mono text-caption text-fg-primary" title={dir}>
                   {dir}
                 </span>
                 <button
                   type="button"
                   onClick={() => setExtraDirs((prev) => prev.filter((item) => item !== dir))}
-                  className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-rose-500/10 hover:text-rose-500"
+                  className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-danger/10 hover:text-danger"
                   title="移除"
                 >
                   <AppIcon name="close" size={12} />
@@ -214,44 +214,44 @@ export function AgentSkillsSettings({ compact = false }: AgentSkillsSettingsProp
         )}
       </div>
 
-      <div className="border-t border-black/[0.05] pt-4 dark:border-white/10">
-        <div className="mb-2 flex items-center gap-2 text-body font-medium text-text-primary">
+      <div className="border-t border-border-subtle pt-4">
+        <div className="mb-2 flex items-center gap-2 text-body font-medium text-fg-primary">
           <AppIcon name="checklist" size={16} className="text-primary" />
           <span>Skill 列表</span>
         </div>
         {skillsLoading ? (
-          <div className="px-1 py-2 text-caption text-text-secondary">加载中…</div>
+          <div className="px-1 py-2 text-caption text-fg-muted">加载中…</div>
         ) : skillGroups.length === 0 ? (
-          <div className="px-1 py-2 text-caption text-text-secondary">未发现可用的 skill</div>
+          <div className="px-1 py-2 text-caption text-fg-muted">未发现可用的 skill</div>
         ) : (
           <div
-            className={`overflow-hidden rounded-lg border border-white/70 bg-white/55 dark:border-white/10 dark:bg-white/5 ${
+            className={`overflow-hidden rounded-lg border border-border-subtle bg-surface-panel ${
               compact ? 'max-h-56 overflow-y-auto' : ''
             }`}
           >
             {skillGroups.map((group) => (
               <div key={group.source}>
-                <div className="bg-black/[0.03] px-3 py-1 text-tiny font-medium text-text-secondary dark:bg-white/[0.06]">
+                <div className="bg-surface-subtle px-3 py-1 text-tiny font-medium text-fg-muted">
                   {group.label}
                 </div>
-                <div className="divide-y divide-black/[0.05] dark:divide-white/10">
+                <div className="divide-y divide-border-subtle">
                   {group.skills.map((skill) => (
                     <div key={skill.filePath} className="flex items-center gap-2.5 px-3 py-2">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
-                          <span className="truncate text-label font-medium text-text-primary">{skill.name}</span>
+                          <span className="truncate text-label font-medium text-fg-primary">{skill.name}</span>
                           {skill.disableModelInvocation && (
-                            <span className="shrink-0 rounded bg-black/5 px-1.5 py-0.5 text-tiny text-text-secondary dark:bg-white/10">
+                            <span className="shrink-0 rounded bg-surface-hover px-1.5 py-0.5 text-tiny text-fg-muted">
                               仅手动调用
                             </span>
                           )}
                         </div>
                         {skill.description && (
-                          <div className="truncate text-caption text-text-secondary" title={skill.description}>
+                          <div className="truncate text-caption text-fg-muted" title={skill.description}>
                             {skill.description}
                           </div>
                         )}
-                        <div className="truncate font-mono text-tiny text-text-secondary/60" title={skill.filePath}>
+                        <div className="truncate font-mono text-tiny text-fg-muted/60" title={skill.filePath}>
                           {skill.filePath}
                         </div>
                       </div>
@@ -264,7 +264,7 @@ export function AgentSkillsSettings({ compact = false }: AgentSkillsSettingsProp
                           onChange={(e) => void handleToggleSkill(skill, e.target.checked)}
                           className="peer sr-only"
                         />
-                        <div className="h-5 w-9 rounded-full bg-gray-200 transition-all after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all after:content-[''] peer-checked:bg-primary-fill peer-checked:after:translate-x-full peer-checked:after:border-white peer-disabled:opacity-50 dark:bg-gray-700" />
+                        <div className="h-5 w-9 rounded-full bg-surface-active transition-all after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:border after:border-border-strong after:bg-on-fill after:transition-all after:content-[''] peer-checked:bg-primary-fill peer-checked:after:translate-x-full peer-checked:after:border-on-fill peer-disabled:opacity-50" />
                       </label>
                     </div>
                   ))}
@@ -273,7 +273,7 @@ export function AgentSkillsSettings({ compact = false }: AgentSkillsSettingsProp
             ))}
           </div>
         )}
-        <div className="mt-1.5 px-1 text-caption text-text-secondary/80">
+        <div className="mt-1.5 px-1 text-caption text-fg-muted/80">
           停用后新会话不再加载该 skill，进行中的会话不受影响
         </div>
       </div>

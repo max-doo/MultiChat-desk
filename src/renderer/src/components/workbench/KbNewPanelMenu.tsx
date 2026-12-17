@@ -39,12 +39,12 @@ function KbNewPanelMenuContent({ close }: { close: () => void }): JSX.Element {
             <button
               type="button"
               onClick={() => openPanel('ai')}
-              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors text-gray-700 dark:text-gray-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors text-fg-primary hover:bg-surface-hover"
             >
               <AppIcon name={meta.icon} size={18} className={`shrink-0 ${meta.iconColorClass}`} />
               <span className="flex-1 font-medium">
                 {meta.label}
-                <span className="text-caption text-text-secondary/70 ml-1.5">可多开</span>
+                <span className="text-caption text-fg-muted/70 ml-1.5">可多开</span>
               </span>
             </button>
           )
@@ -69,14 +69,14 @@ function KbNewPanelMenuContent({ close }: { close: () => void }): JSX.Element {
                   openPanel(kind)
                 }
               }}
-              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors text-gray-700 dark:text-gray-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors text-fg-primary hover:bg-surface-hover"
             >
               <AppIcon name={meta.icon} size={18} className={`shrink-0 ${meta.iconColorClass}`} />
               <span className="flex-1 font-medium">
                 {meta.label}
-                {suffix && <span className="text-caption text-text-secondary/70 ml-1.5">{suffix}</span>}
+                {suffix && <span className="text-caption text-fg-muted/70 ml-1.5">{suffix}</span>}
               </span>
-              {existing && <span className="text-caption text-text-secondary/70 shrink-0">已打开</span>}
+              {existing && <span className="text-caption text-fg-muted/70 shrink-0">已打开</span>}
             </button>
           )
         })}

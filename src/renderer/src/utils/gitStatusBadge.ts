@@ -19,8 +19,8 @@ export interface GitStatusBadgeMeta {
 export const GIT_BADGE_STYLES: Record<GitBadgeCode, GitStatusBadgeMeta> = {
   M: {
     letter: 'M',
-    colorClass: 'text-amber-600 dark:text-amber-400',
-    bgClass: 'bg-amber-500/15',
+    colorClass: 'text-warning',
+    bgClass: 'bg-warning/15',
     label: '已修改',
     gitWord: 'Modified',
     shortDesc: '较上次提交有改动',
@@ -28,8 +28,8 @@ export const GIT_BADGE_STYLES: Record<GitBadgeCode, GitStatusBadgeMeta> = {
   },
   U: {
     letter: 'U',
-    colorClass: 'text-emerald-600 dark:text-emerald-400',
-    bgClass: 'bg-emerald-500/15',
+    colorClass: 'text-success',
+    bgClass: 'bg-success/15',
     label: '新文件',
     gitWord: 'Untracked',
     shortDesc: '本地新增文件',
@@ -37,8 +37,8 @@ export const GIT_BADGE_STYLES: Record<GitBadgeCode, GitStatusBadgeMeta> = {
   },
   D: {
     letter: 'D',
-    colorClass: 'text-rose-500',
-    bgClass: 'bg-rose-500/15',
+    colorClass: 'text-danger',
+    bgClass: 'bg-danger/15',
     label: '已删除',
     gitWord: 'Deleted',
     shortDesc: '已从本地移除',
@@ -46,8 +46,8 @@ export const GIT_BADGE_STYLES: Record<GitBadgeCode, GitStatusBadgeMeta> = {
   },
   R: {
     letter: 'R',
-    colorClass: 'text-blue-500',
-    bgClass: 'bg-blue-500/15',
+    colorClass: 'text-primary',
+    bgClass: 'bg-primary/15',
     label: '已重命名',
     gitWord: 'Renamed',
     shortDesc: '路径或名称已变更',
@@ -55,8 +55,8 @@ export const GIT_BADGE_STYLES: Record<GitBadgeCode, GitStatusBadgeMeta> = {
   },
   A: {
     letter: 'A',
-    colorClass: 'text-teal-600 dark:text-teal-400',
-    bgClass: 'bg-teal-500/15',
+    colorClass: 'text-accent-teal',
+    bgClass: 'bg-accent-teal/15',
     label: '待提交',
     gitWord: 'Added',
     shortDesc: '已加入待提交的新文件',
@@ -64,8 +64,8 @@ export const GIT_BADGE_STYLES: Record<GitBadgeCode, GitStatusBadgeMeta> = {
   },
   C: {
     letter: 'C',
-    colorClass: 'text-sky-500',
-    bgClass: 'bg-sky-500/15',
+    colorClass: 'text-accent-sky',
+    bgClass: 'bg-accent-sky/15',
     label: '已复制',
     gitWord: 'Copied',
     shortDesc: '新增的复制文件',
@@ -73,8 +73,8 @@ export const GIT_BADGE_STYLES: Record<GitBadgeCode, GitStatusBadgeMeta> = {
   },
   '!': {
     letter: '!',
-    colorClass: 'text-rose-500',
-    bgClass: 'bg-rose-500/15',
+    colorClass: 'text-danger',
+    bgClass: 'bg-danger/15',
     label: '冲突',
     gitWord: 'Conflicted',
     shortDesc: '与远程改动重叠',

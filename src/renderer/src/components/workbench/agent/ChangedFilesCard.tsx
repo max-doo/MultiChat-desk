@@ -267,18 +267,18 @@ export function ChangedFilesCard({
 
   return (
     <>
-      <div className="mt-1 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm dark:border-white/10 dark:bg-white/[0.03]">
+      <div className="mt-1 overflow-hidden rounded-xl border border-border-subtle bg-surface-solid shadow-sm">
         <button
           type="button"
           onClick={handleToggleOpen}
           aria-expanded={open}
-          className="flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-gray-50 dark:hover:bg-white/5"
+          className="flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-surface-subtle"
         >
           <span
             className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md ${
               staleCount > 0 && !allUndone
-                ? 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400'
-                : 'bg-gray-100 text-gray-500 dark:bg-white/10 dark:text-gray-400'
+                ? 'bg-warning/10 text-warning'
+                : 'bg-surface-hover text-fg-muted'
             }`}
           >
             {loading ? (
@@ -291,17 +291,17 @@ export function ChangedFilesCard({
               <AppIcon name="file_check" size={16} />
             )}
           </span>
-          <span className="min-w-0 flex-1 text-caption text-text-primary">
+          <span className="min-w-0 flex-1 text-caption text-fg-primary">
             <span className="font-medium">
               {allUndone ? '已撤销' : '已修改'} {total} 个文件
             </span>
             {someUndone && !allUndone && (
-              <span className="ml-1.5 text-caption text-text-secondary">
+              <span className="ml-1.5 text-caption text-fg-muted">
                 其中 {undoneRows.length} 个已撤销
               </span>
             )}
             {staleCount > 0 && !allUndone && (
-              <span className="ml-1.5 text-caption text-amber-600 dark:text-amber-400">
+              <span className="ml-1.5 text-caption text-warning">
                 {staleCount} 个已被外部修改
               </span>
             )}
@@ -309,7 +309,7 @@ export function ChangedFilesCard({
           <AppIcon
             name="expand_more"
             size={14}
-            className={`shrink-0 text-text-secondary transition-transform ${
+            className={`shrink-0 text-fg-muted transition-transform ${
               open ? 'rotate-180' : ''
             }`}
           />
@@ -317,7 +317,7 @@ export function ChangedFilesCard({
 
         {open && rows && (
           <>
-            <div className="border-t border-gray-100 dark:border-white/5">
+            <div className="border-t border-border-subtle">
               {rows.map(({ change, stale, status }) => {
                 const abs = resolveAbsolute(cwd, change.path)
                 const dirPart = change.path.replace(/[/\\][^/\\]+$/, '')
@@ -329,13 +329,13 @@ export function ChangedFilesCard({
                 return (
                   <div
                     key={change.path}
-                    className="flex items-center gap-2 border-b border-gray-100 px-3 py-1.5 last:border-b-0 dark:border-white/5"
+                    className="flex items-center gap-2 border-b border-border-subtle px-3 py-1.5 last:border-b-0"
                   >
                     <div className="min-w-0 flex-1">
                       {change.isDeleted ? (
                         <div
                           title={abs}
-                          className="truncate font-mono text-label text-text-secondary line-through"
+                          className="truncate font-mono text-label text-fg-muted line-through"
                         >
                           {change.name}
                         </div>
@@ -349,42 +349,42 @@ export function ChangedFilesCard({
                             void handleOpenInEditor(change.path, e)
                           }}
                           title={abs}
-                          className="block max-w-full truncate text-left font-mono text-label text-text-primary transition-colors hover:text-primary"
+                          className="block max-w-full truncate text-left font-mono text-label text-fg-primary transition-colors hover:text-primary"
                         >
                           {change.name}
                         </button>
                       )}
                       {hasDir && (
-                        <div className="truncate text-caption text-text-secondary">
+                        <div className="truncate text-caption text-fg-muted">
                           {dirPart}
                         </div>
                       )}
                     </div>
                     {change.isNew ? (
-                      <span className="shrink-0 rounded-full bg-emerald-50 px-1.5 py-0.5 text-tiny font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                      <span className="shrink-0 rounded-full bg-success/10 px-1.5 py-0.5 text-tiny font-semibold text-success">
                         新建
                       </span>
                     ) : change.isDeleted ? (
-                      <span className="shrink-0 rounded-full bg-rose-50 px-1.5 py-0.5 text-tiny font-semibold text-rose-600 dark:bg-rose-500/15 dark:text-rose-300">
+                      <span className="shrink-0 rounded-full bg-danger/10 px-1.5 py-0.5 text-tiny font-semibold text-danger">
                         已删除
                       </span>
                     ) : stale ? (
-                      <span className="shrink-0 rounded-full bg-gray-100 px-1.5 py-0.5 text-tiny font-semibold text-text-secondary dark:bg-white/10">
+                      <span className="shrink-0 rounded-full bg-surface-hover px-1.5 py-0.5 text-tiny font-semibold text-fg-muted">
                         已变化
                       </span>
                     ) : null}
                     {rowUndone && (
-                      <span className="shrink-0 rounded-full bg-gray-100 px-1.5 py-0.5 text-tiny font-semibold text-text-secondary dark:bg-white/10">
+                      <span className="shrink-0 rounded-full bg-surface-hover px-1.5 py-0.5 text-tiny font-semibold text-fg-muted">
                         已撤销
                       </span>
                     )}
                     {!change.isNew && !change.isDeleted && (
-                      <span className="shrink-0 font-mono text-caption text-text-secondary">
+                      <span className="shrink-0 font-mono text-caption text-fg-muted">
                         {change.added > 0 && (
-                          <span className="text-emerald-600 dark:text-emerald-400">+{change.added}</span>
+                          <span className="text-success">+{change.added}</span>
                         )}{' '}
                         {change.deleted > 0 && (
-                          <span className="text-rose-500 dark:text-rose-400">-{change.deleted}</span>
+                          <span className="text-danger">-{change.deleted}</span>
                         )}
                       </span>
                     )}
@@ -402,7 +402,7 @@ export function ChangedFilesCard({
                               ? '文件已被外部修改，无法安全撤销'
                               : '仅撤销此文件的修改'
                         }
-                              className="shrink-0 rounded p-1 text-text-secondary transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-text-secondary dark:hover:bg-rose-500/10 dark:hover:text-rose-300"
+                              className="shrink-0 rounded p-1 text-fg-muted transition-colors hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-fg-muted"
                       >
                         {rowBusy ? (
                           <AppIcon name="progress_activity" size={12} className="animate-spin" />
@@ -423,7 +423,7 @@ export function ChangedFilesCard({
                               ? '文件在撤销后被外部修改，无法安全恢复'
                               : '重新应用此文件的修改'
                         }
-                        className="shrink-0 rounded p-1 text-text-secondary transition-colors hover:bg-gray-100 hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent dark:hover:bg-white/10"
+                        className="shrink-0 rounded p-1 text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
                       >
                         {rowBusy ? (
                           <AppIcon name="progress_activity" size={12} className="animate-spin" />
@@ -437,7 +437,7 @@ export function ChangedFilesCard({
                         type="button"
                         onClick={() => void window.api.agentRevealFile(abs)}
                         title="打开所在文件夹"
-                        className="shrink-0 rounded p-1 text-text-secondary transition-colors hover:bg-gray-100 hover:text-text-primary dark:hover:bg-white/10"
+                        className="shrink-0 rounded p-1 text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary"
                       >
                         <AppIcon name="folder_open" size={12} />
                       </button>
@@ -447,9 +447,9 @@ export function ChangedFilesCard({
               })}
             </div>
 
-            <div className="flex items-center justify-end gap-2 border-t border-gray-100 bg-gray-50/60 px-3 py-1.5 dark:border-white/5 dark:bg-white/[0.02]">
+            <div className="flex items-center justify-end gap-2 border-t border-border-subtle bg-surface-subtle px-3 py-1.5">
               {error && (
-                <span className="mr-auto text-caption text-rose-500 dark:text-rose-400">{error}</span>
+                <span className="mr-auto text-caption text-danger">{error}</span>
               )}
               {appliedRows.length > 0 && (
                 <button
@@ -465,7 +465,7 @@ export function ChangedFilesCard({
                           ? '部分文件已被外部修改，无法安全撤销'
                           : undefined
                   }
-                  className="rounded-md border border-gray-200 bg-white px-2.5 py-0.5 text-caption text-rose-600 transition-colors hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white dark:border-white/10 dark:bg-transparent dark:text-rose-400 dark:hover:bg-rose-500/10"
+                  className="rounded-md border border-border-subtle bg-surface-solid px-2.5 py-0.5 text-caption text-danger transition-colors hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-surface-solid"
                 >
                   撤销全部修改
                 </button>
@@ -482,7 +482,7 @@ export function ChangedFilesCard({
                         ? '文件已被外部修改，无法安全恢复'
                         : undefined
                   }
-                  className="rounded-md border border-gray-200 bg-white px-2.5 py-0.5 text-caption text-text-secondary transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:bg-transparent dark:hover:bg-white/10"
+                  className="rounded-md border border-border-subtle bg-surface-solid px-2.5 py-0.5 text-caption text-fg-muted transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   恢复全部修改
                 </button>

@@ -434,7 +434,7 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
           data-reader-theme={mindmapReaderTheme.mode}
           data-reader-canvas={mindmapReaderTheme.surface}
         >
-          <WorkbenchMindmapFileEditor isActive={listenersActive} theme={mindmapReaderTheme.mode} />
+          <WorkbenchMindmapFileEditor isActive={listenersActive} />
         </div>
       </ReaderCanvasProvider>
     )
@@ -517,12 +517,12 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
     (activeFileSize ?? 0) >= 0
   ) {
     return (
-      <div className="flex-1 h-full flex flex-col items-center justify-center p-8 text-center bg-white dark:bg-gray-900 select-none">
-        <div className="w-16 h-16 rounded-2xl bg-slate-500/10 flex items-center justify-center text-slate-500 dark:text-slate-400 mb-4">
+      <div className="flex-1 h-full flex flex-col items-center justify-center p-8 text-center bg-surface-solid select-none">
+        <div className="w-16 h-16 rounded-2xl bg-surface-active flex items-center justify-center text-fg-muted mb-4">
           <AppIcon name="draft" size={24} />
         </div>
-        <h3 className="text-body-lg font-semibold text-text-primary mb-1">未识别格式的二进制文件</h3>
-        <p className="text-body text-text-secondary max-w-sm mb-6 leading-relaxed">
+        <h3 className="text-body-lg font-semibold text-fg-primary mb-1">未识别格式的二进制文件</h3>
+        <p className="text-body text-fg-muted max-w-sm mb-6 leading-relaxed">
           该文件属于二进制或暂不支持直接预览的格式。您可以在系统默认关联应用中打开它。
         </p>
         <button
@@ -530,7 +530,7 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
           onClick={() => {
             if (activeFilePath) void openInSystem(activeFilePath)
           }}
-          className="h-9 px-4 rounded-lg bg-primary-fill text-white hover:opacity-90 text-body font-medium flex items-center gap-2 shadow-sm transition-all"
+          className="h-9 px-4 rounded-lg bg-primary-fill text-on-fill hover:opacity-90 text-body font-medium flex items-center gap-2 shadow-sm transition-all"
         >
           <AppIcon name="open_in_new" size={16} />
           <span>在系统默认程序中打开</span>

@@ -460,17 +460,17 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
     if (!enabled) {
       return (
         <div
-          className={`flex flex-col h-full opacity-50 overflow-hidden ${flat ? 'bg-white dark:bg-neutral-900' : 'rounded-2xl glass-panel shadow-md ring-1 ring-black/5 dark:ring-white/10'} ${compact ? '' : 'min-h-[480px]'}`}
+          className={`flex flex-col h-full opacity-50 overflow-hidden ${flat ? 'bg-surface-solid' : 'rounded-2xl glass-panel shadow-md ring-1 ring-border-subtle'} ${compact ? '' : 'min-h-[480px]'}`}
         >
           <div
-            className={`p-4 border-b ${flat ? 'border-gray-200/60 bg-white dark:border-white/10 dark:bg-neutral-900' : 'border-white/40 dark:border-white/10'} flex justify-between items-center`}
+            className={`p-4 border-b ${flat ? 'border-border-subtle bg-surface-solid' : 'border-border-subtle'} flex justify-between items-center`}
           >
             <div className="flex items-center gap-3 opacity-50">
               <img alt={`${name} logo`} className="w-6 h-6" src={logo} />
-              <h2 className="font-semibold text-text-secondary">{name}</h2>
+              <h2 className="font-semibold text-fg-muted">{name}</h2>
             </div>
           </div>
-          <div className="flex-1 p-4 flex items-center justify-center text-gray-600 dark:text-gray-300 min-h-0">
+          <div className="flex-1 p-4 flex items-center justify-center text-fg-secondary min-h-0">
             此模型已禁用
           </div>
         </div>
@@ -479,12 +479,12 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
 
     return (
       <div
-        className={`flex flex-col h-full overflow-hidden ${flat ? 'bg-white dark:bg-neutral-900' : 'rounded-2xl glass-panel shadow-md ring-1 ring-black/5 dark:ring-white/10'} ${compact ? '' : 'min-h-[480px]'}`}
+        className={`flex flex-col h-full overflow-hidden ${flat ? 'bg-surface-solid' : 'rounded-2xl glass-panel shadow-md ring-1 ring-border-subtle'} ${compact ? '' : 'min-h-[480px]'}`}
       >
         {!hideHeader && (
           <div
             {...(onHeaderPointerDown ? { 'data-pane-menu': true } : {})}
-            className={`${kbCompactHeader ? 'h-[42px] pl-1.5 pr-1.5 py-0' : 'p-3'} border-b ${flat ? 'border-gray-200/60 bg-white dark:border-white/10 dark:bg-neutral-900' : 'border-white/40 p-4 dark:border-white/10'} flex justify-between items-center gap-1.5 ${draggableHeader ? 'drag-region select-none' : ''} ${
+            className={`${kbCompactHeader ? 'h-[42px] pl-1.5 pr-1.5 py-0' : 'p-3'} border-b ${flat ? 'border-border-subtle bg-surface-solid' : 'border-border-subtle p-4'} flex justify-between items-center gap-1.5 ${draggableHeader ? 'drag-region select-none' : ''} ${
               onHeaderPointerDown ? 'cursor-grab active:cursor-grabbing select-none' : ''
             }`}
             onPointerDown={
@@ -542,17 +542,17 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
                 placeholder={name}
                 className="relative"
                 dropdownWidth="w-48"
-                buttonClassName={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 ${kbCompactHeader ? '' : '-ml-2'} transition-colors ${isSessionActive ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-100 dark:hover:bg-white/[0.08]'}`}
+                buttonClassName={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 ${kbCompactHeader ? '' : '-ml-2'} transition-colors ${isSessionActive ? 'opacity-50 cursor-not-allowed' : 'hover:bg-surface-hover'}`}
                 renderButton={(): JSX.Element => (
                   <div className="flex items-center gap-2">
                     <img alt={`${name} logo`} className="w-6 h-6" src={logo} />
-                    <h2 className="font-semibold text-text-primary">{name}</h2>
+                    <h2 className="font-semibold text-fg-primary">{name}</h2>
                     {sideLabel && (
                       <span
                         className={`text-xs font-bold px-1.5 py-0.5 rounded-md ${
                           sideLabel === '正方'
-                            ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300'
-                            : 'bg-orange-100 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300'
+                            ? 'bg-info/10 text-info'
+                            : 'bg-warning/10 text-warning'
                         }`}
                       >
                         {sideLabel}
@@ -569,7 +569,7 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
                     <button
                       type="button"
                       onClick={onSelect}
-                      className="w-full flex items-center justify-between gap-3 px-3 py-2 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors text-left"
+                      className="w-full flex items-center justify-between gap-3 px-3 py-2 hover:bg-surface-hover transition-colors text-left"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         {option.logo ? (
@@ -581,14 +581,14 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
                         ) : isLocalAgent ? (
                           <img src={agentAvatar} alt="Agent" className="w-5 h-5 shrink-0" />
                         ) : null}
-                        <span className="text-text-primary text-sm truncate">{option.label}</span>
+                        <span className="text-fg-primary text-sm truncate">{option.label}</span>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {hasDeepResearch && (
-                          <AppIcon name="biotech" size={16} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors" title="深度研究" />
+                          <AppIcon name="biotech" size={16} className="text-fg-muted hover:text-fg-secondary transition-colors" title="深度研究" />
                         )}
                         {hasImageGen && (
-                          <AppIcon name="image" size={16} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors" title="AI 生图" />
+                          <AppIcon name="image" size={16} className="text-fg-muted hover:text-fg-secondary transition-colors" title="AI 生图" />
                         )}
                       </div>
                     </button>
@@ -603,7 +603,7 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
                 type="button"
                 onClick={handleGoBack}
                 disabled={!canGoBack}
-                className={`w-7 h-7 rounded-md flex items-center justify-center transition-all opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto ${canGoBack ? 'text-gray-400 hover:text-gray-700 hover:bg-black/[0.06] dark:hover:text-gray-100 dark:hover:bg-white/[0.08]' : 'text-gray-300 dark:text-gray-600'}`}
+                className={`w-7 h-7 rounded-md flex items-center justify-center transition-all opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto ${canGoBack ? 'text-fg-muted hover:text-fg-primary hover:bg-surface-hover' : 'text-fg-disabled'}`}
                 title="后退"
               >
                 <AppIcon name="arrow_back" size={18} />
@@ -612,7 +612,7 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
                 type="button"
                 onClick={handleGoForward}
                 disabled={!canGoForward}
-                className={`w-7 h-7 rounded-md flex items-center justify-center transition-all opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto ${canGoForward ? 'text-gray-400 hover:text-gray-700 hover:bg-black/[0.06] dark:hover:text-gray-100 dark:hover:bg-white/[0.08]' : 'text-gray-300 dark:text-gray-600'}`}
+                className={`w-7 h-7 rounded-md flex items-center justify-center transition-all opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto ${canGoForward ? 'text-fg-muted hover:text-fg-primary hover:bg-surface-hover' : 'text-fg-disabled'}`}
                 title="前进"
               >
                 <AppIcon name="arrow_forward" size={18} />
@@ -620,7 +620,7 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
               <button
                 type="button"
                 onClick={handleRefresh}
-                className="w-7 h-7 rounded-md flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-black/[0.06] dark:hover:text-gray-100 dark:hover:bg-white/[0.08] transition-colors"
+                className="w-7 h-7 rounded-md flex items-center justify-center text-fg-muted hover:text-fg-primary hover:bg-surface-hover transition-colors"
                 title="刷新当前窗口"
               >
                 <AppIcon name="refresh" size={18} />
@@ -631,7 +631,7 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
                     type="button"
                     onClick={onNewConversation ?? handleNewConversation}
                     disabled={isLockedModel}
-                    className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors ${isLockedModel ? 'text-gray-300 dark:text-gray-600 cursor-not-allowed' : 'text-gray-400 hover:text-gray-700 hover:bg-black/[0.06] dark:hover:text-gray-100 dark:hover:bg-white/[0.08]'}`}
+                    className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors ${isLockedModel ? 'text-fg-disabled cursor-not-allowed' : 'text-fg-muted hover:text-fg-primary hover:bg-surface-hover'}`}
                     title={
                       isLockedModel
                         ? '当前模型参与了全局会话，请使用底部的全局新对话按钮'
@@ -655,17 +655,17 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
             hasShownContent ? (
               // 已有内容后的加载反馈降级为不拦截点击的悬浮指示：
               // 导航期间旧内容保持可见可交互（浏览器语义），不再全屏遮挡。
-              <div className="absolute top-2 left-1/2 -translate-x-1/2 z-10 pointer-events-none flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/90 border border-gray-200 dark:border-white/10 dark:bg-neutral-800/90 shadow-sm">
+              <div className="absolute top-2 left-1/2 -translate-x-1/2 z-10 pointer-events-none flex items-center gap-2 px-2.5 py-1 rounded-full bg-surface-panel border border-border-subtle shadow-sm">
                 <div className="w-3.5 h-3.5 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
                 {elapsedSeconds >= 10 && (
-                  <span className="text-xs text-text-secondary">{elapsedSeconds}s</span>
+                  <span className="text-xs text-fg-muted">{elapsedSeconds}s</span>
                 )}
               </div>
             ) : (
             <div className="absolute inset-0 flex items-center justify-center bg-app/50 z-10">
               <div className="flex flex-col items-center gap-3 p-4">
                 <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
-                <span className="text-sm text-text-secondary">
+                <span className="text-sm text-fg-muted">
                   {elapsedSeconds >= 15
                     ? '页面加载较慢，请耐心等待...'
                     : `已等待 ${elapsedSeconds}s...`}
@@ -674,7 +674,7 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
                   <button
                     type="button"
                     onClick={handleCancelLoad}
-                    className="px-4 py-1.5 bg-gray-100 text-text-secondary rounded-lg hover:bg-gray-200 dark:bg-white/10 dark:hover:bg-white/15 transition-colors text-sm"
+                    className="px-4 py-1.5 bg-surface-subtle text-fg-muted rounded-lg hover:bg-surface-active transition-colors text-sm"
                   >
                     取消
                   </button>
@@ -686,10 +686,10 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
 
           {(urlMismatch || loadError) && readonlySnapshot && (
             <div className="absolute inset-0 z-20 bg-app flex flex-col">
-              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 border-b border-amber-200 text-amber-800 text-xs dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
+              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-warning/10 border-b border-warning/30 text-warning text-xs">
                 <AppIcon name="history" size={16} />
                 <span className="font-medium">历史快照模式</span>
-                <span className="text-amber-600 dark:text-amber-300/80">
+                <span className="text-warning/80">
                   {loadError
                     ? '· 页面加载失败'
                     : readonlySnapshot.reason === 'no_snapshot'
@@ -709,16 +709,16 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
                   />
                 </div>
               ) : (
-                <div className="flex-1 flex items-center justify-center text-text-secondary text-sm">
+                <div className="flex-1 flex items-center justify-center text-fg-muted text-sm">
                   未保存该模型的本地回复，请重新加载原始网页
                 </div>
               )}
               {loadError && (
-                <div className="flex justify-center py-2 border-t border-gray-100 dark:border-white/10">
+                <div className="flex justify-center py-2 border-t border-border-subtle">
                   <button
                     type="button"
                     onClick={handleRetry}
-                    className="px-4 py-1.5 bg-primary-fill text-white rounded-lg hover:opacity-90 transition-opacity text-sm"
+                    className="px-4 py-1.5 bg-primary-fill text-on-fill rounded-lg hover:opacity-90 transition-opacity text-sm"
                   >
                     重试加载
                   </button>
@@ -729,18 +729,18 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
 
           {loadError && !readonlySnapshot && (
             <div className="absolute inset-0 flex items-center justify-center bg-app/80 z-10">
-              <div className="flex flex-col items-center gap-3 p-6 max-w-sm bg-white dark:bg-neutral-800 rounded-2xl border border-transparent dark:border-white/10 shadow-soft">
-                <AppIcon name={loadError.icon} className="text-red-500" size={48} />
-                <p className="text-sm text-text-primary text-center font-medium">
+              <div className="flex flex-col items-center gap-3 p-6 max-w-sm bg-surface-solid rounded-2xl border border-border-subtle shadow-soft">
+                <AppIcon name={loadError.icon} className="text-danger" size={48} />
+                <p className="text-sm text-fg-primary text-center font-medium">
                   {loadError.title}
                 </p>
-                <p className="text-xs text-text-secondary text-center font-mono">
+                <p className="text-xs text-fg-muted text-center font-mono">
                   {loadError.subtitle}
                 </p>
                 <button
                   type="button"
                   onClick={handleRetry}
-                  className="mt-1 px-4 py-2 bg-primary-fill text-white rounded-lg hover:opacity-90 transition-opacity text-sm"
+                  className="mt-1 px-4 py-2 bg-primary-fill text-on-fill rounded-lg hover:opacity-90 transition-opacity text-sm"
                 >
                   重试
                 </button>
@@ -752,11 +752,11 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
           {isHibernated && !readonlySnapshot && (
             <div className="absolute inset-0 flex items-center justify-center bg-app/90 z-20 backdrop-blur-sm">
               <div className="flex flex-col items-center gap-3 p-6 max-w-xs">
-                <AppIcon name="bedtime" size={36} className="text-text-secondary" />
-                <p className="text-sm text-text-primary font-medium text-center">
+                <AppIcon name="bedtime" size={36} className="text-fg-muted" />
+                <p className="text-sm text-fg-primary font-medium text-center">
                   已休眠以节省内存
                 </p>
-                <p className="text-xs text-text-secondary text-center">点击唤醒以继续使用</p>
+                <p className="text-xs text-fg-muted text-center">点击唤醒以继续使用</p>
                 <button
                   type="button"
                   onClick={(): void => {
@@ -768,7 +768,7 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
                       void useAppStore.getState().enforceWebviewCapacity()
                     })
                   }}
-                  className="mt-2 px-4 py-2 bg-primary-fill text-white rounded-lg hover:opacity-90 transition-opacity text-sm"
+                  className="mt-2 px-4 py-2 bg-primary-fill text-on-fill rounded-lg hover:opacity-90 transition-opacity text-sm"
                 >
                   立即唤醒
                 </button>
@@ -830,7 +830,7 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
                         sourceAnnotations.refresh()
                       }
                     }}
-                    className="text-caption text-rose-500 hover:underline"
+                    className="text-caption text-danger hover:underline"
                   >
                     删除标注
                   </button>
@@ -839,7 +839,7 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
               document.body
             )}
           {sourceAnnotations.error && (
-            <div className="absolute bottom-3 left-3 z-30 rounded-lg bg-rose-500/90 px-3 py-1.5 text-caption text-white shadow-lg">
+            <div className="absolute bottom-3 left-3 z-30 rounded-lg bg-danger-fill/90 px-3 py-1.5 text-caption text-on-fill shadow-lg">
               {sourceAnnotations.error}
             </div>
           )}

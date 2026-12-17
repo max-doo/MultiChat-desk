@@ -11,7 +11,7 @@ const STYLE_ID = 'mc-markdown-ux-styles'
 
 const CSS_TEXT = `
 [data-inline-content-type='mcLink'] {
-  color: rgb(33, 111, 219);
+  color: rgb(var(--color-primary-rgb));
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
@@ -38,17 +38,13 @@ const CSS_TEXT = `
    .PlaygroundEditorTheme__footnoteDef 自身属性上，但 PM node decoration 的属性
    落在其祖先 .bn-block-content（nodeDOM）上——后代选择器等价迁移，配色逐字复刻 */
 [data-footnote-unreferenced='true'] .PlaygroundEditorTheme__footnoteDef::before {
-  color: #737373;
-  background-color: rgba(115, 115, 115, 0.14);
-}
-[data-reader-scope][data-reader-theme='dark'] [data-footnote-unreferenced='true'] .PlaygroundEditorTheme__footnoteDef::before {
-  color: #a3a3a3;
-  background-color: rgba(163, 163, 163, 0.2);
+  color: rgb(var(--color-fg-muted-rgb));
+  background-color: rgb(var(--color-surface-subtle-rgb) / var(--color-surface-subtle-alpha));
 }
 /* 框选命中行的拖动期高亮：配色与 BN 原生 ProseMirror-selectednode 家族一致
    （#64a0ff 系），松手后由原生选区接管视觉 */
 .bn-block.mc-bn-marquee-hit > .bn-block-content {
-  background-color: rgba(100, 160, 255, 0.15);
+  background-color: rgb(var(--color-primary-rgb) / 0.15);
   border-radius: 4px;
 }
 /* 块选区内的行：grab 光标提示可拖拽（飞书同款语义）。

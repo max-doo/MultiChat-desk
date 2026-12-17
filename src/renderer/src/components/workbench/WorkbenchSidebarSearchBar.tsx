@@ -37,7 +37,7 @@ const WorkbenchSidebarSearchBar = forwardRef<HTMLInputElement, WorkbenchSidebarS
           <AppIcon
             name="search"
             size={19}
-            className="text-text-secondary absolute left-2 pointer-events-none"
+            className="text-fg-muted absolute left-2 pointer-events-none"
           />
           <input
             ref={ref}
@@ -45,7 +45,7 @@ const WorkbenchSidebarSearchBar = forwardRef<HTMLInputElement, WorkbenchSidebarS
             value={value}
             onChange={(e) => onChange(e.target.value)}
             placeholder={placeholder}
-            className={`w-full h-8 pl-8 ${hasRightSlot ? 'pr-9' : 'pr-3'} rounded-lg bg-black/5 dark:bg-white/5 border border-transparent focus:border-primary/40 focus:bg-white dark:focus:bg-gray-800 text-text-primary text-body placeholder:text-text-secondary/60 focus:outline-none transition-all ${extraInputClassName ?? ''}`}
+            className={`w-full h-8 pl-8 ${hasRightSlot ? 'pr-9' : 'pr-3'} rounded-lg bg-surface-subtle border border-transparent focus:border-primary/40 focus:bg-surface-solid text-fg-primary text-body placeholder:text-fg-muted/60 focus:outline-none transition-all ${extraInputClassName ?? ''}`}
             {...restInputProps}
           />
           {hasRightSlot && (
@@ -57,7 +57,7 @@ const WorkbenchSidebarSearchBar = forwardRef<HTMLInputElement, WorkbenchSidebarS
                 <button
                   type="button"
                   onClick={onClose}
-                  className="w-5 h-5 flex items-center justify-center rounded-full text-text-secondary hover:text-text-primary hover:bg-black/10 dark:hover:bg-white/10"
+                  className="w-5 h-5 flex items-center justify-center rounded-full text-fg-muted hover:text-fg-primary hover:bg-surface-active"
                   title={closeLabel}
                   aria-label={closeLabel}
                 >

@@ -60,7 +60,7 @@ export default function WorkbenchGridEditMenu({ x, y, items, onClose }: Workbenc
     >
       {items.map((item) => (
         <div key={item.key}>
-          {item.dividerBefore && <div className="my-1 border-t border-black/5 dark:border-white/5 reader-dark:border-white/5" />}
+          {item.dividerBefore && <div className="my-1 border-t border-border-subtle" />}
           <button
             type="button"
             disabled={item.disabled}
@@ -70,11 +70,11 @@ export default function WorkbenchGridEditMenu({ x, y, items, onClose }: Workbenc
             }}
             className={`w-full flex items-center gap-2 px-3 py-1.5 text-left transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
               item.danger
-                ? 'text-rose-500 hover:bg-rose-500/10 dark:text-rose-300 reader-dark:text-rose-300'
-                : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/5 reader-dark:hover:bg-white/5'
+                ? 'text-danger hover:bg-danger/10'
+                : 'text-fg-primary hover:bg-surface-hover'
             }`}
           >
-            {item.icon && <AppIcon name={item.icon} size={17} className={item.danger ? '' : 'text-text-secondary'} />}
+            {item.icon && <AppIcon name={item.icon} size={17} className={item.danger ? '' : 'text-fg-muted'} />}
             <span className="font-medium">{item.label}</span>
           </button>
         </div>

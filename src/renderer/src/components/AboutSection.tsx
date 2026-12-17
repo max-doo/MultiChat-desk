@@ -13,9 +13,9 @@ import type { UpdateState } from '../../../shared/types/update'
 const RELEASES_URL = 'https://github.com/max-doo/MultiChat-desk/releases'
 
 const secondaryActionClass =
-  'flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3 text-label font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary dark:border-white/10 dark:bg-white/5'
+  'flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-subtle px-3 text-label font-medium text-fg-primary transition-colors hover:border-primary/40 hover:text-primary'
 const primaryActionClass =
-  'flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary-fill px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50'
+  'flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary-fill px-4 text-body font-medium text-on-fill transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50'
 
 function statusText(state: UpdateState): string {
   switch (state.phase) {
@@ -118,7 +118,7 @@ export default function AboutSection(): JSX.Element {
     <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl glass-panel p-3">
       <AppIcon name="rocket_launch" size={20} className="text-primary shrink-0" />
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="flex items-center gap-2 truncate text-body font-medium text-text-primary">
+        <span className="flex items-center gap-2 truncate text-body font-medium text-fg-primary">
           检查新版本
           {state.candidate && (
             <span className="whitespace-nowrap rounded-full border border-primary/20 bg-primary-fill/10 px-1.5 py-0.5 text-tiny font-medium text-primary">
@@ -126,7 +126,7 @@ export default function AboutSection(): JSX.Element {
             </span>
           )}
         </span>
-        <span className={`truncate text-caption ${state.phase === 'error' ? 'text-red-500' : 'text-text-secondary'}`}>
+        <span className={`truncate text-caption ${state.phase === 'error' ? 'text-danger' : 'text-fg-muted'}`}>
           当前版本 v{currentVersion || state.currentVersion || '—'} · {statusText(state)}
         </span>
       </div>
@@ -134,7 +134,7 @@ export default function AboutSection(): JSX.Element {
         <button
           type="button"
           onClick={handleOpenReleases}
-          className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-caption text-text-secondary transition-colors hover:text-primary"
+          className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-caption text-fg-muted transition-colors hover:text-primary"
         >
           <span>GitHub Releases</span>
           <AppIcon name="open_in_new" size={12} />

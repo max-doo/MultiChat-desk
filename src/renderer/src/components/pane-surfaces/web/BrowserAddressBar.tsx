@@ -193,8 +193,8 @@ function BrowserAddressBarInner({
     (enabled: boolean): string =>
       `w-7 h-7 rounded-md flex items-center justify-center ${
         enabled
-          ? 'text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10'
-          : 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
+          ? 'text-fg-secondary hover:bg-surface-hover'
+          : 'text-fg-disabled cursor-not-allowed'
       }`,
     []
   )
@@ -203,7 +203,7 @@ function BrowserAddressBarInner({
 
   return (
     <>
-      <div className="h-9 px-2.5 bg-white dark:bg-gray-900 border-b border-black/[0.06] dark:border-white/5 flex items-center gap-1.5 shrink-0">
+      <div className="h-9 px-2.5 bg-surface-solid border-b border-border-subtle flex items-center gap-1.5 shrink-0">
         <button
           type="button"
           onClick={() => {
@@ -252,7 +252,7 @@ function BrowserAddressBarInner({
           </button>
         )}
 
-        <div ref={pillRef} className="group relative flex-1 min-w-0 h-8 rounded-full bg-slate-100 dark:bg-white/[0.06] border border-transparent focus-within:border-primary focus-within:bg-white dark:focus-within:bg-gray-800 flex items-center px-3 gap-1.5 transition-all">
+        <div ref={pillRef} className="group relative flex-1 min-w-0 h-8 rounded-full bg-surface-hover border border-transparent focus-within:border-primary focus-within:bg-surface-solid flex items-center px-3 gap-1.5 transition-all">
           {/* 站点设置入口（P1-1）：当前站点存在已保存权限决定时出现在输入框左侧 */}
           <BrowserSiteInfoButton
             url={activeTab?.url}
@@ -264,7 +264,7 @@ function BrowserAddressBarInner({
             placeholder="输入网址或搜索"
             spellCheck={false}
             {...omnibox.inputProps}
-            className="flex-1 min-w-0 bg-transparent text-body font-mono text-gray-700 dark:text-gray-200 focus:outline-none"
+            className="flex-1 min-w-0 bg-transparent text-body font-mono text-fg-primary focus:outline-none"
           />
           <button
             type="button"
@@ -286,9 +286,9 @@ function BrowserAddressBarInner({
             className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 invisible group-focus-within:visible ${
               activeTab?.url
                 ? copied
-                  ? 'text-emerald-500'
-                  : 'text-gray-500 hover:text-gray-700 hover:bg-black/5 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-white/10'
-                : 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
+                  ? 'text-success'
+                  : 'text-fg-muted hover:text-fg-primary hover:bg-surface-hover'
+                : 'text-fg-disabled cursor-not-allowed'
             }`}
           >
             <AppIcon name={copied ? 'check' : 'content_copy'} size={15} />
@@ -303,7 +303,7 @@ function BrowserAddressBarInner({
               className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 transition-colors ${
                 zoomPopoverOpen
                   ? 'text-primary bg-primary-fill/10'
-                  : 'text-gray-500 hover:text-gray-700 hover:bg-black/5 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200'
+                  : 'text-fg-muted hover:text-fg-primary hover:bg-surface-hover'
               }`}
             >
               <AppIcon name="zoom_in" size={15} />
@@ -342,8 +342,8 @@ function BrowserAddressBarInner({
           title="在系统浏览器中打开"
           className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
             activeTab?.url
-              ? 'text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10'
-              : 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
+              ? 'text-fg-secondary hover:bg-surface-hover'
+              : 'text-fg-disabled cursor-not-allowed'
           }`}
         >
           <AppIcon name="open_in_new" size={16} />
@@ -368,24 +368,24 @@ function BrowserAddressBarInner({
                 type="button"
                 onClick={() => applyZoomStep('out')}
                 title="缩小"
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-secondary hover:bg-surface-hover transition-colors"
               >
                 <AppIcon name="remove" size={17} />
               </button>
-              <span className="flex-1 text-center text-label font-medium text-gray-700 dark:text-gray-200 tabular-nums">
+              <span className="flex-1 text-center text-label font-medium text-fg-primary tabular-nums">
                 {zoomPercentLabel}%
               </span>
               <button
                 type="button"
                 onClick={() => applyZoomStep('in')}
                 title="放大"
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-secondary hover:bg-surface-hover transition-colors"
               >
                 <AppIcon name="add" size={17} />
               </button>
               {showMaximizeInZoomPopover && (
                 <>
-                  <div className="w-px h-5 bg-black/10 dark:bg-white/10 mx-1 shrink-0" aria-hidden="true" />
+                  <div className="w-px h-5 bg-surface-active mx-1 shrink-0" aria-hidden="true" />
                   <button
                     type="button"
                     onClick={() => {
@@ -393,7 +393,7 @@ function BrowserAddressBarInner({
                       onToggleMaximize?.()
                     }}
                     title="全屏显示"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-secondary hover:bg-surface-hover transition-colors"
                   >
                     <AppIcon name={maximizedHere ? 'compress' : 'center_focus_strong'} size={16} />
                   </button>

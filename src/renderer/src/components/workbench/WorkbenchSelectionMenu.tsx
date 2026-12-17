@@ -12,11 +12,11 @@ export interface SelectionMenuActionItem {
 }
 
 export const WORKBENCH_AI_SELECTION_ACTIONS: SelectionMenuActionItem[] = [
-  { action: 'ask', label: '向 AI 提问', icon: 'chat', color: 'text-blue-500' },
-  { action: 'explain', label: '解释此内容', icon: 'psychology', color: 'text-purple-500' },
-  { action: 'polish', label: '语言润色', icon: 'auto_fix_high', color: 'text-emerald-500' },
-  { action: 'summarize', label: '提取关键要点', icon: 'format_list_bulleted', color: 'text-cyan-500' },
-  { action: 'mindmap', label: '生成思维导图', icon: 'diagram_flow_horizontal', color: 'text-indigo-500' }
+  { action: 'ask', label: '向 AI 提问', icon: 'chat', color: 'text-primary' },
+  { action: 'explain', label: '解释此内容', icon: 'psychology', color: 'text-accent-purple' },
+  { action: 'polish', label: '语言润色', icon: 'auto_fix_high', color: 'text-success' },
+  { action: 'summarize', label: '提取关键要点', icon: 'format_list_bulleted', color: 'text-accent-cyan' },
+  { action: 'mindmap', label: '生成思维导图', icon: 'diagram_flow_horizontal', color: 'text-accent-indigo' }
 ]
 
 interface WorkbenchSelectionMenuProps {
@@ -51,17 +51,17 @@ const WorkbenchSelectionMenu = forwardRef<HTMLDivElement, WorkbenchSelectionMenu
             key={item.action}
             type="button"
             onClick={() => onSelectAction(item.action)}
-            className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5 reader-dark:hover:bg-white/5 transition-colors"
+            className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover transition-colors"
           >
             <AppIcon name={item.icon} size={19} className={item.color} />
             <span className="font-medium">{item.label}</span>
           </button>
         ))}
-        <div className="my-1 border-t border-black/5 dark:border-white/5 reader-dark:border-white/5" />
+        <div className="my-1 border-t border-border-subtle" />
         <button
           type="button"
           onClick={onCopy}
-          className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/5 reader-dark:hover:bg-white/5 transition-colors"
+          className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-muted hover:text-fg-primary hover:bg-surface-hover transition-colors"
         >
           <AppIcon name="content_copy" size={19} />
           <span>复制选中文本</span>
@@ -70,7 +70,7 @@ const WorkbenchSelectionMenu = forwardRef<HTMLDivElement, WorkbenchSelectionMenu
           <button
             type="button"
             onClick={onCopyMarkdown}
-            className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/5 reader-dark:hover:bg-white/5 transition-colors"
+            className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-muted hover:text-fg-primary hover:bg-surface-hover transition-colors"
           >
             <AppIcon name="code" size={19} />
             <span>复制 Markdown</span>

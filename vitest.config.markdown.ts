@@ -5,6 +5,7 @@ export default defineConfig({
   test: {
     include: [
       'src/renderer/src/components/workbench/markdown/**/*.test.ts',
+      'src/renderer/src/styles/themeTokens.test.ts',
       'src/renderer/src/utils/diff*.test.ts',
       'src/renderer/src/utils/workbenchLayoutWidth.test.ts',
       'src/main/services/**/*.test.ts'

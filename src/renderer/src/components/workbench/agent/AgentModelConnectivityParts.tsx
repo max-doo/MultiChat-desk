@@ -65,7 +65,7 @@ export function ModelConnectivityStatusBadge({
     return (
       <span
         title={tooltip}
-        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-black/[0.05] px-2 py-0.5 text-tiny font-medium text-text-secondary dark:bg-white/10"
+        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-hover px-2 py-0.5 text-tiny font-medium text-fg-muted"
       >
         <AppIcon name="schedule" size={12} />
         <span>等待中</span>
@@ -94,8 +94,8 @@ export function ModelConnectivityStatusBadge({
         title={tooltip}
         className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-mono text-tiny font-medium ${
           slow
-            ? 'bg-amber-500/10 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300'
-            : 'bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+            ? 'bg-warning/10 text-warning'
+            : 'bg-success/10 text-success'
         }`}
       >
         <AppIcon name="check_circle" size={12} />
@@ -114,7 +114,7 @@ export function ModelConnectivityStatusBadge({
       type="button"
       onClick={onToggleError}
       title={tooltip}
-      className="inline-flex max-w-[180px] shrink-0 items-center gap-1 rounded-full bg-rose-500/10 px-2 py-0.5 text-tiny font-medium text-rose-700 transition-colors hover:bg-rose-500/20 dark:bg-rose-500/20 dark:text-rose-300 dark:hover:bg-rose-500/30"
+      className="inline-flex max-w-[180px] shrink-0 items-center gap-1 rounded-full bg-danger/10 px-2 py-0.5 text-tiny font-medium text-danger transition-colors hover:bg-danger/20"
     >
       <AppIcon name="error" size={12} className="shrink-0" />
       <span className="truncate">{result.errorSummary || '不可用'}</span>
@@ -151,7 +151,7 @@ export function ModelConnectivityErrorDetail({
   }
 
   return (
-    <div className="mb-1.5 ml-8 mt-1 flex items-start justify-between gap-2 rounded-lg border border-rose-200/80 bg-rose-50/75 px-2.5 py-1.5 text-caption text-rose-700 dark:border-rose-500/25 dark:bg-rose-500/10 dark:text-rose-300">
+    <div className="mb-1.5 ml-8 mt-1 flex items-start justify-between gap-2 rounded-lg border border-danger/25 bg-danger/10 px-2.5 py-1.5 text-caption text-danger">
       <div className="min-w-0 flex-1 break-words font-mono">
         {detail}
         {testedAt > 0 && (
@@ -161,7 +161,7 @@ export function ModelConnectivityErrorDetail({
       <button
         type="button"
         onClick={() => void handleCopy()}
-        className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-caption font-medium text-rose-700 transition-colors hover:bg-rose-500/15 dark:text-rose-200"
+        className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-caption font-medium text-danger transition-colors hover:bg-danger/15"
         title="复制错误详情"
       >
         <AppIcon name={copied ? 'check' : 'content_copy'} size={12} />
@@ -201,7 +201,7 @@ export function ConnectivitySummaryBar({
       : 0
 
   return (
-    <div className="space-y-2 rounded-lg border border-white/70 bg-white/55 px-3.5 py-2.5 dark:border-white/10 dark:bg-white/5">
+    <div className="space-y-2 rounded-lg border border-border-subtle bg-surface-panel px-3.5 py-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 text-caption">
           {isRunning && activeRun ? (
@@ -212,20 +212,20 @@ export function ConnectivitySummaryBar({
               </span>
             </span>
           ) : (
-            <span className="font-medium text-text-primary">连通性检测结果</span>
+            <span className="font-medium text-fg-primary">连通性检测结果</span>
           )}
-          <span className="text-text-secondary">·</span>
-          <span className="font-medium text-emerald-600 dark:text-emerald-400">
+          <span className="text-fg-muted">·</span>
+          <span className="font-medium text-success">
             {okCount} 可用
           </span>
-          <span className="text-text-secondary">·</span>
-          <span className="font-medium text-rose-600 dark:text-rose-400">
+          <span className="text-fg-muted">·</span>
+          <span className="font-medium text-danger">
             {errorCount} 不可用
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <div className="inline-flex items-center rounded-lg bg-black/[0.04] p-0.5 dark:bg-white/[0.06]">
+          <div className="inline-flex items-center rounded-lg bg-surface-subtle p-0.5">
             {(
               [
                 { id: 'all', label: '全部' },
@@ -239,8 +239,8 @@ export function ConnectivitySummaryBar({
                 onClick={() => onFilterChange(opt.id)}
                 className={`rounded-md px-2 py-0.5 text-caption font-medium transition-colors ${
                   filter === opt.id
-                    ? 'bg-white text-text-primary shadow-sm dark:bg-white/15'
-                    : 'text-text-secondary hover:text-text-primary'
+                    ? 'bg-surface-elevated text-fg-primary shadow-sm'
+                    : 'text-fg-muted hover:text-fg-primary'
                 }`}
               >
                 {opt.label}
@@ -252,7 +252,7 @@ export function ConnectivitySummaryBar({
             <button
               type="button"
               onClick={onRetryFailed}
-          className="inline-flex h-7 items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/70 px-2 text-caption font-medium text-rose-700 transition-colors hover:bg-rose-100/80 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20"
+          className="inline-flex h-7 items-center gap-1 rounded-lg border border-danger/30 bg-danger/10 px-2 text-caption font-medium text-danger transition-colors hover:bg-danger/15"
               title="重新测试当前所有失败模型"
             >
               <AppIcon name="refresh" size={12} />
@@ -264,7 +264,7 @@ export function ConnectivitySummaryBar({
             <button
               type="button"
               onClick={onClear}
-              className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-caption font-medium text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+              className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-caption font-medium text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary"
               title="清空连通性测试结果"
             >
               <AppIcon name="close" size={12} />
@@ -275,7 +275,7 @@ export function ConnectivitySummaryBar({
       </div>
 
       {isRunning && (
-        <div className="h-1 w-full overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/10">
+        <div className="h-1 w-full overflow-hidden rounded-full bg-surface-hover">
           <div
             className="h-full rounded-full bg-primary-fill transition-all duration-200"
             style={{ width: `${progressPct}%` }}
@@ -333,14 +333,14 @@ export function ConnectivityToolbarControl({
       <button
         type="button"
         onClick={() => onCancel(activeRun.runId)}
-          className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary-fill/10 px-3 text-label font-medium text-primary transition-colors hover:border-rose-300 hover:bg-rose-500/10 hover:text-rose-600 dark:hover:border-rose-400/40 dark:hover:text-rose-400"
+          className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary-fill/10 px-3 text-label font-medium text-primary transition-colors hover:border-danger/40 hover:bg-danger/10 hover:text-danger"
         title="点击停止当前批量连通性测试"
       >
         <AppIcon name="progress_activity" size={14} className="animate-spin" />
         <span>
           测试中 {activeRun.completed}/{activeRun.total}
         </span>
-        <span className="inline-flex items-center gap-0.5 rounded bg-black/5 px-1.5 py-0.5 text-tiny dark:bg-white/10">
+        <span className="inline-flex items-center gap-0.5 rounded bg-surface-hover px-1.5 py-0.5 text-tiny">
           <AppIcon name="stop" size={12} />
           <span>停止</span>
         </span>
@@ -356,7 +356,7 @@ export function ConnectivityToolbarControl({
         type="button"
         disabled={disabledAll}
         onClick={() => setOpen((prev) => !prev)}
-        className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3 text-label font-medium text-text-secondary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-45 dark:border-white/10 dark:bg-white/5"
+        className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-subtle px-3 text-label font-medium text-fg-muted transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-45"
         title="发起真实对话探针，验证模型是否可用及延迟"
       >
         <AppIcon name="bolt" size={14} />
@@ -377,13 +377,13 @@ export function ConnectivityToolbarControl({
               setOpen(false)
               onTestQuick()
             }}
-            className="flex w-full flex-col rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/10"
+            className="flex w-full flex-col rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-surface-hover disabled:opacity-40"
           >
-            <div className="flex items-center justify-between gap-2 text-label font-medium text-text-primary">
+            <div className="flex items-center justify-between gap-2 text-label font-medium text-fg-primary">
               <span>快速检测各供应商</span>
-              <span className="font-mono text-caption text-text-secondary">{quickCount} 个</span>
+              <span className="font-mono text-caption text-fg-muted">{quickCount} 个</span>
             </div>
-            <div className="mt-0.5 text-caption text-text-secondary">
+            <div className="mt-0.5 text-caption text-fg-muted">
               每个已启用供应商测试 1 个代表模型
             </div>
           </button>
@@ -395,13 +395,13 @@ export function ConnectivityToolbarControl({
               setOpen(false)
               onTestFavorites()
             }}
-            className="flex w-full flex-col rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/10"
+            className="flex w-full flex-col rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-surface-hover disabled:opacity-40"
           >
-            <div className="flex items-center justify-between gap-2 text-label font-medium text-text-primary">
+            <div className="flex items-center justify-between gap-2 text-label font-medium text-fg-primary">
               <span>测试默认模型集</span>
-              <span className="font-mono text-caption text-text-secondary">{favoriteCount} 个</span>
+              <span className="font-mono text-caption text-fg-muted">{favoriteCount} 个</span>
             </div>
-            <div className="mt-0.5 text-caption text-text-secondary">
+            <div className="mt-0.5 text-caption text-fg-muted">
               测试已点亮星标的常用模型
             </div>
           </button>
@@ -413,19 +413,19 @@ export function ConnectivityToolbarControl({
               setOpen(false)
               onTestAll()
             }}
-            className="flex w-full flex-col rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/10"
+            className="flex w-full flex-col rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-surface-hover disabled:opacity-40"
           >
-            <div className="flex items-center justify-between gap-2 text-label font-medium text-text-primary">
+            <div className="flex items-center justify-between gap-2 text-label font-medium text-fg-primary">
               <span>测试全部已启用模型</span>
-              <span className="font-mono text-caption text-text-secondary">
+              <span className="font-mono text-caption text-fg-muted">
                 {allEnabledCount} 个
               </span>
             </div>
-            <div className="mt-0.5 text-caption text-text-secondary">
+            <div className="mt-0.5 text-caption text-fg-muted">
               并发探测所有已启用供应商的可用模型
             </div>
             {allEnabledCount > 30 && (
-              <div className="mt-1 text-caption text-amber-600 dark:text-amber-400">
+              <div className="mt-1 text-caption text-warning">
                 模型数量较多，将发送真实探测请求并消耗少量 Token
               </div>
             )}

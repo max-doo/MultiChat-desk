@@ -63,9 +63,9 @@ export function AgentRunControls({
             <div
               onMouseEnter={clearForkToastTimer}
               onMouseLeave={scheduleForkToastDismiss}
-              className="pointer-events-auto absolute top-3 left-1/2 -translate-x-1/2 z-popover max-w-[92%] liquid-glass-menu rounded-full pl-3 pr-2 py-1.5 flex items-center gap-2 text-caption text-text-primary dark:text-gray-100 shadow-float"
+              className="pointer-events-auto absolute top-3 left-1/2 -translate-x-1/2 z-popover max-w-[92%] liquid-glass-menu rounded-full pl-3 pr-2 py-1.5 flex items-center gap-2 text-caption text-fg-primary shadow-float"
             >
-              <span className="w-4 h-4 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <span className="w-4 h-4 rounded-full bg-success/15 text-success flex items-center justify-center shrink-0">
                 <AppIcon name="check" size={12} />
               </span>
               <span className="truncate">已创建并切换至新分支</span>
@@ -76,7 +76,7 @@ export function AgentRunControls({
                     dismissForkToast()
                     handleSelectSession(forkToast.parentSessionId!)
                   }}
-                  className="px-2 py-0.5 rounded-full bg-primary-fill/10 hover:bg-primary-fill/20 text-primary dark:text-blue-300 font-medium transition-colors shrink-0"
+                  className="px-2 py-0.5 rounded-full bg-primary-fill/10 hover:bg-primary-fill/20 text-primary font-medium transition-colors shrink-0"
                 >
                   回原对话
                 </button>
@@ -84,7 +84,7 @@ export function AgentRunControls({
               <button
                 type="button"
                 onClick={dismissForkToast}
-                className="p-0.5 rounded-full text-text-secondary hover:text-text-primary dark:hover:text-gray-200 transition-colors shrink-0"
+                className="p-0.5 rounded-full text-fg-muted hover:text-fg-primary transition-colors shrink-0"
                 aria-label="关闭提示"
               >
                 <AppIcon name="close" size={12} />
@@ -96,25 +96,25 @@ export function AgentRunControls({
           {approvalReturnOrigin &&
             currentSessionId === approvalReturnOrigin.targetSessionId &&
             !(forkToast && forkToast.sessionId === currentSessionId) && (
-              <div className="pointer-events-auto absolute top-3 left-1/2 -translate-x-1/2 z-popover max-w-[92%] liquid-glass-menu rounded-full pl-2.5 pr-1.5 py-1 flex items-center gap-1 text-caption text-text-primary dark:text-gray-100 shadow-float">
+              <div className="pointer-events-auto absolute top-3 left-1/2 -translate-x-1/2 z-popover max-w-[92%] liquid-glass-menu rounded-full pl-2.5 pr-1.5 py-1 flex items-center gap-1 text-caption text-fg-primary shadow-float">
                 <button
                   type="button"
                   onClick={() => void handleReturnFromApproval()}
-                  className="inline-flex items-center gap-1.5 min-w-0 hover:text-primary dark:hover:text-blue-300 transition-colors"
+                  className="inline-flex items-center gap-1.5 min-w-0 hover:text-primary transition-colors"
                   title={`返回「${approvalReturnOrigin.fromTitle}」`}
                 >
-                  <span className="w-4 h-4 rounded-full bg-primary-fill/10 text-primary dark:bg-primary-fill/20 dark:text-blue-300 flex items-center justify-center shrink-0">
+                  <span className="w-4 h-4 rounded-full bg-primary-fill/10 text-primary flex items-center justify-center shrink-0">
                     <AppIcon name="arrow_back" size={12} />
                   </span>
                   <span className="font-medium truncate max-w-[200px]">
                     返回「{approvalReturnOrigin.fromTitle}」
                   </span>
                 </button>
-                <span className="w-px h-3 mx-0.5 bg-gray-300/70 dark:bg-white/15 shrink-0" aria-hidden="true" />
+                <span className="w-px h-3 mx-0.5 bg-border-strong shrink-0" aria-hidden="true" />
                 <button
                   type="button"
                   onClick={() => setApprovalReturnOrigin(null)}
-                  className="p-0.5 rounded-full text-text-secondary hover:text-text-primary dark:hover:text-gray-200 transition-colors shrink-0"
+                  className="p-0.5 rounded-full text-fg-muted hover:text-fg-primary transition-colors shrink-0"
                   aria-label="关闭返回提示"
                 >
                   <AppIcon name="close" size={12} />
@@ -126,10 +126,10 @@ export function AgentRunControls({
           <div className="p-5">
             <div className="mb-4 flex items-center gap-3">
               <AppIcon name="undo" size={20} className="text-primary" />
-              <h3 className="text-title font-semibold text-text-primary">撤回这条提问</h3>
+              <h3 className="text-title font-semibold text-fg-primary">撤回这条提问</h3>
             </div>
 
-            <div className="mb-5 text-body leading-relaxed text-text-secondary">
+            <div className="mb-5 text-body leading-relaxed text-fg-muted">
               {rewindAnalysis && rewindAnalysis.fileCount > 0 ? (
                 rewindAnalysis.alreadyUndone ? (
                   <p>本轮修改的文件已回滚到修改前状态。撤回后回到这条提问之前，原提问会重新填入输入框。</p>
@@ -149,7 +149,7 @@ export function AgentRunControls({
                 <p>将回到这条提问之前的状态，原提问会重新填入输入框供修改后重新发送。本轮没有文件修改。</p>
               )}
               {rewindError && (
-                <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-caption text-rose-600 dark:bg-rose-500/10 dark:text-rose-400">
+                <p className="mt-3 rounded-lg bg-danger/10 px-3 py-2 text-caption text-danger">
                   {rewindError}
                 </p>
               )}
@@ -160,7 +160,7 @@ export function AgentRunControls({
                 type="button"
                 onClick={() => setRewindConfirmOpen(false)}
                 disabled={rewindBusy}
-                className="h-9 rounded-lg border border-black/10 bg-black/[0.04] px-4 text-body font-medium text-text-secondary transition-colors hover:bg-black/[0.08] hover:text-text-primary disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.06] dark:hover:bg-white/[0.12]"
+                className="h-9 rounded-lg border border-border-subtle bg-surface-subtle px-4 text-body font-medium text-fg-muted transition-colors hover:bg-surface-active hover:text-fg-primary disabled:opacity-50"
               >
                 取消
               </button>
@@ -169,7 +169,7 @@ export function AgentRunControls({
                   type="button"
                   onClick={() => void handleRewindConfirm(false)}
                   disabled={rewindBusy}
-                  className="h-9 rounded-lg border border-black/10 px-4 text-body font-medium text-text-primary transition-colors hover:bg-black/[0.06] disabled:opacity-50 dark:border-white/15 dark:hover:bg-white/10"
+                  className="h-9 rounded-lg border border-border-strong px-4 text-body font-medium text-fg-primary transition-colors hover:bg-surface-hover disabled:opacity-50"
                 >
                   保留文件，仅撤回对话
                 </button>
@@ -182,7 +182,7 @@ export function AgentRunControls({
                   )
                 }
                 disabled={rewindBusy}
-                className="h-9 rounded-lg bg-primary-fill px-4 text-body font-medium text-white transition-colors hover:bg-primary-fill/80 disabled:opacity-50"
+                className="h-9 rounded-lg bg-primary-fill px-4 text-body font-medium text-on-fill transition-colors hover:bg-primary-fill/80 disabled:opacity-50"
               >
                 {rewindBusy
                   ? '正在撤回…'

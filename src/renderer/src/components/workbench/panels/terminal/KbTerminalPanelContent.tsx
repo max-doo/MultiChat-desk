@@ -70,7 +70,7 @@ function KbTerminalPanelContentInner({ panelId, headerLeading, headerActions }: 
           headerActions={headerActions}
         />
       ) : (
-        <div className="flex-1 min-h-0 bg-[#141414]" />
+        <div className="flex-1 min-h-0 bg-terminal-canvas" />
       )}
     </TerminalHostProvider>
   )

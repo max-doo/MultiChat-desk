@@ -187,7 +187,7 @@ function SnapLayoutGroupPreview({
             className={`absolute rounded-[2px] border transition-colors duration-75 ${
               isHovered
                 ? 'bg-primary-fill/85 border-primary'
-                : 'bg-black/[0.18] dark:bg-white/[0.22] border-black/[0.28] dark:border-white/[0.35] hover:bg-black/[0.3] dark:hover:bg-white/[0.35]'
+                : 'bg-surface-subtle border-border-strong hover:bg-surface-active'
             }`}
             style={{
               left: `calc(${zone.x * 100}% + 1px)`,
@@ -208,7 +208,7 @@ function SnapLayoutsFlyout({ onPick }: { onPick: (zone: SnapZoneRect) => void })
       {/* 固定宽度：absolute 容器的 shrink-to-fit 受 46px 按钮宽约束，
           grid fr 列会被压缩，必须显式给定宽度
           （3×72 预览 + 2×8 列间距 + 2×8 内边距 + 2×1 边框 = 250px）。 */}
-      <div className="glass-panel-heavy rounded-xl shadow-xl border border-white/60 dark:border-white/10 p-2 flex flex-wrap w-[250px] gap-2">
+      <div className="glass-panel-heavy rounded-xl shadow-xl border border-border-subtle p-2 flex flex-wrap w-[250px] gap-2">
         {SNAP_LAYOUT_GROUPS.map((group) => (
           <SnapLayoutGroupPreview key={group.id} group={group} onPick={onPick} />
         ))}
@@ -232,8 +232,8 @@ function WorkbenchPaneToggles(): JSX.Element {
   const tone = (active: boolean): string =>
     `w-7 h-7 flex items-center justify-center rounded-lg transition-all duration-200 no-drag ${
       active
-        ? 'text-primary bg-primary-fill/10 hover:bg-primary-fill/15 dark:bg-primary-fill/20 dark:hover:bg-primary-fill/25'
-        : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
+        ? 'text-primary bg-primary-fill/10 hover:bg-primary-fill/15'
+        : 'text-fg-muted hover:text-fg-primary hover:bg-surface-hover'
     }`
   return (
     <button
@@ -271,8 +271,7 @@ function UpdateBadge({
   let icon: 'arrow_upward' | 'download' | 'refresh' | 'check' | 'warning' = 'arrow_upward'
   let label = '更新'
   let title = '发现新版本，查看更新'
-  let toneClass =
-    'border-red-200 bg-red-50 text-red-500 hover:bg-red-100 dark:border-white/10 dark:bg-red-500/15 dark:text-red-300 dark:hover:bg-red-500/25'
+  let toneClass = 'border-danger/30 bg-danger/10 text-danger hover:bg-danger/15'
   let disabled = false
 
   switch (state.phase) {
@@ -280,45 +279,39 @@ function UpdateBadge({
       icon = 'download'
       label = percent === null ? '下载中' : `${percent}%`
       title = '正在下载更新，查看进度'
-      toneClass =
-        'border-blue-200 bg-blue-50 text-primary hover:bg-blue-100 dark:border-white/10 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25'
+      toneClass = 'border-info/30 bg-info/10 text-primary hover:bg-info/15'
       break
     case 'verifying':
       icon = 'refresh'
       label = '校验中'
       title = '正在校验更新包，查看进度'
-      toneClass =
-        'border-blue-200 bg-blue-50 text-primary hover:bg-blue-100 dark:border-white/10 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25'
+      toneClass = 'border-info/30 bg-info/10 text-primary hover:bg-info/15'
       break
     case 'readyToInstall':
     case 'preparingQuit':
       icon = 'check'
       label = '待安装'
       title = '更新已就绪，查看详情'
-      toneClass =
-        'border-blue-200 bg-blue-50 text-primary hover:bg-blue-100 dark:border-white/10 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25'
+      toneClass = 'border-info/30 bg-info/10 text-primary hover:bg-info/15'
       break
     case 'installing':
       icon = 'refresh'
       label = '安装中'
       title = '正在启动安装程序'
-      toneClass =
-        'border-blue-200 bg-blue-50 text-primary dark:border-white/10 dark:bg-blue-500/15 dark:text-blue-300'
+      toneClass = 'border-info/30 bg-info/10 text-primary'
       disabled = true
       break
     case 'openingDmg':
       icon = 'refresh'
       label = '打开中'
       title = '正在打开 DMG'
-      toneClass =
-        'border-blue-200 bg-blue-50 text-primary hover:bg-blue-100 dark:border-white/10 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25'
+      toneClass = 'border-info/30 bg-info/10 text-primary hover:bg-info/15'
       break
     case 'dmgReady':
       icon = 'download'
       label = '已下载'
       title = 'DMG 已下载，查看详情'
-      toneClass =
-        'border-blue-200 bg-blue-50 text-primary hover:bg-blue-100 dark:border-white/10 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25'
+      toneClass = 'border-info/30 bg-info/10 text-primary hover:bg-info/15'
       break
     case 'error':
     case 'unavailable':
@@ -349,7 +342,7 @@ function UpdateBadge({
           title="隐藏 3 天"
           aria-label="隐藏更新提醒 3 天"
           onClick={onDismiss}
-          className="no-drag absolute right-0 -top-1.5 z-10 flex h-4 w-4 items-center justify-center rounded-full border border-black/10 bg-white/60 text-text-secondary transition-colors hover:bg-white/90 hover:text-text-primary focus-visible:bg-white/90 focus-visible:text-text-primary dark:border-white/15 dark:bg-neutral-700/60 dark:text-gray-300 dark:hover:bg-neutral-600/90 dark:hover:text-gray-100 dark:focus-visible:bg-neutral-600/90 dark:focus-visible:text-gray-100"
+          className="no-drag absolute right-0 -top-1.5 z-10 flex h-4 w-4 items-center justify-center rounded-full border border-border-strong bg-surface-elevated text-fg-muted transition-colors hover:bg-surface-active hover:text-fg-primary focus-visible:bg-surface-active focus-visible:text-fg-primary"
         >
           <AppIcon name="close" size={12} />
         </button>
@@ -374,7 +367,7 @@ function UpdateBadgeHiddenToast({
     <div
       role="status"
       aria-live="polite"
-      className="notification-popup fixed bottom-6 left-1/2 z-popover flex -translate-x-1/2 items-center gap-3 rounded-xl border border-black/10 bg-white/95 px-4 py-2.5 text-label text-text-primary shadow-float backdrop-blur-md dark:border-white/10 dark:bg-neutral-800/95 dark:text-gray-100"
+      className="notification-popup fixed bottom-6 left-1/2 z-popover flex -translate-x-1/2 items-center gap-3 rounded-xl border border-border-subtle bg-surface-panel px-4 py-2.5 text-label text-fg-primary shadow-float backdrop-blur-md"
     >
       <AppIcon name="info" size={16} className="shrink-0 text-primary" />
       <span>已隐藏更新提醒 3 天</span>
@@ -749,8 +742,8 @@ function Layout({ children }: LayoutProps): JSX.Element {
         onClick={() => (currentPage === 'settings' ? closeSettings() : openSettings())}
         className={`relative h-7 ${compact ? 'w-7 px-0' : 'px-2 gap-1'} flex items-center justify-center rounded-lg transition-all duration-200 ${
           currentPage === 'settings'
-            ? 'text-primary bg-white/75 dark:bg-white/10 shadow-xs'
-            : 'text-text-secondary hover:text-primary hover:bg-white/60 dark:hover:bg-white/10'
+            ? 'text-primary bg-surface-panel shadow-xs'
+            : 'text-fg-muted hover:text-primary hover:bg-surface-hover'
         }`}
         title={currentPage === 'settings' ? '返回' : '设置'}
         aria-label={currentPage === 'settings' ? '返回' : '设置'}
@@ -761,7 +754,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
       <button
         type="button"
         onClick={() => setHistoryOpen(true)}
-        className={`h-7 ${compact ? 'w-7 px-0' : 'px-2 gap-1'} flex items-center justify-center text-text-secondary hover:text-primary hover:bg-white/60 dark:hover:bg-white/10 rounded-lg transition-all duration-200`}
+        className={`h-7 ${compact ? 'w-7 px-0' : 'px-2 gap-1'} flex items-center justify-center text-fg-muted hover:text-primary hover:bg-surface-hover rounded-lg transition-all duration-200`}
         title="历史记录"
         aria-label="历史记录"
       >
@@ -775,7 +768,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
     <button
       type="button"
       onClick={closeSettings}
-      className="no-drag -ml-1.5 flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-body font-medium text-text-primary transition-all duration-200 hover:bg-white/75 hover:text-primary dark:hover:bg-white/10"
+      className="no-drag -ml-1.5 flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-body font-medium text-fg-primary transition-all duration-200 hover:bg-surface-panel hover:text-primary"
       title={settingsReturnPage === 'summary' ? '返回总结页' : '返回主页'}
     >
       <AppIcon name="arrow_back" size={18} />
@@ -786,7 +779,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
   const modeSwitcher = (
     <div
       ref={modeSwitcherRef}
-      className={`flex items-center p-0.5 bg-gray-200/60 dark:bg-gray-700/60 rounded-lg text-xs gap-0.5 no-drag shrink-0 ${debateState.phase === 'running' || debateState.phase === 'paused' ? 'opacity-50 pointer-events-none' : ''}`}
+      className={`flex items-center p-0.5 bg-surface-subtle rounded-lg text-xs gap-0.5 no-drag shrink-0 ${debateState.phase === 'running' || debateState.phase === 'paused' ? 'opacity-50 pointer-events-none' : ''}`}
     >
       {visibleProductModes.map(mode => {
         const meta = PRODUCT_MODE_LABELS[mode]
@@ -800,8 +793,8 @@ function Layout({ children }: LayoutProps): JSX.Element {
             onClick={() => void handleProductModeChange(item.key as ProductMode)}
             className={`px-2.5 py-1 rounded-md font-medium whitespace-nowrap transition-all duration-200 ${
               productMode === item.key
-                ? 'bg-white dark:bg-gray-800 text-primary shadow-xs'
-                : 'text-text-secondary hover:text-text-primary hover:bg-white/30 dark:hover:bg-white/10'
+                ? 'bg-surface-solid text-primary shadow-xs'
+                : 'text-fg-muted hover:text-fg-primary hover:bg-surface-hover'
             }`}
           >
             {item.label}
@@ -818,7 +811,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
         aria-label="最小化窗口"
         title="最小化"
         onClick={() => window.api.minimizeWindow()}
-      className="flex h-full w-[46px] items-center justify-center text-[#202020] transition-colors duration-100 hover:bg-black/[0.05] active:bg-black/[0.08] dark:text-[#e5e5e5] dark:hover:bg-white/[0.06] dark:active:bg-white/10"
+      className="flex h-full w-[46px] items-center justify-center text-fg-primary transition-colors duration-100 hover:bg-surface-hover active:bg-surface-active"
       >
         <WindowsCaptionIcon name="minimize" />
       </button>
@@ -832,7 +825,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
           aria-label={isWindowMaximized ? '还原窗口' : '最大化窗口'}
           title={isWindowMaximized ? '还原' : '最大化'}
           onClick={() => window.api.maximizeWindow()}
-      className="flex h-full w-[46px] items-center justify-center text-[#202020] transition-colors duration-100 hover:bg-black/[0.05] active:bg-black/[0.08] dark:text-[#e5e5e5] dark:hover:bg-white/[0.06] dark:active:bg-white/10"
+      className="flex h-full w-[46px] items-center justify-center text-fg-primary transition-colors duration-100 hover:bg-surface-hover active:bg-surface-active"
         >
           <WindowsCaptionIcon name={isWindowMaximized ? 'restore' : 'maximize'} />
         </button>
@@ -843,7 +836,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
         aria-label="关闭窗口"
         title="关闭"
         onClick={() => window.api.closeWindow()}
-        className="flex h-full w-[46px] items-center justify-center text-[#202020] transition-colors duration-100 hover:bg-[#c42b1c] hover:text-white active:bg-[#a52a1e] dark:text-[#e5e5e5]"
+        className="flex h-full w-[46px] items-center justify-center text-fg-primary transition-colors duration-100 hover:bg-danger-fill hover:text-on-fill active:bg-danger-fill/90"
       >
         <WindowsCaptionIcon name="close" />
       </button>
@@ -896,7 +889,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
                   <button
                     type="button"
                     onClick={toggleLeftCollapse}
-                    className="no-drag w-7 h-7 shrink-0 flex items-center justify-center rounded-lg text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                    className="no-drag w-7 h-7 shrink-0 flex items-center justify-center rounded-lg text-fg-muted hover:text-fg-primary hover:bg-surface-hover transition-colors"
                     title="收起侧边栏"
                     aria-label="收起侧边栏"
                   >
@@ -908,7 +901,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
                   className="group relative w-[10px] -ml-[5px] h-full cursor-col-resize z-dropdown select-none shrink-0 no-drag"
                   title="拖拽调整左栏宽度"
                 >
-                  <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[4px] group-hover:bg-blue-500/40 transition-colors" />
+                  <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[4px] group-hover:bg-primary/40 transition-colors" />
                 </div>
               </>
             ) : (
@@ -922,13 +915,13 @@ function Layout({ children }: LayoutProps): JSX.Element {
                 <button
                   type="button"
                   onClick={toggleLeftCollapse}
-                  className="no-drag w-7 h-7 shrink-0 flex items-center justify-center rounded-lg text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                  className="no-drag w-7 h-7 shrink-0 flex items-center justify-center rounded-lg text-fg-muted hover:text-fg-primary hover:bg-surface-hover transition-colors"
                   title="展开侧边栏"
                   aria-label="展开侧边栏"
                 >
                   <AppIcon name="left_panel_open" size={16} />
                 </button>
-                <div className="w-px h-4 bg-black/10 dark:bg-white/10 ml-0.5 shrink-0" />
+                <div className="w-px h-4 bg-surface-active ml-0.5 shrink-0" />
               </div>
             )}
 
@@ -944,7 +937,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
                   className="group relative w-[10px] -mr-[5px] h-full cursor-col-resize z-dropdown select-none shrink-0 no-drag"
                   title="拖拽调整侧边栏宽度"
                 >
-                  <div className="absolute inset-y-0 right-0 w-[4px] group-hover:bg-blue-500/40 transition-colors" />
+                  <div className="absolute inset-y-0 right-0 w-[4px] group-hover:bg-primary/40 transition-colors" />
                 </div>
                 <div
                   className={`h-full shrink-0 flex items-center gap-1 pl-2 drag-region ${
@@ -1021,8 +1014,8 @@ function Layout({ children }: LayoutProps): JSX.Element {
                           resetPaneRatios()
                         }}
                         className={`w-8 h-[22px] flex flex-col items-center justify-center rounded-full transition-all duration-200 border ${displayMode === mode
-                            ? 'bg-blue-50/80 text-primary border-blue-200 shadow-sm dark:border-blue-400/30 dark:bg-blue-500/15 dark:text-blue-300'
-                            : isDisabled ? 'opacity-30 cursor-not-allowed border-transparent text-text-secondary' : 'border-transparent text-text-secondary hover:text-primary hover:bg-white/50 dark:hover:bg-white/10'
+                            ? 'bg-info/10 text-primary border-info/30 shadow-sm'
+                            : isDisabled ? 'opacity-30 cursor-not-allowed border-transparent text-fg-muted' : 'border-transparent text-fg-muted hover:text-primary hover:bg-surface-hover'
                           }`}
                       >
                         <div className={`w-[18px] h-2.5 border-[1.5px] border-current rounded-[2px] ${mode === 'four' ? 'grid grid-cols-2 grid-rows-2' : mode === 'two' ? 'flex' : mode === 'three' ? 'flex' : ''}`}>

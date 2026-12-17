@@ -334,7 +334,7 @@ function WikiMenuBody(props: {
       className="md-solid-menu workbench-wiki-typeahead min-w-[280px] max-w-[360px] max-h-[300px] overflow-y-auto rounded-xl p-1.5 space-y-0.5 select-none context-menu-animate"
     >
       {props.items.length === 0 ? (
-        <div className="py-6 text-center text-label text-text-secondary">未找到匹配文件</div>
+        <div className="py-6 text-center text-label text-fg-muted">未找到匹配文件</div>
       ) : (
         props.items.map((item, index) => {
           const active = index === props.selectedIndex
@@ -349,7 +349,7 @@ function WikiMenuBody(props: {
               className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
                 active
                   ? 'bg-primary-fill/10 text-primary'
-                  : 'text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10'
+                  : 'text-fg-primary hover:bg-surface-hover'
               }`}
             >
               <WorkbenchDocumentIcon node={item.file} size={15} className="w-[15px] h-[15px]" />
@@ -357,7 +357,7 @@ function WikiMenuBody(props: {
                 <div className={`text-label truncate ${active ? 'font-medium' : ''}`}>
                   {item.file.name}
                 </div>
-                <div className="text-caption text-text-secondary truncate font-mono">
+                <div className="text-caption text-fg-muted truncate font-mono">
                   {getParentRelativeDir(item.file.path)}
                 </div>
               </div>

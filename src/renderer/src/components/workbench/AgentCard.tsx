@@ -836,7 +836,7 @@ function AgentCard({
 
   return (
     <div
-      className="flex flex-col h-full bg-white dark:bg-gray-900 overflow-hidden"
+      className="flex flex-col h-full bg-surface-solid overflow-hidden"
       onDragOver={(e) => {
         // markdown 块拖拽放行（其余拖拽不干预，保持各子区域原有行为）。
         if (e.dataTransfer && Array.from(e.dataTransfer.types).includes(MC_MARKDOWN_BLOCK_MIME)) {
@@ -876,7 +876,7 @@ function AgentCard({
           }
           className={`agent-card-header ${
             kbCompactHeader ? 'agent-card-header--compact' : 'agent-card-header--regular'
-          } ${hasSessionContext ? 'agent-card-header--with-session' : ''} relative border-b border-gray-200/60 dark:border-white/10 bg-white dark:bg-gray-900 ${
+          } ${hasSessionContext ? 'agent-card-header--with-session' : ''} relative border-b border-border-subtle bg-surface-solid ${
             onHeaderPointerDown ? 'cursor-grab active:cursor-grabbing select-none' : ''
           }`}
         >
@@ -886,7 +886,7 @@ function AgentCard({
               {hideModelSwitcher ? (
                 <div className={`flex items-center gap-2 px-2 py-1 ${kbCompactHeader ? '' : '-ml-2'} pointer-events-none`}>
                   <img src={agentAvatar} alt="Agent" className="w-6 h-6 shrink-0" />
-                  <h2 className="text-body-lg font-semibold text-text-primary">Agent</h2>
+                  <h2 className="text-body-lg font-semibold text-fg-primary">Agent</h2>
                 </div>
               ) : (
                 <CustomDropdown
@@ -900,11 +900,11 @@ function AgentCard({
                   placeholder="Agent"
                   className="relative"
                   dropdownWidth="w-48"
-                  buttonClassName={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 ${kbCompactHeader ? '' : '-ml-2'} transition-colors ${isRunning ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-100 dark:hover:bg-gray-800'}`}
+                  buttonClassName={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 ${kbCompactHeader ? '' : '-ml-2'} transition-colors ${isRunning ? 'opacity-50 cursor-not-allowed' : 'hover:bg-surface-hover'}`}
                   renderButton={(): JSX.Element => (
                     <div className="flex items-center gap-2">
                       <img src={agentAvatar} alt="Agent" className="w-6 h-6 shrink-0" />
-                      <h2 className="text-body-lg font-semibold text-text-primary">Agent</h2>
+                      <h2 className="text-body-lg font-semibold text-fg-primary">Agent</h2>
                     </div>
                   )}
                   renderOption={(option, _isSelected, onSelect): JSX.Element => {
@@ -916,7 +916,7 @@ function AgentCard({
                       <button
                         type="button"
                         onClick={onSelect}
-                        className="w-full flex items-center justify-between gap-3 px-3 py-2 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors text-left"
+                        className="w-full flex items-center justify-between gap-3 px-3 py-2 hover:bg-surface-hover transition-colors text-left"
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           {option.logo ? (
@@ -928,14 +928,14 @@ function AgentCard({
                           ) : isLocalAgent ? (
                             <img src={agentAvatar} alt="Agent" className="w-5 h-5 shrink-0" />
                           ) : null}
-                          <span className="text-text-primary text-body truncate">{option.label}</span>
+                          <span className="text-fg-primary text-body truncate">{option.label}</span>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           {hasDeepResearch && (
-                            <AppIcon name="biotech" size={16} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors" title="深度研究" />
+                            <AppIcon name="biotech" size={16} className="text-fg-muted hover:text-fg-secondary transition-colors" title="深度研究" />
                           )}
                           {hasImageGen && (
-                            <AppIcon name="image" size={16} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors" title="AI 生图" />
+                            <AppIcon name="image" size={16} className="text-fg-muted hover:text-fg-secondary transition-colors" title="AI 生图" />
                           )}
                         </div>
                       </button>
@@ -958,9 +958,9 @@ function AgentCard({
                       handleSelectSession(effectiveForkOrigin.parentSessionId)
                     }
                   }}
-                  className={`shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-blue-50 dark:bg-primary-fill/20 text-primary dark:text-blue-300 text-tiny font-semibold border border-blue-200/70 dark:border-primary/30 transition-colors ${
+                  className={`shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-primary-fill/10 text-primary text-tiny font-semibold border border-primary/30 transition-colors ${
                     canJumpToParent
-                      ? 'hover:bg-blue-100 dark:hover:bg-primary-fill/30 cursor-pointer'
+                      ? 'hover:bg-primary-fill/15 cursor-pointer'
                       : 'cursor-default opacity-80'
                   }`}
                   title={
@@ -981,7 +981,7 @@ function AgentCard({
                       setRenameTarget({ id: currentSessionId, title: currentSessionTitle })
                     }
                   }}
-                  className="group/title min-w-0 max-w-full inline-flex items-center justify-center gap-1 rounded px-1 py-0.5 text-label text-text-secondary transition-colors hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary"
+                  className="group/title min-w-0 max-w-full inline-flex items-center justify-center gap-1 rounded px-1 py-0.5 text-label text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary"
                   title={`修改标题：${currentSessionTitle}`}
                   aria-label={`修改标题：${currentSessionTitle}`}
                   {...(onHeaderPointerDown || onHeaderDoubleClick
@@ -992,7 +992,7 @@ function AgentCard({
                   <AppIcon
                     name="edit"
                     size={12}
-                    className="shrink-0 text-text-secondary opacity-0 transition-opacity group-hover/title:opacity-100 group-focus-visible/title:opacity-100"
+                    className="shrink-0 text-fg-muted opacity-0 transition-opacity group-hover/title:opacity-100 group-focus-visible/title:opacity-100"
                   />
                 </button>
               )}
@@ -1003,7 +1003,7 @@ function AgentCard({
             <button
               type="button"
               onClick={handleNewSession}
-              className="w-7 h-7 rounded-full flex items-center justify-center text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-all duration-200"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-fg-muted hover:text-fg-primary hover:bg-surface-hover transition-all duration-200"
               title="新建会话"
               aria-label="新建会话"
             >
@@ -1058,7 +1058,7 @@ function AgentCard({
           {/* 失效工作区回看提示：cwd 已失效的会话恢复后，新消息会在当前工作区开新会话 */}
           {foreignReview && (
             <div className="px-5 pt-2 shrink-0">
-              <div className="text-caption text-text-secondary bg-gray-50 border border-gray-200/60 rounded-lg px-3 py-1.5 dark:bg-white/5 dark:border-white/10">
+              <div className="text-caption text-fg-muted bg-surface-subtle border border-border-subtle rounded-lg px-3 py-1.5">
                 回看已失效工作区的对话 · 新消息将在当前工作区开始新对话
               </div>
             </div>
@@ -1109,22 +1109,22 @@ function AgentCard({
                     <img src={agentAvatar} alt="Agent" className="w-12 h-12 avatar-breathing select-none" />
                   </div>
 
-                  <h3 className="font-semibold text-text-primary text-title tracking-tight mb-2">
+                  <h3 className="font-semibold text-fg-primary text-title tracking-tight mb-2">
                     今天想梳理或写点什么？
                   </h3>
 
                   {workspacePath ? (
                     <div
-                      className="inline-flex items-center gap-1.5 text-caption text-text-secondary bg-gray-100 dark:bg-gray-800 hover:bg-gray-200/80 dark:hover:bg-gray-700 px-3 py-1 rounded-full border border-gray-200/60 dark:border-white/10 transition-colors mb-6 cursor-default"
+                      className="inline-flex items-center gap-1.5 text-caption text-fg-muted bg-surface-subtle hover:bg-surface-hover px-3 py-1 rounded-full border border-border-subtle transition-colors mb-6 cursor-default"
                       title={workspacePath}
                     >
                       <AppIcon name="folder_open" size={14} className="text-primary/80 shrink-0" />
-                      <span className="font-medium text-text-primary truncate max-w-[200px]">
+                      <span className="font-medium text-fg-primary truncate max-w-[200px]">
                         {vaultName}
                       </span>
                     </div>
                   ) : (
-                    <p className="text-body text-text-secondary mb-6">
+                    <p className="text-body text-fg-muted mb-6">
                       在左侧工作台打开文件夹以启用知识库
                     </p>
                   )}
@@ -1136,15 +1136,15 @@ function AgentCard({
                         type="button"
                         disabled={!workspacePath}
                         onClick={() => handleFillPrompt(item.prompt)}
-                        className="group flex flex-col items-start p-3.5 rounded-xl border border-gray-200/80 dark:border-white/10 bg-white dark:bg-gray-800/80 hover:border-primary/40 hover:shadow-sm hover:-translate-y-0.5 transition-all text-left disabled:opacity-40 disabled:cursor-not-allowed"
+                        className="group flex flex-col items-start p-3.5 rounded-xl border border-border-subtle bg-surface-solid/80 hover:border-primary/40 hover:shadow-sm hover:-translate-y-0.5 transition-all text-left disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <div className="flex items-center justify-between w-full mb-2.5">
-                          <div className="w-7 h-7 rounded-lg bg-gray-50 dark:bg-gray-700/60 border border-gray-200/60 dark:border-white/10 flex items-center justify-center text-text-secondary group-hover:text-primary group-hover:bg-blue-50/80 dark:group-hover:bg-primary-fill/15 transition-colors shadow-sm">
+                          <div className="w-7 h-7 rounded-lg bg-surface-elevated border border-border-subtle flex items-center justify-center text-fg-muted group-hover:text-primary group-hover:bg-primary-fill/10 transition-colors shadow-sm">
                             <AppIcon name={item.icon} size={16} />
                           </div>
-                          <AppIcon name="arrow_outward" size={14} className="text-gray-300 dark:text-gray-600 opacity-0 group-hover:opacity-100 group-hover:text-primary transition-all -translate-x-0.5 group-hover:translate-x-0" />
+                          <AppIcon name="arrow_outward" size={14} className="text-fg-disabled opacity-0 group-hover:opacity-100 group-hover:text-primary transition-all -translate-x-0.5 group-hover:translate-x-0" />
                         </div>
-                        <span className="text-body font-medium text-text-primary group-hover:text-primary transition-colors leading-snug">
+                        <span className="text-body font-medium text-fg-primary group-hover:text-primary transition-colors leading-snug">
                           {item.label}
                         </span>
                       </button>

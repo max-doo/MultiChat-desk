@@ -226,7 +226,7 @@ function TaskModePanel({ showNotification }: TaskModePanelProps): JSX.Element {
   }
 
   return (
-    <div className="relative flex-grow min-w-0 flex items-center gap-4 p-3 rounded-[24px] glass-panel-heavy shadow-float focus-within:border-gray-200 focus-within:ring-1 focus-within:ring-gray-200 dark:focus-within:border-white/15 dark:focus-within:ring-white/10" style={{ height: '96px', boxSizing: 'border-box' }}>
+    <div className="relative flex-grow min-w-0 flex items-center gap-4 p-3 rounded-[24px] glass-panel-heavy shadow-float focus-within:border-border-subtle focus-within:ring-1 focus-within:ring-border-subtle" style={{ height: '96px', boxSizing: 'border-box' }}>
       {(isSplit || isInserted) && <SubtaskList subtasks={taskState.subtasks} collapsed={taskState.collapsed} />}
 
       <textarea
@@ -247,7 +247,7 @@ function TaskModePanel({ showNotification }: TaskModePanelProps): JSX.Element {
         }}
         readOnly={isSplit || isInserted || isSending}
         placeholder="输入总目标，点击拆解自动分配子任务…"
-        className="flex-grow bg-transparent border-0 focus:ring-0 focus:outline-none text-text-primary placeholder-text-secondary p-0 resize-none disabled:cursor-not-allowed"
+        className="flex-grow bg-transparent border-0 focus:ring-0 focus:outline-none text-fg-primary placeholder-text-secondary p-0 resize-none disabled:cursor-not-allowed"
         style={{ lineHeight: '24px', height: '72px', overflowY: 'auto' }}
       />
 
@@ -260,23 +260,23 @@ function TaskModePanel({ showNotification }: TaskModePanelProps): JSX.Element {
           dropdownWidth="w-44"
           className="relative"
           hideArrow
-          buttonClassName="flex items-center gap-2 rounded-lg px-2.5 py-2 transition-colors hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-white/10"
+          buttonClassName="flex items-center gap-2 rounded-lg px-2.5 py-2 transition-colors hover:bg-surface-hover disabled:opacity-50"
           renderButton={() => (
             <>
               {platformModel?.logo
                 ? <img alt={`${platformModel.name} logo`} className="w-6 h-6" src={platformModel.logo} />
-                : <AppIcon name="smart_toy" size={20} className="text-text-secondary" />}
-              <span className="text-sm font-medium text-text-secondary">{platformModel?.name || '拆解平台'}</span>
+                : <AppIcon name="smart_toy" size={20} className="text-fg-muted" />}
+              <span className="text-sm font-medium text-fg-muted">{platformModel?.name || '拆解平台'}</span>
             </>
           )}
           renderOption={(option, _isSelected, onSelect) => {
             const model = models.find(m => m.id === option.value)
             return (
-              <button type="button" onClick={onSelect} className="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors text-left">
+              <button type="button" onClick={onSelect} className="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-surface-hover transition-colors text-left">
                 {model?.logo || option.logo
                   ? <img alt={model?.name || option.label} className="w-[18px] h-[18px]" src={model?.logo || option.logo} />
-                  : <AppIcon name="smart_toy" size={16} className="text-text-secondary" />}
-                <span className="text-text-primary text-sm">{option.label}</span>
+                  : <AppIcon name="smart_toy" size={16} className="text-fg-muted" />}
+                <span className="text-fg-primary text-sm">{option.label}</span>
               </button>
             )
           }}
@@ -292,12 +292,12 @@ function TaskModePanel({ showNotification }: TaskModePanelProps): JSX.Element {
           </button>
         )}
         {splitting && (
-          <button onClick={() => void cancel()} className="text-xs text-text-secondary hover:text-primary whitespace-nowrap">取消</button>
+          <button onClick={() => void cancel()} className="text-xs text-fg-muted hover:text-primary whitespace-nowrap">取消</button>
         )}
         {(isSplit || isInserted) && !isSending && (
           <button
             onClick={handleCancel}
-            className="px-3 py-1.5 rounded-xl bg-gray-200 text-gray-600 hover:bg-gray-300 text-sm dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/15"
+            className="px-3 py-1.5 rounded-xl bg-surface-active text-fg-secondary hover:bg-surface-active text-sm"
           >
             取消
           </button>
@@ -309,10 +309,10 @@ function TaskModePanel({ showNotification }: TaskModePanelProps): JSX.Element {
             isLoading || isSending ? 'w-12' : 'px-4'
           } ${
             isSplit || isInserted
-              ? 'bg-primary-fill text-white hover:opacity-90'
+              ? 'bg-primary-fill text-on-fill hover:opacity-90'
               : taskState.query.trim()
-                ? 'bg-primary-fill text-white hover:opacity-90'
-                : 'bg-gray-100 hover:bg-gray-200 text-text-secondary dark:bg-white/10 dark:hover:bg-white/15'
+                ? 'bg-primary-fill text-on-fill hover:opacity-90'
+                : 'bg-surface-hover hover:bg-surface-active text-fg-muted'
           }`}
           title={isSplit ? '注入子任务到各槽位' : isInserted ? '确认发送已注入的子任务' : '拆解总目标'}
         >

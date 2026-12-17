@@ -81,7 +81,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
   const markdownBackgroundTheme = useWorkbenchStore((s) => s.markdownBackgroundTheme)
   const setMarkdownBackgroundTheme = useWorkbenchStore((s) => s.setMarkdownBackgroundTheme)
   const appTheme = useAppearanceStore((s) => s.resolvedTheme)
-  const isDark = resolveReaderTheme(markdownBackgroundTheme, appTheme).mode === 'dark'
+  const readerTheme = resolveReaderTheme(markdownBackgroundTheme, appTheme)
   const activeFileSize = useWorkbenchStore((s) => s.activeFileSize)
   const largeDocument = (activeFileSize ?? 0) > WYSIWYG_HARD_LIMIT_BYTES
 
@@ -317,25 +317,21 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
     `w-full text-left px-3 py-1.5 flex items-center gap-2 transition-colors ${
       active
         ? 'bg-primary-fill/10 text-primary font-medium'
-        : 'text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/5'
+        : 'text-fg-primary hover:bg-surface-subtle'
     }`
 
   const iconBtnClass = (active: boolean) =>
     `w-8 h-8 flex items-center justify-center rounded-md transition-colors ${
       active
         ? 'bg-primary-fill/15 text-primary'
-        : 'text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10'
+        : 'text-fg-primary hover:bg-surface-hover'
     }`
 
   return (
     <>
       <div
-        data-reader-toolbar={isDark ? 'dark' : 'light'}
-        className={`h-12 px-3 backdrop-blur-md border-b flex items-center justify-between gap-2 shrink-0 select-none text-body ${
-          isDark
-            ? 'bg-[#262626]/95 border-white/[0.08]'
-            : 'bg-white/70 reader-dark:bg-gray-800/70 border-black/5 reader-dark:border-white/5'
-        }`}
+        data-reader-toolbar={readerTheme.mode}
+        className="h-12 px-3 bg-surface-elevated/95 backdrop-blur-md border-b border-border-subtle flex items-center justify-between gap-2 shrink-0 select-none text-body"
       >
       <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar">
         {/* 撤销 / 重做：按 canUndo/canRedo 动态禁用 */}
@@ -343,7 +339,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
           type="button"
           onClick={handleUndo}
           disabled={!canUndo || !isEditable}
-          className="w-8 h-8 flex items-center justify-center rounded-md text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10 disabled:opacity-35 disabled:hover:bg-transparent transition-colors"
+          className="w-8 h-8 flex items-center justify-center rounded-md text-fg-primary hover:bg-surface-hover disabled:opacity-35 disabled:hover:bg-transparent transition-colors"
           title={`撤销 (${undoShortcutLabel()})`}
         >
           <AppIcon name="undo" size={20} />
@@ -352,19 +348,19 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
           type="button"
           onClick={handleRedo}
           disabled={!canRedo || !isEditable}
-          className="w-8 h-8 flex items-center justify-center rounded-md text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10 disabled:opacity-35 disabled:hover:bg-transparent transition-colors"
+          className="w-8 h-8 flex items-center justify-center rounded-md text-fg-primary hover:bg-surface-hover disabled:opacity-35 disabled:hover:bg-transparent transition-colors"
           title={`重做 (${redoShortcutLabel()})`}
         >
           <AppIcon name="redo" size={20} />
         </button>
 
-        <div className="w-[1px] h-4 bg-black/10 reader-dark:bg-white/10 mx-1 shrink-0" />
+        <div className="w-[1px] h-4 bg-surface-active mx-1 shrink-0" />
 
         {/* 段落类型下拉：portal 渲染到 body，按钮回显当前块类型 */}
         <WorkbenchDropDown
           buttonAriaLabel="段落格式选项"
           buttonTitle="段落格式"
-          buttonClassName="h-8 px-2.5 flex items-center gap-1 rounded-md hover:bg-black/5 reader-dark:hover:bg-white/10 text-text-primary transition-colors font-medium text-body"
+          buttonClassName="h-8 px-2.5 flex items-center gap-1 rounded-md hover:bg-surface-hover text-fg-primary transition-colors font-medium text-body"
           buttonContent={
             <>
               <span className="min-w-[3.5rem] text-left">{BLOCK_TYPE_LABELS[blockType]}</span>
@@ -373,7 +369,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
           }
         >
           <WorkbenchDropDownItem className={itemClass(blockType === 'paragraph')} onClick={formatParagraph}>
-            <AppIcon name="notes" size={19} className="text-text-secondary" />
+            <AppIcon name="notes" size={19} className="text-fg-muted" />
             <span>正文段落</span>
           </WorkbenchDropDownItem>
           {(['h1', 'h2', 'h3', 'h4'] as const).map((level) => (
@@ -382,7 +378,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
               className={itemClass(blockType === level)}
               onClick={() => applyBlockTypeTarget(level)}
             >
-              <span className="text-label font-mono text-text-secondary w-5">{level.toUpperCase()}</span>
+              <span className="text-label font-mono text-fg-muted w-5">{level.toUpperCase()}</span>
               <span className={level === 'h1' ? 'font-bold' : level === 'h2' ? 'font-semibold' : ''}>
                 {BLOCK_TYPE_LABELS[level]}
               </span>
@@ -390,33 +386,33 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
           ))}
           <WorkbenchDropDownDivider />
           <WorkbenchDropDownItem className={itemClass(blockType === 'bullet')} onClick={formatBulletList}>
-            <AppIcon name="format_list_bulleted" size={19} className="text-text-secondary" />
+            <AppIcon name="format_list_bulleted" size={19} className="text-fg-muted" />
             <span>无序列表</span>
           </WorkbenchDropDownItem>
           <WorkbenchDropDownItem className={itemClass(blockType === 'number')} onClick={formatNumberedList}>
-            <AppIcon name="format_list_numbered" size={19} className="text-text-secondary" />
+            <AppIcon name="format_list_numbered" size={19} className="text-fg-muted" />
             <span>有序列表</span>
           </WorkbenchDropDownItem>
           <WorkbenchDropDownItem className={itemClass(blockType === 'check')} onClick={formatCheckList}>
-            <AppIcon name="checklist" size={19} className="text-text-secondary" />
+            <AppIcon name="checklist" size={19} className="text-fg-muted" />
             <span>待办清单</span>
           </WorkbenchDropDownItem>
           <WorkbenchDropDownDivider />
           <WorkbenchDropDownItem className={itemClass(blockType === 'quote')} onClick={formatQuote}>
-            <AppIcon name="format_quote" size={19} className="text-text-secondary" />
+            <AppIcon name="format_quote" size={19} className="text-fg-muted" />
             <span>引用区块</span>
           </WorkbenchDropDownItem>
           <WorkbenchDropDownItem className={itemClass(blockType === 'callout')} onClick={formatCallout}>
-            <AppIcon name="info" size={19} className="text-text-secondary" />
+            <AppIcon name="info" size={19} className="text-fg-muted" />
             <span>高亮块</span>
           </WorkbenchDropDownItem>
           <WorkbenchDropDownItem className={itemClass(blockType === 'code')} onClick={formatCodeBlock}>
-            <AppIcon name="terminal" size={19} className="text-text-secondary" />
+            <AppIcon name="terminal" size={19} className="text-fg-muted" />
             <span>代码区块</span>
           </WorkbenchDropDownItem>
         </WorkbenchDropDown>
 
-        <div className="w-[1px] h-4 bg-black/10 reader-dark:bg-white/10 mx-1 shrink-0" />
+        <div className="w-[1px] h-4 bg-surface-active mx-1 shrink-0" />
 
         <button
           type="button"
@@ -480,7 +476,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
           buttonClassName={`h-8 px-1.5 flex items-center justify-center rounded-md transition-colors font-medium ${
             isSuperscript || isSubscript
               ? 'bg-primary-fill/15 text-primary'
-              : 'text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10'
+              : 'text-fg-primary hover:bg-surface-hover'
           }`}
           buttonContent={
             <span className="text-body leading-none">
@@ -492,21 +488,21 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
             className={itemClass(isSuperscript)}
             onClick={applySuperscript}
           >
-            <AppIcon name="format_superscript" size={19} className="text-text-secondary" />
+            <AppIcon name="format_superscript" size={19} className="text-fg-muted" />
             <span>上标</span>
-            <span className="ml-auto text-label text-text-secondary">{modShortcutLabel('.')}</span>
+            <span className="ml-auto text-label text-fg-muted">{modShortcutLabel('.')}</span>
           </WorkbenchDropDownItem>
           <WorkbenchDropDownItem
             className={itemClass(isSubscript)}
             onClick={applySubscript}
           >
-            <AppIcon name="format_subscript" size={19} className="text-text-secondary" />
+            <AppIcon name="format_subscript" size={19} className="text-fg-muted" />
             <span>下标</span>
-            <span className="ml-auto text-label text-text-secondary">{modShortcutLabel(',')}</span>
+            <span className="ml-auto text-label text-fg-muted">{modShortcutLabel(',')}</span>
           </WorkbenchDropDownItem>
         </WorkbenchDropDown>
 
-        <div className="w-[1px] h-4 bg-black/10 reader-dark:bg-white/10 mx-1 shrink-0" />
+        <div className="w-[1px] h-4 bg-surface-active mx-1 shrink-0" />
 
         <button
           type="button"
@@ -549,7 +545,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
           <AppIcon name="info" size={20} />
         </button>
 
-        <div className="w-[1px] h-4 bg-black/10 reader-dark:bg-white/10 mx-1 shrink-0" />
+        <div className="w-[1px] h-4 bg-surface-active mx-1 shrink-0" />
 
         <button
           type="button"
@@ -587,7 +583,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
         <WorkbenchDropDown
           buttonAriaLabel="插入公式"
           buttonTitle="插入公式"
-          buttonClassName="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 reader-dark:hover:bg-white/10 text-text-primary transition-colors"
+          buttonClassName="w-8 h-8 flex items-center justify-center rounded-md hover:bg-surface-hover text-fg-primary transition-colors"
           buttonContent={
             <span className="flex items-center justify-center">
               <AppIcon name="function" size={20} />
@@ -595,11 +591,11 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
           }
         >
           <WorkbenchDropDownItem className={itemClass(false)} onClick={() => insertEquation(true)}>
-            <AppIcon name="function" size={19} className="text-text-secondary" />
+            <AppIcon name="function" size={19} className="text-fg-muted" />
             <span>行内公式</span>
           </WorkbenchDropDownItem>
           <WorkbenchDropDownItem className={itemClass(false)} onClick={() => insertEquation(false)}>
-            <AppIcon name="function" size={19} className="text-text-secondary" />
+            <AppIcon name="function" size={19} className="text-fg-muted" />
             <span>块级公式</span>
           </WorkbenchDropDownItem>
         </WorkbenchDropDown>
@@ -616,13 +612,13 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
           <AppIcon name="footnote" size={20} />
         </button>
 
-        <div className="w-[1px] h-4 bg-black/10 reader-dark:bg-white/10 mx-1 shrink-0" />
+        <div className="w-[1px] h-4 bg-surface-active mx-1 shrink-0" />
 
         {/* 对齐方式下拉：portal + 当前对齐回显 */}
         <WorkbenchDropDown
           buttonAriaLabel="对齐方式"
           buttonTitle="对齐方式"
-          buttonClassName="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 reader-dark:hover:bg-white/10 text-text-primary transition-colors"
+          buttonClassName="w-8 h-8 flex items-center justify-center rounded-md hover:bg-surface-hover text-fg-primary transition-colors"
           buttonContent={
             <AppIcon name={ELEMENT_FORMATS.find((f) => f.format === elementFormat)?.icon ?? 'format_align_left'} size={20} />
           }
@@ -636,7 +632,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
                 className={`w-7 h-7 flex items-center justify-center rounded transition-colors ${
                   elementFormat === format
                     ? 'bg-primary-fill/15 text-primary'
-                    : 'text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10'
+                    : 'text-fg-primary hover:bg-surface-hover'
                 }`}
                 title={label}
               >
@@ -647,7 +643,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
         </WorkbenchDropDown>
       </div>
 
-      <div className="flex items-center gap-2 text-text-secondary text-body shrink-0">
+      <div className="flex items-center gap-2 text-fg-muted text-body shrink-0">
         <div className="flex items-center gap-1">
           <WorkbenchReaderThemePicker
             value={markdownBackgroundTheme}
@@ -656,7 +652,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
           <WorkbenchDropDown
             buttonAriaLabel="正文宽度选项"
             buttonTitle="正文宽度"
-            buttonClassName="h-8 px-2.5 flex items-center gap-1 rounded-md hover:bg-black/5 reader-dark:hover:bg-white/10 text-text-secondary transition-colors text-body"
+            buttonClassName="h-8 px-2.5 flex items-center gap-1 rounded-md hover:bg-surface-hover text-fg-muted transition-colors text-body"
             buttonContent={
               <>
                 <span>
@@ -679,20 +675,20 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
                 onClick={() => setContentWidth(item.value)}
               >
                 <span className="w-6">{item.label}</span>
-                <span className="text-label text-text-secondary">{item.hint}</span>
+                <span className="text-label text-fg-muted">{item.hint}</span>
               </WorkbenchDropDownItem>
             ))}
           </WorkbenchDropDown>
           </div>
-        <div className="flex items-center p-0.5 bg-black/5 reader-dark:bg-white/10 rounded-lg border border-black/5 reader-dark:border-white/10">
+        <div className="flex items-center p-0.5 bg-surface-hover rounded-lg border border-border-subtle">
           <button
             type="button"
             disabled={largeDocument}
             onClick={() => setEditorMode('wysiwyg')}
             className={`px-2.5 py-1 rounded-md text-body font-medium transition-all ${
               editorMode === 'wysiwyg'
-                ? 'bg-white reader-dark:bg-[#323232] text-primary reader-dark:text-blue-300 shadow-sm'
-                : 'text-text-secondary hover:text-text-primary'
+                ? 'bg-surface-elevated text-primary shadow-sm'
+                : 'text-fg-muted hover:text-fg-primary'
             } disabled:cursor-not-allowed disabled:opacity-40`}
             title={largeDocument ? '超过 2MB 的文档固定使用源码模式' : '预览模式'}
           >
@@ -703,8 +699,8 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
             onClick={() => setEditorMode('source')}
             className={`px-2.5 py-1 rounded-md text-body font-medium transition-all ${
               editorMode === 'source'
-                ? 'bg-white reader-dark:bg-[#323232] text-primary reader-dark:text-blue-300 shadow-sm'
-                : 'text-text-secondary hover:text-text-primary'
+                ? 'bg-surface-elevated text-primary shadow-sm'
+                : 'text-fg-muted hover:text-fg-primary'
             }`}
             title="原始 Markdown 源码模式"
           >

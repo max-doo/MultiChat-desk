@@ -31,8 +31,8 @@ export default function WebClipActions({ adapter, url, isHibernated }: WebClipAc
   const rootIconButtonClass = (enabled: boolean): string =>
     `w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
       enabled
-        ? 'text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10'
-        : 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
+        ? 'text-fg-secondary hover:bg-surface-hover'
+        : 'text-fg-disabled cursor-not-allowed'
     }`
 
   return (

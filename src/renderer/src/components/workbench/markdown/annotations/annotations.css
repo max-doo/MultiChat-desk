@@ -6,8 +6,8 @@
  */
 
 .mc-annotation {
-    background: rgba(252, 211, 77, 0.15);
-    border-bottom: 1px dashed rgba(217, 119, 6, 0.6);
+    background: rgb(var(--color-warning-rgb) / 0.15);
+    border-bottom: 1px dashed rgb(var(--color-warning-rgb) / 0.6);
     color: inherit;
     padding-bottom: 1px;
     cursor: pointer;
@@ -15,16 +15,5 @@
 
 .mc-annotation[data-overlap='true'] {
     border-bottom-style: dotted;
-    background: rgba(252, 211, 77, 0.28);
-}
-
-[data-reader-scope][data-reader-theme='dark'] .mc-annotation:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-annotation:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-    background: rgba(252, 211, 77, 0.1);
-    border-bottom-color: rgba(251, 191, 36, 0.55);
-}
-
-[data-reader-scope][data-reader-theme='dark'] .mc-annotation[data-overlap='true']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-annotation[data-overlap='true']:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-    background: rgba(252, 211, 77, 0.2);
+    background: rgb(var(--color-warning-rgb) / 0.28);
 }

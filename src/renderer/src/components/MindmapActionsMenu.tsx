@@ -32,7 +32,7 @@ export default function MindmapActionsMenu({
       onChange={() => {}}
       hideArrow
       dropdownWidth="w-60 !left-auto right-0 !z-50 !max-h-[min(540px,85vh)]"
-      buttonClassName="h-7 w-7 rounded-lg text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/[0.08] reader-dark:hover:bg-white/[0.08] active:bg-black/[0.08] dark:active:bg-white/[0.12] reader-dark:active:bg-white/[0.12] flex items-center justify-center transition-colors no-drag"
+      buttonClassName="h-7 w-7 rounded-lg text-fg-muted hover:text-fg-primary hover:bg-surface-hover active:bg-surface-active flex items-center justify-center transition-colors no-drag"
       renderButton={() => (
         <AppIcon name="more_horiz" size={20} title="导图选项" />
       )}
@@ -61,14 +61,14 @@ export default function MindmapActionsMenu({
             onClick={onClick}
             className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors text-left group select-none disabled:opacity-40 disabled:cursor-not-allowed ${
               danger
-                ? 'text-red-600 hover:bg-red-50 active:bg-red-100/70 dark:text-red-400 dark:hover:bg-red-500/10 dark:active:bg-red-500/20 reader-dark:text-red-400 reader-dark:hover:bg-red-500/10 reader-dark:active:bg-red-500/20'
-                : 'text-text-primary hover:bg-black/5 active:bg-black/[0.08] dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12] reader-dark:hover:bg-white/[0.08] reader-dark:active:bg-white/[0.12]'
+                ? 'text-danger hover:bg-danger/10 active:bg-danger/15'
+                : 'text-fg-primary hover:bg-surface-hover active:bg-surface-active'
             }`}
           >
             <AppIcon name={icon} size={17} className={`shrink-0 transition-colors ${
               danger
-                ? 'text-red-500 group-hover:text-red-600 dark:text-red-400 dark:group-hover:text-red-300 reader-dark:text-red-400 reader-dark:group-hover:text-red-300'
-                : 'text-text-secondary group-hover:text-text-primary'
+                ? 'text-danger group-hover:text-danger'
+                : 'text-fg-muted group-hover:text-fg-primary'
             }`} />
             <span className="truncate flex-1">{label}</span>
             {extra}
@@ -88,7 +88,7 @@ export default function MindmapActionsMenu({
             })}
             {(onExportMarkdown || onExportPng || onExportSvg || onExportFreemind || onRevealInFolder) && (
               <>
-                {onNewBlank && <div className="my-1 border-t border-black/5 dark:border-white/10 reader-dark:border-white/10" />}
+                {onNewBlank && <div className="my-1 border-t border-border-subtle" />}
                 {onExportMarkdown && renderItem({
                   icon: 'description',
                   label: '导出 Markdown',
@@ -135,7 +135,7 @@ export default function MindmapActionsMenu({
             )}
             {onDelete && (
               <>
-                <div className="my-1 border-t border-black/5 dark:border-white/10 reader-dark:border-white/10" />
+                <div className="my-1 border-t border-border-subtle" />
                 {renderItem({
                   icon: 'delete_outline',
                   label: '删除导图',

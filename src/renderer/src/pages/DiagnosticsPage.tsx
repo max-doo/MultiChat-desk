@@ -22,19 +22,19 @@ function ColorizedFingerprint({ node, className = '' }: {
   
   return (
     <span className={`font-mono text-xs select-all break-all ${className}`}>
-      <span className="text-blue-600 font-semibold dark:text-blue-400">{node.tag}</span>
-      {id && <span className="text-amber-600 dark:text-amber-400">{id}</span>}
-      {cls && <span className="text-purple-600 dark:text-purple-400">{cls}</span>}
+      <span className="text-info font-semibold">{node.tag}</span>
+      {id && <span className="text-warning">{id}</span>}
+      {cls && <span className="text-accent-purple">{cls}</span>}
       {node.dataTestid && (
-        <span className="text-gray-400 dark:text-gray-500">
-          {' '}[<span className="text-teal-600 dark:text-teal-400">data-testid</span>=<span className="text-orange-600 dark:text-orange-400">"{node.dataTestid}"</span>]
+        <span className="text-fg-subtle">
+          {' '}[<span className="text-accent-teal">data-testid</span>=<span className="text-accent-orange">"{node.dataTestid}"</span>]
         </span>
       )}
       {node.attrs && Object.entries(node.attrs).map(([key, val]) => {
         if (key === 'data-testid' || !val) return null
         return (
-          <span key={key} className="text-gray-400 dark:text-gray-500">
-            {' '}[<span className="text-teal-600 dark:text-teal-400">{key}</span>=<span className="text-orange-600 dark:text-orange-400">"{val}"</span>]
+          <span key={key} className="text-fg-subtle">
+            {' '}[<span className="text-accent-teal">{key}</span>=<span className="text-accent-orange">"{val}"</span>]
           </span>
         )
       })}
@@ -128,10 +128,10 @@ function DiagnosticsPage(): JSX.Element {
   }
 
   return (
-    <div className="w-screen h-screen flex flex-col bg-gray-50 dark:bg-neutral-950 overflow-hidden select-none">
+    <div className="w-screen h-screen flex flex-col bg-app overflow-hidden select-none">
       {/* 自定义标题栏：拖拽 + 置顶 + 关闭 */}
       <div
-        className="relative h-10 w-full shrink-0 flex items-center justify-between px-3 bg-white dark:border-white/10 dark:bg-neutral-900 border-b border-gray-200/60 drag-region"
+        className="relative h-10 w-full shrink-0 flex items-center justify-between px-3 bg-surface-solid border-b border-border-subtle drag-region"
         onPointerDown={(e) => {
           const target = e.target as HTMLElement
           if (target.closest('.no-drag')) return
@@ -143,14 +143,14 @@ function DiagnosticsPage(): JSX.Element {
         }}
       >
         <div className="flex items-center gap-2 drag-region h-full min-w-0">
-          <AppIcon name="science" size={16} className="text-gray-500 dark:text-gray-400" />
-          <span className="text-xs font-semibold text-gray-700 dark:text-gray-200 truncate">选择器诊断</span>
+          <AppIcon name="science" size={16} className="text-fg-muted" />
+          <span className="text-xs font-semibold text-fg-primary truncate">选择器诊断</span>
         </div>
         <div className="flex items-center gap-1.5 no-drag">
           <button
             type="button"
             onClick={() => { void togglePin() }}
-            className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all duration-200 ${pinned ? 'text-blue-600 bg-blue-50/80 shadow-xs dark:bg-blue-500/15 dark:text-blue-300' : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100'}`}
+            className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all duration-200 ${pinned ? 'text-info bg-info/10 shadow-xs' : 'text-fg-muted hover:text-fg-primary hover:bg-surface-hover'}`}
             title={pinned ? '取消置顶' : '置顶于主窗口之上'}
           >
             <AppIcon name={pinned ? 'push_pin' : 'pin_drop'} size={16} fill={pinned ? 'currentColor' : 'none'} />
@@ -158,7 +158,7 @@ function DiagnosticsPage(): JSX.Element {
           <button
             type="button"
             onClick={() => window.api.closeWindow()}
-            className="w-7 h-7 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/15 dark:hover:text-red-300 transition-all duration-200"
+            className="w-7 h-7 flex items-center justify-center rounded-lg text-fg-muted hover:text-danger hover:bg-danger/10 transition-all duration-200"
             title="关闭"
           >
             <AppIcon name="close" size={16} />
@@ -167,8 +167,8 @@ function DiagnosticsPage(): JSX.Element {
       </div>
 
       {/* 现代胶囊 Tab 分段栏 */}
-      <div className="px-4 pt-3 pb-2 bg-white dark:border-white/10 dark:bg-neutral-900 flex shrink-0 border-b border-gray-100">
-        <div className="bg-gray-100 dark:bg-white/10 p-0.5 rounded-lg flex gap-0.5">
+      <div className="px-4 pt-3 pb-2 bg-surface-solid flex shrink-0 border-b border-border-subtle">
+        <div className="bg-surface-hover p-0.5 rounded-lg flex gap-0.5">
           <TabButton active={tab === 'message'} onClick={() => setTab('message')} label="消息容器 (messageContainer)" />
           <TabButton active={tab === 'research'} onClick={() => setTab('research')} label="深度研究 (researchMode)" />
           <TabButton active={tab === 'dom'} onClick={() => setTab('dom')} label="DOM 探测 (检拾)" />
@@ -176,15 +176,15 @@ function DiagnosticsPage(): JSX.Element {
       </div>
 
       {/* 主工作区 */}
-      <div className="flex flex-1 min-h-0 bg-white dark:bg-neutral-900">
+      <div className="flex flex-1 min-h-0 bg-surface-solid">
         {/* 左侧 platform 列表 */}
-        <div className="w-48 border-r border-gray-100 dark:border-white/10 overflow-auto bg-gray-50/50 dark:bg-white/[0.03] p-2 space-y-1 flex flex-col shrink-0">
-          <div className="px-2.5 py-1 text-tiny font-semibold text-gray-400 uppercase tracking-wider">AI 平台</div>
+        <div className="w-48 border-r border-border-subtle overflow-auto bg-surface-subtle p-2 space-y-1 flex flex-col shrink-0">
+          <div className="px-2.5 py-1 text-tiny font-semibold text-fg-muted uppercase tracking-wider">AI 平台</div>
           {platformIds.map((id) => {
             const isSelected = selectedId === id
             return (
               <button key={id} type="button" onClick={() => setSelectedId(id)}
-                className={`w-full text-left px-2.5 py-2 text-xs rounded-lg transition-all duration-200 ${isSelected ? 'bg-blue-50 text-blue-600 font-semibold dark:bg-blue-500/15 dark:text-blue-300' : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-white/10 dark:hover:text-gray-100'}`}>
+                className={`w-full text-left px-2.5 py-2 text-xs rounded-lg transition-all duration-200 ${isSelected ? 'bg-info/10 text-info font-semibold' : 'text-fg-secondary hover:bg-surface-hover hover:text-fg-primary'}`}>
                 {id}
               </button>
             )
@@ -192,7 +192,7 @@ function DiagnosticsPage(): JSX.Element {
         </div>
 
         {/* 右侧内容面板 */}
-        <div className="flex-1 overflow-auto p-6 bg-white dark:bg-neutral-900">
+        <div className="flex-1 overflow-auto p-6 bg-surface-solid">
           {tab === 'message'
             ? <MessageTab modelId={selectedId} />
             : tab === 'research'
@@ -202,7 +202,7 @@ function DiagnosticsPage(): JSX.Element {
       </div>
 
       {/* 底部状态提示栏 */}
-      <div className="px-4 py-2.5 border-t border-gray-100 dark:border-white/10 bg-gray-50 dark:bg-neutral-900 text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1.5 shrink-0">
+      <div className="px-4 py-2.5 border-t border-border-subtle bg-surface-elevated text-xs text-fg-muted flex items-center gap-1.5 shrink-0">
         <AppIcon name="info" size={14} />
         <span>dev-only 诊断。先在主窗口对应平台触发一次回复再诊断。报告仅含元素指纹+正文长度，不含正文。</span>
       </div>
@@ -213,7 +213,7 @@ function DiagnosticsPage(): JSX.Element {
 function TabButton({ active, onClick, label }: { active: boolean; onClick: () => void; label: string }): JSX.Element {
   return (
     <button type="button" onClick={onClick}
-      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all duration-200 no-drag ${active ? 'bg-white text-blue-600 shadow-xs dark:bg-neutral-700 dark:text-blue-300' : 'text-gray-500 hover:text-gray-900 hover:bg-white/40 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100'}`}>
+      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all duration-200 no-drag ${active ? 'bg-surface-solid text-info shadow-xs' : 'text-fg-muted hover:text-fg-primary hover:bg-surface-hover'}`}>
       {label}
     </button>
   )
@@ -238,7 +238,7 @@ function MessageTab({ modelId }: { modelId: string }): JSX.Element {
   return (
     <div>
       <button type="button" onClick={run} disabled={running || !modelId}
-        className="px-4 py-2 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-40 mb-4 transition-colors flex items-center gap-1.5 shadow-xs no-drag">
+        className="px-4 py-2 text-xs font-medium rounded-lg bg-primary-fill hover:bg-primary-fill text-on-fill disabled:opacity-40 mb-4 transition-colors flex items-center gap-1.5 shadow-xs no-drag">
         {running && <AppIcon name="progress_activity" size={14} className="animate-spin" />}
         <span>{running ? '诊断中...' : '开始诊断 messageContainer'}</span>
       </button>
@@ -250,17 +250,17 @@ function MessageTab({ modelId }: { modelId: string }): JSX.Element {
 function MessageReportView({ report }: { report: ProbeReport }): JSX.Element {
   if (!report.ok) {
     return (
-      <div className="p-4 bg-red-50 border border-red-200 dark:border-red-500/30 dark:bg-red-500/15 text-red-700 dark:text-red-300 rounded-xl flex items-start gap-2 text-sm">
+      <div className="p-4 bg-danger/10 border border-danger/30 text-danger rounded-xl flex items-start gap-2 text-sm">
         <AppIcon name="error" size={16} />
         <span>{report.error ?? '探针失败'}</span>
       </div>
     )
   }
   return (
-    <div className="border border-gray-200/80 dark:border-white/10 rounded-xl shadow-xs overflow-hidden bg-white dark:bg-neutral-900">
+    <div className="border border-border-subtle rounded-xl shadow-xs overflow-hidden bg-surface-solid">
       <table className="w-full text-xs text-left border-collapse">
         <thead>
-          <tr className="bg-gray-50/75 dark:bg-white/[0.04] border-b border-gray-200 dark:border-white/10 text-gray-500 dark:text-gray-400 font-semibold select-none">
+          <tr className="bg-surface-subtle border-b border-border-subtle text-fg-muted font-semibold select-none">
             <th className="px-4 py-3">选择器</th>
             <th className="px-4 py-3 text-center">命中数</th>
             <th className="px-4 py-3 text-center">可见数</th>
@@ -268,24 +268,24 @@ function MessageReportView({ report }: { report: ProbeReport }): JSX.Element {
             <th className="px-4 py-3">首个元素指纹</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-gray-100 dark:divide-white/10">
+        <tbody className="divide-y divide-border-subtle">
           {report.candidates.map((c: CandidateReport, i: number) => {
             const hasHits = c.hitCount > 0
             const hasVisibleHits = c.visibleHitCount > 0
             return (
-              <tr key={i} className="hover:bg-gray-50/30 dark:hover:bg-white/[0.04] transition-colors">
-                <td className="px-4 py-3 font-mono break-all max-w-[220px] text-gray-700 dark:text-gray-200 select-all">{c.selector}</td>
+              <tr key={i} className="hover:bg-surface-hover transition-colors">
+                <td className="px-4 py-3 font-mono break-all max-w-[220px] text-fg-primary select-all">{c.selector}</td>
                 <td className="px-4 py-3 text-center select-none">
-                  <span className={`inline-flex items-center justify-center px-2 py-0.5 rounded-full font-medium ${hasHits ? 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300' : 'bg-gray-100 text-gray-400 dark:bg-white/10 dark:text-gray-500'}`}>
+                  <span className={`inline-flex items-center justify-center px-2 py-0.5 rounded-full font-medium ${hasHits ? 'bg-info/10 text-info' : 'bg-surface-hover text-fg-subtle'}`}>
                     {c.hitCount}
                   </span>
                 </td>
                 <td className="px-4 py-3 text-center select-none">
-                  <span className={`inline-flex items-center justify-center px-2 py-0.5 rounded-full font-medium ${hasVisibleHits ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-gray-100 text-gray-400 dark:bg-white/10 dark:text-gray-500'}`}>
+                  <span className={`inline-flex items-center justify-center px-2 py-0.5 rounded-full font-medium ${hasVisibleHits ? 'bg-success/10 text-success' : 'bg-surface-hover text-fg-subtle'}`}>
                     {c.visibleHitCount}
                   </span>
                 </td>
-                <td className="px-4 py-3 text-center text-gray-600 dark:text-gray-300 select-none">
+                <td className="px-4 py-3 text-center text-fg-secondary select-none">
                   {c.firstHit ? `${c.firstHit.visibleTextLen} 字` : '—'}
                 </td>
                 <td className="px-4 py-3 max-w-[240px]">
@@ -298,7 +298,7 @@ function MessageReportView({ report }: { report: ProbeReport }): JSX.Element {
                       attrs: null
                     }} />
                   ) : (
-                    <span className="text-gray-400 select-none">{c.error ?? '—'}</span>
+                    <span className="text-fg-muted select-none">{c.error ?? '—'}</span>
                   )}
                 </td>
               </tr>
@@ -337,12 +337,12 @@ function ResearchTab({ modelId }: { modelId: string }): JSX.Element {
     <div>
       <div className="flex gap-3 mb-4 select-none">
         <button type="button" onClick={probe} disabled={running || !modelId}
-          className="px-4 py-2 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-40 transition-colors flex items-center gap-1.5 shadow-xs no-drag">
+          className="px-4 py-2 text-xs font-medium rounded-lg bg-primary-fill hover:bg-primary-fill text-on-fill disabled:opacity-40 transition-colors flex items-center gap-1.5 shadow-xs no-drag">
           {running && <AppIcon name="progress_activity" size={14} className="animate-spin" />}
           <span>{running ? '探测中...' : '只读探测 steps'}</span>
         </button>
         <button type="button" onClick={runReal} disabled={!modelId}
-          className="px-4 py-2 text-xs font-medium rounded-lg bg-red-600 hover:bg-red-700 text-white disabled:opacity-40 transition-colors flex items-center gap-1.5 shadow-xs no-drag"
+          className="px-4 py-2 text-xs font-medium rounded-lg bg-danger-fill hover:bg-danger-fill text-on-fill disabled:opacity-40 transition-colors flex items-center gap-1.5 shadow-xs no-drag"
           title="将真实点击页面触发 Deep Research">
           <AppIcon name="play_arrow" size={16} />
           <span>实跑 enableDeepResearch</span>
@@ -351,10 +351,10 @@ function ResearchTab({ modelId }: { modelId: string }): JSX.Element {
       {runResult && (
         <div className={`p-3 rounded-lg text-xs mb-3 flex items-center gap-2 border select-none ${
           runResult.includes('✅') 
-            ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+            ? 'bg-success/10 border-success/30 text-success'
             : runResult.includes('执行中') 
-              ? 'bg-blue-50 border-blue-200 text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300'
-              : 'bg-red-50 border-red-200 text-red-700 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300'
+              ? 'bg-info/10 border-info/30 text-info'
+              : 'bg-danger/10 border-danger/30 text-danger'
         }`}>
           <span>{runResult}</span>
         </div>
@@ -367,17 +367,17 @@ function ResearchTab({ modelId }: { modelId: string }): JSX.Element {
 function ResearchReportView({ report }: { report: ResearchProbeReport }): JSX.Element {
   if (!report.ok) {
     return (
-      <div className="p-4 bg-red-50 border border-red-200 dark:border-red-500/30 dark:bg-red-500/15 text-red-700 dark:text-red-300 rounded-xl flex items-start gap-2 text-sm">
+      <div className="p-4 bg-danger/10 border border-danger/30 text-danger rounded-xl flex items-start gap-2 text-sm">
         <AppIcon name="error" size={16} />
         <span>{report.error ?? '探针失败'}</span>
       </div>
     )
   }
   return (
-    <div className="border border-gray-200/80 dark:border-white/10 rounded-xl shadow-xs overflow-hidden bg-white dark:bg-neutral-900">
+    <div className="border border-border-subtle rounded-xl shadow-xs overflow-hidden bg-surface-solid">
       <table className="w-full text-xs text-left border-collapse">
         <thead>
-          <tr className="bg-gray-50/75 dark:bg-white/[0.04] border-b border-gray-200 dark:border-white/10 text-gray-500 dark:text-gray-400 font-semibold select-none">
+          <tr className="bg-surface-subtle border-b border-border-subtle text-fg-muted font-semibold select-none">
             <th className="px-4 py-3 text-center w-12">步</th>
             <th className="px-4 py-3">选择器</th>
             <th className="px-4 py-3 text-center">状态</th>
@@ -385,19 +385,19 @@ function ResearchReportView({ report }: { report: ResearchProbeReport }): JSX.El
             <th className="px-4 py-3">首个元素指纹</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-gray-100 dark:divide-white/10">
+        <tbody className="divide-y divide-border-subtle">
           {report.steps.map((s: StepReport) => (
-            <tr key={s.index} className="hover:bg-gray-50/30 dark:hover:bg-white/[0.04] transition-colors">
-              <td className="px-4 py-3 text-center font-medium text-gray-400 select-none">{s.index}</td>
-              <td className="px-4 py-3 font-mono break-all max-w-[220px] text-gray-700 dark:text-gray-200 select-all">{s.selector}</td>
+            <tr key={s.index} className="hover:bg-surface-hover transition-colors">
+              <td className="px-4 py-3 text-center font-medium text-fg-muted select-none">{s.index}</td>
+              <td className="px-4 py-3 font-mono break-all max-w-[220px] text-fg-primary select-all">{s.selector}</td>
               <td className="px-4 py-3 text-center select-none">
-                <span className={`inline-flex items-center justify-center px-2 py-0.5 rounded-full font-medium ${s.found ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-300'}`}>
+                <span className={`inline-flex items-center justify-center px-2 py-0.5 rounded-full font-medium ${s.found ? 'bg-success/10 text-success' : 'bg-danger/10 text-danger'}`}>
                   {s.found ? '已命中' : '未命中'}
                 </span>
               </td>
-              <td className="px-4 py-3 text-gray-600 dark:text-gray-300 select-none">
+              <td className="px-4 py-3 text-fg-secondary select-none">
                 {s.matchedVia ? (
-                  <span className="px-2 py-0.5 bg-gray-100 dark:bg-white/10 rounded text-gray-600 dark:text-gray-300 text-tiny font-sans">
+                  <span className="px-2 py-0.5 bg-surface-hover rounded text-fg-secondary text-tiny font-sans">
                     {s.matchedVia}
                   </span>
                 ) : '—'}
@@ -412,7 +412,7 @@ function ResearchReportView({ report }: { report: ResearchProbeReport }): JSX.El
                     attrs: null
                   }} />
                 ) : (
-                  <span className="text-gray-400 select-none">{s.error ?? '—'}</span>
+                  <span className="text-fg-muted select-none">{s.error ?? '—'}</span>
                 )}
               </td>
             </tr>
@@ -443,24 +443,24 @@ function DomTab({ modelId }: { modelId: string }): JSX.Element {
 
   return (
     <div>
-      <div className="flex flex-wrap items-center gap-4 mb-5 p-4 bg-gray-50 dark:bg-white/[0.04] border border-gray-200/80 dark:border-white/10 rounded-xl select-none">
-        <label className="text-xs font-semibold text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-4 mb-5 p-4 bg-surface-subtle border border-border-subtle rounded-xl select-none">
+        <label className="text-xs font-semibold text-fg-muted flex items-center gap-1.5">
           <span>祖先层数</span>
           <input type="number" min={1} max={20} value={ancestorDepth}
             onChange={(e) => setAncestorDepth(Math.max(1, Math.min(20, Number(e.target.value) || 8)))}
-            className="w-16 px-2.5 py-1 text-xs border border-gray-200 dark:border-white/10 rounded-lg bg-white dark:bg-white/[0.06] text-gray-700 dark:text-gray-200 focus:outline-none focus:border-blue-500 transition-colors no-drag" />
+            className="w-16 px-2.5 py-1 text-xs border border-border-subtle rounded-lg bg-surface-solid text-fg-primary focus:outline-none focus:border-primary transition-colors no-drag" />
         </label>
-        <label className="text-xs font-semibold text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
+        <label className="text-xs font-semibold text-fg-muted flex items-center gap-1.5">
           <span>子树层数</span>
           <input type="number" min={1} max={6} value={childDepth}
             onChange={(e) => setChildDepth(Math.max(1, Math.min(6, Number(e.target.value) || 3)))}
-            className="w-16 px-2.5 py-1 text-xs border border-gray-200 dark:border-white/10 rounded-lg bg-white dark:bg-white/[0.06] text-gray-700 dark:text-gray-200 focus:outline-none focus:border-blue-500 transition-colors no-drag" />
+            className="w-16 px-2.5 py-1 text-xs border border-border-subtle rounded-lg bg-surface-solid text-fg-primary focus:outline-none focus:border-primary transition-colors no-drag" />
         </label>
         <button type="button" onClick={pick} disabled={running || !modelId}
           className={`px-4 py-2 text-xs font-medium rounded-lg shadow-xs flex items-center gap-1.5 transition-all duration-200 no-drag ${
             running 
-              ? 'bg-amber-500 hover:bg-amber-600 text-white animate-pulse' 
-              : 'bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-40'
+              ? 'bg-warning-fill hover:bg-warning-fill text-on-fill animate-pulse'
+              : 'bg-primary-fill hover:bg-primary-fill text-on-fill disabled:opacity-40'
           }`}>
           <AppIcon name={running ? 'track_changes' : 'ads_click'} size={16} />
           <span>{running ? '检拾中…（点平台页元素 / Esc 取消）' : '进入检拾探测'}</span>
@@ -478,14 +478,14 @@ function DomReportView({ report }: { report: DomProbeReport }): JSX.Element {
   if (!report.ok) {
     if (report.cancelled) {
       return (
-        <div className="p-4 bg-gray-50 dark:bg-white/[0.04] border border-gray-200 dark:border-white/10 rounded-xl flex items-center gap-2 text-gray-500 dark:text-gray-400 text-sm select-none">
+        <div className="p-4 bg-surface-subtle border border-border-subtle rounded-xl flex items-center gap-2 text-fg-muted text-sm select-none">
           <AppIcon name="info" size={16} />
           <span>已取消（Esc）</span>
         </div>
       )
     }
     return (
-      <div className="p-4 bg-red-50 border border-red-200 dark:border-red-500/30 dark:bg-red-500/15 text-red-700 dark:text-red-300 rounded-xl flex items-start gap-2 text-sm select-none">
+      <div className="p-4 bg-danger/10 border border-danger/30 text-danger rounded-xl flex items-start gap-2 text-sm select-none">
         <AppIcon name="error" size={16} />
         <span>{report.error ?? '检拾失败'}</span>
       </div>
@@ -520,7 +520,7 @@ function DomReportView({ report }: { report: DomProbeReport }): JSX.Element {
         <button
           type="button"
           onClick={handleCopyText}
-          className="px-3 py-1.5 text-xs font-medium rounded-lg bg-white hover:bg-gray-50 dark:bg-white/[0.06] dark:hover:bg-white/10 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-white/10 shadow-xs flex items-center gap-1.5 transition-all duration-200 no-drag"
+          className="px-3 py-1.5 text-xs font-medium rounded-lg bg-surface-solid hover:bg-surface-hover text-fg-primary border border-border-subtle shadow-xs flex items-center gap-1.5 transition-all duration-200 no-drag"
         >
           <AppIcon name={copiedText ? 'done' : 'content_copy'} size={14} />
           <span>{copiedText ? '已复制格式化树' : '复制格式化树'}</span>
@@ -528,7 +528,7 @@ function DomReportView({ report }: { report: DomProbeReport }): JSX.Element {
         <button
           type="button"
           onClick={handleCopyJson}
-          className="px-3 py-1.5 text-xs font-medium rounded-lg bg-white hover:bg-gray-50 dark:bg-white/[0.06] dark:hover:bg-white/10 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-white/10 shadow-xs flex items-center gap-1.5 transition-all duration-200 no-drag"
+          className="px-3 py-1.5 text-xs font-medium rounded-lg bg-surface-solid hover:bg-surface-hover text-fg-primary border border-border-subtle shadow-xs flex items-center gap-1.5 transition-all duration-200 no-drag"
         >
           <AppIcon name={copiedJson ? 'done' : 'code'} size={14} />
           <span>{copiedJson ? '已复制 JSON' : '复制 JSON'}</span>
@@ -538,15 +538,15 @@ function DomReportView({ report }: { report: DomProbeReport }): JSX.Element {
       {report.target && <TargetCard target={report.target} selector={report.selector} />}
       
       {report.ancestors && report.ancestors.length > 0 && (
-        <div className="border border-gray-200/80 dark:border-white/10 rounded-xl p-4 bg-white dark:bg-neutral-900 shadow-xs">
-          <div className="text-caption font-semibold text-gray-400 uppercase tracking-wider mb-3 select-none">祖先链（根 → 目标）</div>
-          <div className="relative pl-4 border-l border-dashed border-gray-200 dark:border-white/10 space-y-3">
+        <div className="border border-border-subtle rounded-xl p-4 bg-surface-solid shadow-xs">
+          <div className="text-caption font-semibold text-fg-muted uppercase tracking-wider mb-3 select-none">祖先链（根 → 目标）</div>
+          <div className="relative pl-4 border-l border-dashed border-border-subtle space-y-3">
             {report.ancestors.map((n, i) => (
               <div key={i} className="relative flex items-center gap-2">
                 {/* 节点点号连接指示线标记 */}
-                <div className="absolute -left-[21px] w-2.5 h-2.5 rounded-full bg-white dark:bg-neutral-900 border-2 border-blue-400" />
+                <div className="absolute -left-[21px] w-2.5 h-2.5 rounded-full bg-surface-solid border-2 border-primary" />
                 <ColorizedFingerprint node={n} />
-                {!n.isVisible && <span className="text-tiny px-1 bg-red-50 text-red-500 border border-red-200 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300 rounded font-sans select-none">不可见</span>}
+                {!n.isVisible && <span className="text-tiny px-1 bg-danger/10 text-danger border border-danger/30 rounded font-sans select-none">不可见</span>}
               </div>
             ))}
           </div>
@@ -554,8 +554,8 @@ function DomReportView({ report }: { report: DomProbeReport }): JSX.Element {
       )}
 
       {report.subtree && (
-        <div className="border border-gray-200/80 dark:border-white/10 rounded-xl p-4 bg-white dark:bg-neutral-900 shadow-xs">
-          <div className="text-caption font-semibold text-gray-400 uppercase tracking-wider mb-3 select-none">子树</div>
+        <div className="border border-border-subtle rounded-xl p-4 bg-surface-solid shadow-xs">
+          <div className="text-caption font-semibold text-fg-muted uppercase tracking-wider mb-3 select-none">子树</div>
           <div className="overflow-auto max-h-[360px] pr-2">
             <SubtreeView node={report.subtree} depth={0} defaultOpenDepth={3} />
           </div>
@@ -578,14 +578,14 @@ function TargetCard({ target, selector }: { target: NodeFingerprint; selector?: 
   }
   
   return (
-    <div className="border border-blue-200 dark:border-blue-400/25 rounded-xl p-4 bg-gradient-to-r from-blue-50/40 to-indigo-50/10 dark:from-blue-500/10 dark:to-indigo-500/5 shadow-xs">
-      <div className="text-caption font-semibold text-blue-500 uppercase tracking-wider mb-2 select-none">当前选中元素</div>
+    <div className="border border-info/30 rounded-xl p-4 bg-gradient-to-r from-info/10 to-info/5 shadow-xs">
+      <div className="text-caption font-semibold text-primary uppercase tracking-wider mb-2 select-none">当前选中元素</div>
       <div className="py-1"><ColorizedFingerprint node={target} className="text-sm" /></div>
       {selector && (
         <div className="mt-3 flex items-center gap-2">
-          <code className="text-xs font-mono bg-white dark:bg-white/[0.06] px-2.5 py-1 rounded-md border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-200 break-all select-all">{selector}</code>
+          <code className="text-xs font-mono bg-surface-solid px-2.5 py-1 rounded-md border border-border-subtle text-fg-primary break-all select-all">{selector}</code>
           <button type="button" onClick={handleCopy}
-            className="px-2.5 py-1 text-xs font-medium rounded-lg bg-white hover:bg-gray-50 dark:bg-white/[0.06] dark:hover:bg-white/10 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-white/10 shadow-xs flex items-center gap-1.5 transition-all duration-200 no-drag select-none">
+            className="px-2.5 py-1 text-xs font-medium rounded-lg bg-surface-solid hover:bg-surface-hover text-fg-primary border border-border-subtle shadow-xs flex items-center gap-1.5 transition-all duration-200 no-drag select-none">
             <AppIcon name={copied ? 'done' : 'content_copy'} size={14} />
             <span>{copied ? '已复制' : '复制选择器'}</span>
           </button>
@@ -600,20 +600,20 @@ function SubtreeView({ node, depth, defaultOpenDepth }: { node: TreeNode; depth:
   const hasChildren = node.children && node.children.length > 0
   return (
     <div className={depth > 0 ? 'ml-4' : ''}>
-      <div className={`font-mono text-xs break-all flex items-center gap-1.5 py-1 px-2 rounded hover:bg-gray-50 dark:hover:bg-white/[0.04] transition-colors ${depth === 0 ? 'bg-blue-50/30 dark:bg-blue-500/10 border-l-2 border-blue-500' : ''}`}>
+      <div className={`font-mono text-xs break-all flex items-center gap-1.5 py-1 px-2 rounded hover:bg-surface-subtle transition-colors ${depth === 0 ? 'bg-info/10 border-l-2 border-info' : ''}`}>
         {hasChildren ? (
-          <button type="button" onClick={() => setOpen(!open)} className="text-gray-400 hover:text-blue-600 dark:hover:text-blue-300 w-4 h-4 flex items-center justify-center rounded hover:bg-gray-200/50 dark:hover:bg-white/10 transition-colors no-drag">
+          <button type="button" onClick={() => setOpen(!open)} className="text-fg-subtle hover:text-info w-4 h-4 flex items-center justify-center rounded hover:bg-surface-hover transition-colors no-drag">
             <AppIcon name={open ? 'keyboard_arrow_down' : 'keyboard_arrow_right'} size={14} strokeWidth={2.6} />
           </button>
         ) : (
           <span className="w-4 inline-block shrink-0" />
         )}
         <ColorizedFingerprint node={node} />
-        {!node.isVisible && <span className="text-tiny px-1 bg-red-50 text-red-500 border border-red-200 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300 rounded font-sans shrink-0 select-none">不可见</span>}
-        {node.visibleTextLen > 0 && <span className="text-tiny text-gray-400 font-sans shrink-0 select-none">({node.visibleTextLen} 字)</span>}
+        {!node.isVisible && <span className="text-tiny px-1 bg-danger/10 text-danger border border-danger/30 rounded font-sans shrink-0 select-none">不可见</span>}
+        {node.visibleTextLen > 0 && <span className="text-tiny text-fg-muted font-sans shrink-0 select-none">({node.visibleTextLen} 字)</span>}
       </div>
       {open && hasChildren && (
-        <div className="mt-0.5 border-l border-gray-100 dark:border-white/10 ml-4 pl-1">
+        <div className="mt-0.5 border-l border-border-subtle ml-4 pl-1">
           {node.children.map((c, i) => <SubtreeView key={i} node={c} depth={depth + 1} defaultOpenDepth={defaultOpenDepth} />)}
         </div>
       )}

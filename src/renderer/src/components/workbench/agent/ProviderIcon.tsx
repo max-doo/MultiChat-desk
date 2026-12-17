@@ -18,7 +18,7 @@ export function ProviderIcon({ providerId, name, size = 18, className = '' }: Pr
     return (
       <span
         aria-hidden
-        className={`inline-flex shrink-0 items-center justify-center text-text-primary [&>svg]:h-full [&>svg]:w-full ${className}`}
+        className={`inline-flex shrink-0 items-center justify-center text-fg-primary [&>svg]:h-full [&>svg]:w-full ${className}`}
         style={{ width: size, height: size }}
         dangerouslySetInnerHTML={{ __html: svg }}
       />

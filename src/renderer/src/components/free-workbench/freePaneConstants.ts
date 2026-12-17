@@ -36,44 +36,44 @@ export const FREE_PANE_TYPE_META: Record<FreePaneType, FreePaneTypeMeta> = {
   empty: {
     label: '待选',
     icon: 'add',
-    iconColorClass: 'text-gray-400',
-    badgeClass: 'bg-gray-100 text-gray-500 dark:bg-white/10 dark:text-gray-400'
+    iconColorClass: 'text-fg-muted',
+    badgeClass: 'bg-surface-hover text-fg-muted'
   },
   ai: {
     label: 'AI',
     icon: 'auto_awesome',
     iconColorClass: 'text-primary',
-    badgeClass: 'bg-blue-50 text-primary dark:bg-blue-400/15 dark:text-blue-300'
+    badgeClass: 'bg-info/10 text-primary'
   },
   agent: {
     label: 'Agent',
     icon: 'smart_toy',
-    iconColorClass: 'text-pink-600',
-    badgeClass: 'bg-pink-50 text-pink-700 dark:bg-pink-400/15 dark:text-pink-300'
+    iconColorClass: 'text-accent-pink',
+    badgeClass: 'bg-accent-pink/10 text-accent-pink'
   },
   file: {
     label: '文件',
     icon: 'folder',
-    iconColorClass: 'text-amber-600',
-    badgeClass: 'bg-amber-50 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300'
+    iconColorClass: 'text-warning',
+    badgeClass: 'bg-warning/10 text-warning'
   },
   web: {
     label: '浏览器',
     icon: 'public',
-    iconColorClass: 'text-cyan-600',
-    badgeClass: 'bg-cyan-50 text-cyan-700 dark:bg-cyan-400/15 dark:text-cyan-300'
+    iconColorClass: 'text-accent-cyan',
+    badgeClass: 'bg-accent-cyan/10 text-accent-cyan'
   },
   mindmap: {
     label: '导图',
     icon: 'diagram_flow_horizontal',
-    iconColorClass: 'text-indigo-600',
-    badgeClass: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-300'
+    iconColorClass: 'text-accent-indigo',
+    badgeClass: 'bg-accent-indigo/10 text-accent-indigo'
   },
   terminal: {
     label: '终端',
     icon: 'terminal',
-    iconColorClass: 'text-zinc-700 dark:text-zinc-100',
-    badgeClass: 'bg-zinc-200/80 text-zinc-800 dark:bg-white/10 dark:text-zinc-200'
+    iconColorClass: 'text-fg-primary',
+    badgeClass: 'bg-surface-active text-fg-primary'
   }
 }
 

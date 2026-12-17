@@ -10,19 +10,71 @@ interface PreparedMindmapSvg {
   title: string
 }
 
+const MINDMAP_EXPORT_THEME_VARS = [
+  '--reader-canvas-bg',
+  '--color-surface-rgb',
+  '--color-surface-solid-rgb',
+  '--color-surface-elevated-rgb',
+  '--color-surface-subtle-rgb',
+  '--color-surface-subtle-alpha',
+  '--color-surface-active-rgb',
+  '--color-surface-active-alpha',
+  '--color-border-rgb',
+  '--color-border-strong-rgb',
+  '--color-border-strong-alpha',
+  '--color-fg-primary-rgb',
+  '--color-fg-muted-rgb',
+  '--color-fg-subtle-rgb',
+  '--color-primary-rgb',
+  '--color-success-rgb',
+  '--color-highlight-rgb',
+  '--color-on-highlight-rgb',
+  '--mm-canvas-bg',
+  '--mm-link',
+  '--mm-hit-bg',
+  '--mm-root-bg',
+  '--mm-root-fg',
+  '--mm-l1-bg',
+  '--mm-l1-fg',
+  '--mm-l1-border',
+  '--mm-l2-fg',
+  '--mm-l2-hover',
+  '--mm-selection',
+  '--mm-selection-fill',
+  '--mm-drag-bg',
+  '--mm-drag-border',
+  '--mm-drag-fg',
+  '--mm-drop',
+  '--mm-editing',
+  '--mm-highlight-bg',
+  '--mm-highlight-fg',
+  '--mm-btn-bg',
+  '--mm-btn-border',
+  '--mm-btn-fg',
+  '--mm-btn-hover-bg',
+  '--mm-btn-hover-border',
+  '--mm-btn-hover-fg',
+  '--mm-btn-active-bg',
+  '--mm-btn-active-border',
+  '--mm-btn-active-fg'
+] as const
+
 function resolveSvgBackground(svgEl: SVGSVGElement): string {
   const computed = getComputedStyle(svgEl)
-  const canvasToken = computed.getPropertyValue('--mm-canvas-bg').trim()
-  if (canvasToken) return canvasToken
   if (computed.backgroundColor && computed.backgroundColor !== 'rgba(0, 0, 0, 0)') {
     return computed.backgroundColor
   }
-  return svgEl.getAttribute('data-mindmap-theme') === 'dark' ? '#18181b' : '#ffffff'
+  const canvasToken = computed.getPropertyValue('--mm-canvas-bg').trim()
+  if (canvasToken) return canvasToken
+  const surfaceRgb = computed.getPropertyValue('--color-surface-rgb').trim()
+  if (surfaceRgb) return `rgb(${surfaceRgb.replace(/\s+/g, ', ')})`
+  return 'transparent'
 }
 
 function prepareExportSvg(svgEl: SVGSVGElement | null, title: string): PreparedMindmapSvg | null {
   const gEl = svgEl?.querySelector('g')
   if (!svgEl || !gEl) return null
+  const computed = getComputedStyle(svgEl)
   const backgroundColor = resolveSvgBackground(svgEl)
 
   const bbox = gEl.getBBox()
@@ -53,6 +105,10 @@ function prepareExportSvg(svgEl: SVGSVGElement | null, title: string): PreparedM
   clone.style.width = `${width}px`
   clone.style.height = `${height}px`
   clone.style.background = backgroundColor
+  for (const name of MINDMAP_EXPORT_THEME_VARS) {
+    const value = computed.getPropertyValue(name).trim()
+    if (value) clone.style.setProperty(name, value)
+  }
 
   const bgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
   bgRect.setAttribute('x', `${minX}`)

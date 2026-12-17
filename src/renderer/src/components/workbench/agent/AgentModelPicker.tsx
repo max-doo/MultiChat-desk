@@ -114,21 +114,21 @@ const ModelRow = memo(function ModelRow({
       aria-disabled={saving}
       className={`group/row relative h-12 w-full text-left px-2.5 rounded-lg flex items-center justify-between transition-colors cursor-pointer ${
         isActive
-          ? 'bg-blue-50/80 dark:bg-primary-fill/15'
-          : 'hover:bg-black/[0.045] dark:hover:bg-white/[0.07]'
+          ? 'bg-primary-fill/10'
+          : 'hover:bg-surface-hover'
       } ${saving ? 'opacity-60 pointer-events-none' : ''}`}
     >
       <div className={`min-w-0 flex-1 ${showRemoveRecent ? 'pr-14' : 'pr-7'}`}>
         <div
           className={`text-label leading-tight truncate ${
             isActive
-              ? 'text-slate-900 dark:text-white font-semibold'
-              : 'text-text-primary dark:text-gray-200 font-medium'
+              ? 'text-fg-primary font-semibold'
+              : 'text-fg-primary font-medium'
           }`}
         >
           {model.name}
         </div>
-        <div className="text-caption text-text-secondary truncate mt-0.5">
+        <div className="text-caption text-fg-muted truncate mt-0.5">
           {provider.id}
           {model.contextWindow ? ` · ${Math.round(model.contextWindow / 1000)}k 上下文` : ''}
         </div>
@@ -140,7 +140,7 @@ const ModelRow = memo(function ModelRow({
           disabled={isRemovingRecent}
           title="移出常用模型"
           aria-label="移出常用模型"
-          className={`absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-text-secondary transition-all hover:bg-black/5 hover:text-rose-500 disabled:opacity-40 dark:hover:bg-white/10 ${
+          className={`absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-fg-muted transition-all hover:bg-surface-hover hover:text-danger disabled:opacity-40 ${
             isRemovingRecent ? 'opacity-40' : 'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100'
           }`}
         >
@@ -153,12 +153,12 @@ const ModelRow = memo(function ModelRow({
         disabled={isFavBusy}
         title={isFav ? '移出常用模型' : '加入常用模型'}
         aria-label={isFav ? '移出常用模型' : '加入常用模型'}
-        className={`absolute top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full transition-all hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/10 ${
+        className={`absolute top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full transition-all hover:bg-surface-hover disabled:opacity-40 ${
           showRemoveRecent ? 'right-7' : 'right-1.5'
         } ${
           isFav
-            ? 'text-amber-500'
-            : 'text-gray-300 hover:text-amber-400 dark:text-gray-600'
+            ? 'text-warning'
+            : 'text-fg-disabled hover:text-warning'
         } ${isFavBusy ? 'opacity-40' : 'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100'}`}
       >
         <AppIcon name="star" size={13} fill={isFav ? 'currentColor' : 'none'} />
@@ -444,12 +444,12 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
 
   return (
     <div className="flex flex-col text-label w-full select-none">
-      <div className="px-3.5 py-2.5 border-b border-black/[0.06] dark:border-white/10">
+      <div className="px-3.5 py-2.5 border-b border-border-subtle">
         <div className="flex items-center gap-2">
           <AppIcon
             name="search"
             size={15}
-            className="text-text-secondary shrink-0"
+            className="text-fg-muted shrink-0"
           />
           <input
             ref={inputRef}
@@ -463,7 +463,7 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
               }
             }}
             placeholder="搜索模型、厂商或上下文..."
-            className="w-full bg-transparent text-body text-text-primary placeholder:text-text-secondary/60 focus:outline-none dark:text-gray-100"
+            className="w-full bg-transparent text-body text-fg-primary placeholder:text-fg-muted/60 focus:outline-none"
           />
         </div>
       </div>
@@ -477,7 +477,7 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
           (() => {
             if (isInitialLoading) {
               return (
-                <div className="flex items-center justify-center gap-2 px-3 py-6 text-label text-text-secondary">
+                <div className="flex items-center justify-center gap-2 px-3 py-6 text-label text-fg-muted">
                   <AppIcon name="sync" size={14} className="animate-spin shrink-0" />
                   <span>正在读取模型目录…</span>
                 </div>
@@ -486,7 +486,7 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
             if (isSearching) {
               return (
                 <div className="px-3 py-6 text-center space-y-2">
-                  <div className="text-text-secondary text-label">没有匹配的模型</div>
+                  <div className="text-fg-muted text-label">没有匹配的模型</div>
                   <button
                     type="button"
                     onClick={() => updateQuery('')}
@@ -503,8 +503,8 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
                   <div className="w-9 h-9 rounded-full bg-primary-fill/10 text-primary flex items-center justify-center mb-2.5">
                     <AppIcon name="key" size={16} />
                   </div>
-                  <div className="text-body font-medium text-text-primary">尚未连接模型供应商</div>
-                  <div className="mt-1 text-caption text-text-secondary leading-relaxed">
+                  <div className="text-body font-medium text-fg-primary">尚未连接模型供应商</div>
+                  <div className="mt-1 text-caption text-fg-muted leading-relaxed">
                     连接一个供应商后，它的模型会显示在这里供选择
                   </div>
                   <button
@@ -513,7 +513,7 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
                       onClose()
                       openAgentSettings()
                     }}
-                    className="mt-3 h-8 rounded-lg bg-primary-fill px-4 text-label font-medium text-white transition-opacity hover:opacity-90"
+                    className="mt-3 h-8 rounded-lg bg-primary-fill px-4 text-label font-medium text-on-fill transition-opacity hover:opacity-90"
                   >
                     去连接供应商
                   </button>
@@ -522,11 +522,11 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
             }
             return (
               <div className="px-3 py-6 flex flex-col items-center text-center">
-                <div className="w-9 h-9 rounded-full bg-black/[0.05] text-text-secondary flex items-center justify-center mb-2.5 dark:bg-white/10">
+                <div className="w-9 h-9 rounded-full bg-surface-hover text-fg-muted flex items-center justify-center mb-2.5">
                   <AppIcon name="smart_toy" size={16} />
                 </div>
-                <div className="text-body font-medium text-text-primary">暂无可用模型</div>
-                <div className="mt-1 text-caption text-text-secondary leading-relaxed">
+                <div className="text-body font-medium text-fg-primary">暂无可用模型</div>
+                <div className="mt-1 text-caption text-fg-muted leading-relaxed">
                   在供应商设置中检查登录状态，或刷新模型目录
                 </div>
                 <button
@@ -535,7 +535,7 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
                     onClose()
                     openAgentSettings()
                   }}
-                  className="mt-3 h-8 rounded-lg bg-primary-fill px-4 text-label font-medium text-white transition-opacity hover:opacity-90"
+                  className="mt-3 h-8 rounded-lg bg-primary-fill px-4 text-label font-medium text-on-fill transition-opacity hover:opacity-90"
                 >
                   打开供应商设置
                 </button>
@@ -553,9 +553,9 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
                     <div
                       key={entry.key}
                       style={{ position: 'absolute', top, left: 0, right: 0, height: entry.height }}
-                      className="px-2 flex items-center gap-1.5 text-label text-text-secondary font-medium"
+                      className="px-2 flex items-center gap-1.5 text-label text-fg-muted font-medium"
                     >
-                      <AppIcon name="star" size={12} className="text-amber-500 shrink-0" fill="currentColor" />
+                      <AppIcon name="star" size={12} className="text-warning shrink-0" fill="currentColor" />
                       <span className="truncate">常用模型</span>
                       <span className="shrink-0 ml-auto text-caption tabular-nums">{entry.count}</span>
                     </div>
@@ -568,7 +568,7 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
                       style={{ position: 'absolute', top, left: 0, right: 0, height: entry.height }}
                       className="flex items-center px-1"
                     >
-                      <div className="w-full border-t border-slate-100 dark:border-white/10" />
+                      <div className="w-full border-t border-border-subtle" />
                     </div>
                   )
                 }
@@ -582,7 +582,7 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
                         type="button"
                         onClick={() => toggleProvider(entry.provider.id)}
                         aria-expanded={!entry.isCollapsed}
-                        className="w-full h-full px-2 rounded-lg flex items-center justify-between text-label text-text-secondary font-medium hover:text-text-primary hover:bg-slate-50 transition-colors dark:hover:text-gray-200 dark:hover:bg-white/5"
+                        className="w-full h-full px-2 rounded-lg flex items-center justify-between text-label text-fg-muted font-medium hover:text-fg-primary hover:bg-surface-subtle transition-colors"
                       >
                         <span className="flex items-center gap-1 min-w-0">
                           <AppIcon
@@ -596,7 +596,7 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
                         </span>
                         <span className="shrink-0 flex items-center gap-1.5 ml-2">
                           {entry.quotaBadge && (
-                            <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-tiny text-emerald-700 dark:text-emerald-300">
+                            <span className="rounded bg-success/10 px-1.5 py-0.5 font-mono text-tiny text-success">
                               {entry.quotaBadge}
                             </span>
                           )}
@@ -635,32 +635,32 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
       </div>
 
       {error && (
-        <div className="px-3.5 py-2 border-t border-black/[0.06] text-label text-rose-600 dark:border-white/10 dark:text-rose-400">
+        <div className="px-3.5 py-2 border-t border-border-subtle text-label text-danger">
           {error}
         </div>
       )}
 
-      <div className="border-t border-black/[0.06] px-3.5 py-3 dark:border-white/10">
+      <div className="border-t border-border-subtle px-3.5 py-3">
         {supportsThinking ? (
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-label font-semibold text-text-primary dark:text-gray-200">
+              <span className="text-label font-semibold text-fg-primary">
                 思考强度
               </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-primary border border-blue-100 text-caption font-semibold dark:bg-primary-fill/15 dark:border-primary/30">
+              <span className="px-2.5 py-0.5 rounded-full bg-primary-fill/10 text-primary border border-primary/30 text-caption font-semibold">
                 {THINKING_LABELS[thinkingLevel] ?? thinkingLevel}
               </span>
             </div>
 
             <div>
-              <div className="relative h-6 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden select-none">
-                {/* 渐变激活填充条（使用项目 diffuse 四色渐变，越高越暖） */}
+              <div className="relative h-6 rounded-full bg-surface-active overflow-hidden select-none">
+                {/* 渐变激活填充条：消费语义色角色，随最近主题边界解析。 */}
                 <div
                   className="absolute inset-0 transition-all duration-150"
                   style={{
                     clipPath: `inset(0 calc((100% - 24px) * ${1 - thinkingRatio}) 0 0 round 9999px)`,
                     background:
-                      'linear-gradient(90deg, #3b82f6 0%, #D2E8FF 35%, #FFC8DA 65%, #FFF5D6 100%)'
+                      'linear-gradient(90deg, rgb(var(--color-primary-fill-rgb)) 0%, rgb(var(--color-accent-sky-rgb)) 35%, rgb(var(--color-accent-pink-rgb)) 65%, rgb(var(--color-highlight-rgb)) 100%)'
                   }}
                 />
                 {thinkingLevels.map((lvl, idx) => {
@@ -672,15 +672,15 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
                       key={lvl}
                       className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full pointer-events-none transition-colors ${
                         isPassed
-                          ? 'bg-slate-700/35 dark:bg-white/75'
-                          : 'bg-slate-400/60 dark:bg-white/25'
+                          ? 'bg-fg-primary/75'
+                          : 'bg-fg-muted/40'
                       }`}
                       style={{ left: `calc(12px + (100% - 24px) * ${ratio})` }}
                     />
                   )
                 })}
                 <div
-                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-white shadow-md border border-slate-200/80 pointer-events-none transition-all duration-150 dark:border-white/20"
+                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-surface-elevated shadow-md border border-border-subtle pointer-events-none transition-all duration-150"
                   style={{ left: `calc(12px + (100% - 24px) * ${thinkingRatio})` }}
                 />
                 <input
@@ -703,7 +703,7 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
                     className={`text-caption transition-colors cursor-pointer ${
                       idx === currentThinkingIndex
                         ? 'text-primary font-semibold'
-                        : 'text-text-secondary hover:text-text-primary dark:hover:text-gray-200'
+                        : 'text-fg-muted hover:text-fg-primary'
                     }`}
                   >
                     {THINKING_LABELS[lvl] ?? lvl}
@@ -713,7 +713,7 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
             </div>
           </div>
         ) : (
-          <div className="flex items-center text-text-secondary text-label py-0.5">
+          <div className="flex items-center text-fg-muted text-label py-0.5">
             <span className="text-caption">当前模型不支持思考强度调节</span>
           </div>
         )}

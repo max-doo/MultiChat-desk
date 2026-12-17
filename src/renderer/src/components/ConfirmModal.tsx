@@ -43,14 +43,14 @@ function ConfirmModal({
     switch (type) {
       case 'danger':
         return {
-          button: 'bg-red-600 hover:bg-red-500',
-          icon: 'text-red-500',
+          button: 'bg-danger-fill hover:bg-danger-fill',
+          icon: 'text-danger',
           iconName: 'error'
         }
       case 'warning':
         return {
-          button: 'bg-yellow-600 hover:bg-yellow-500',
-          icon: 'text-yellow-500',
+          button: 'bg-warning-fill hover:bg-warning-fill',
+          icon: 'text-warning',
           iconName: 'warning'
         }
       default:
@@ -69,23 +69,23 @@ function ConfirmModal({
       <div className="p-5">
         <div className="mb-4 flex items-center gap-3">
           <AppIcon name={theme.iconName} size={20} className={theme.icon} />
-          <h3 className="text-title font-semibold text-text-primary">{title}</h3>
+          <h3 className="text-title font-semibold text-fg-primary">{title}</h3>
         </div>
 
-        <p className="mb-6 text-body leading-relaxed text-text-secondary">{message}</p>
+        <p className="mb-6 text-body leading-relaxed text-fg-muted">{message}</p>
 
         <div className="flex gap-3">
           <button
             onClick={onCancel}
             disabled={isConfirming}
-            className="h-9 flex-1 rounded-lg border border-black/10 bg-black/[0.04] px-4 text-body font-medium text-text-secondary transition-colors hover:bg-black/[0.08] hover:text-text-primary disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.06] dark:hover:bg-white/[0.12] reader-dark:border-white/10 reader-dark:bg-white/[0.06] reader-dark:hover:bg-white/[0.12]"
+            className="h-9 flex-1 rounded-lg border border-border-subtle bg-surface-subtle px-4 text-body font-medium text-fg-muted transition-colors hover:bg-surface-active hover:text-fg-primary disabled:opacity-50"
           >
             {cancelText}
           </button>
           <button
             onClick={handleConfirm}
             disabled={isConfirming}
-            className={`h-9 flex-1 rounded-lg px-4 text-body font-medium text-white transition-colors disabled:opacity-50 ${theme.button}`}
+            className={`h-9 flex-1 rounded-lg px-4 text-body font-medium text-on-fill transition-colors disabled:opacity-50 ${theme.button}`}
           >
             {confirmText}
           </button>

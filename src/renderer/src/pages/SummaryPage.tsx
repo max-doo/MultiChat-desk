@@ -302,14 +302,14 @@ function SummaryPage({ onNavigateBack, initialHistoryItem, isActive }: SummaryPa
       <div className="p-6 flex flex-col h-full overflow-hidden flex-1">
         <button
           onClick={onNavigateBack}
-          className="flex items-center gap-2 text-text-secondary hover:text-text-primary transition-colors mb-4 shrink-0 self-start"
+          className="flex items-center gap-2 text-fg-muted hover:text-fg-primary transition-colors mb-4 shrink-0 self-start"
         >
           <AppIcon name="arrow_back" />
           <span>返回对话窗口</span>
         </button>
 
         {snapshotModelIds.length > 0 && (
-          <div className="flex items-center gap-2 px-4 py-2 bg-amber-50 border-b border-amber-200 text-amber-800 text-sm mb-4 shrink-0 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
+          <div className="flex items-center gap-2 px-4 py-2 bg-warning/10 border-b border-warning/30 text-warning text-sm mb-4 shrink-0">
             <AppIcon name="history" size={18} />
             <span>
               本次总结包含 {snapshotModelIds.length} 个模型的本地历史快照（实时页面不可用）
@@ -318,7 +318,7 @@ function SummaryPage({ onNavigateBack, initialHistoryItem, isActive }: SummaryPa
         )}
 
         {isLoadingResponses ? (
-          <div className="flex flex-col items-center justify-center h-full text-text-secondary">
+          <div className="flex flex-col items-center justify-center h-full text-fg-muted">
             <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin mb-3"></div>
             <p>正在加载模型回复...</p>
           </div>
@@ -349,7 +349,7 @@ function SummaryPage({ onNavigateBack, initialHistoryItem, isActive }: SummaryPa
 
       {/* 拖拽调整宽度的把手 */}
       <div
-        className="w-1 cursor-col-resize hover:bg-primary-fill/50 active:bg-primary-fill bg-gray-200 transition-colors z-10 shrink-0 dark:bg-white/10"
+        className="w-1 cursor-col-resize hover:bg-primary-fill/50 active:bg-primary-fill bg-surface-active transition-colors z-10 shrink-0"
         onMouseDown={handleMouseDown}
         title="拖拽调整宽度"
       />

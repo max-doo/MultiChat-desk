@@ -25,19 +25,19 @@ export default function AppearanceSettingsSection(): JSX.Element {
   return <section>
     <div className="space-y-5 rounded-xl glass-panel p-4">
       <div role="radiogroup" aria-label="外观模式" onKeyDown={event => handleRadioKeyDown(event, modes, state.preference, setTheme, 'appearance-mode')} className="grid grid-cols-3 gap-2">
-        {modes.map((mode) => <button key={mode.value} data-appearance-mode={mode.value} type="button" role="radio" tabIndex={state.preference === mode.value ? 0 : -1} aria-checked={state.preference === mode.value} onClick={() => setTheme(mode.value)} className={'rounded-lg border p-3 text-label text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ' + (state.preference === mode.value ? 'border-primary bg-primary-fill/10' : 'border-black/10 dark:border-white/10')}>
+        {modes.map((mode) => <button key={mode.value} data-appearance-mode={mode.value} type="button" role="radio" tabIndex={state.preference === mode.value ? 0 : -1} aria-checked={state.preference === mode.value} onClick={() => setTheme(mode.value)} className={'rounded-lg border p-3 text-label text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ' + (state.preference === mode.value ? 'border-primary bg-primary-fill/10' : 'border-border-subtle')}>
           <span className={'mb-2 block h-10 rounded-md bg-gradient-to-br ' + ((mode.value === 'dark' || (mode.value === 'system' && state.resolvedTheme === 'dark')) ? 'from-zinc-700 to-zinc-950' : 'from-sky-100 to-white')} />{mode.label}
         </button>)}
       </div>
       <div>
-        <div className="mb-2 text-label text-text-secondary">深色底部渐变</div>
+        <div className="mb-2 text-label text-fg-muted">深色底部渐变</div>
         <div role="radiogroup" aria-label="深色底部渐变" onKeyDown={event => handleRadioKeyDown(event, palettes, state.palette, setPalette, 'appearance-palette')} className="grid grid-cols-3 gap-2">
-          {palettes.map((palette) => <button key={palette.value} data-appearance-palette={palette.value} type="button" role="radio" tabIndex={state.palette === palette.value ? 0 : -1} aria-checked={state.palette === palette.value} onClick={() => setPalette(palette.value)} className={'overflow-hidden rounded-lg border text-label text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ' + (state.palette === palette.value ? 'border-primary' : 'border-black/10 dark:border-white/10')}>
+          {palettes.map((palette) => <button key={palette.value} data-appearance-palette={palette.value} type="button" role="radio" tabIndex={state.palette === palette.value ? 0 : -1} aria-checked={state.palette === palette.value} onClick={() => setPalette(palette.value)} className={'overflow-hidden rounded-lg border text-label text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ' + (state.palette === palette.value ? 'border-primary' : 'border-border-subtle')}>
             <span className={'block h-10 bg-gradient-to-r ' + palette.className} /><span className="block py-1.5">{palette.label}</span>
           </button>)}
         </div>
       </div>
-      {state.preference === 'system' && <div className="text-caption text-text-secondary">当前：{state.resolvedTheme === 'dark' ? '深色' : '浅色'}</div>}
+      {state.preference === 'system' && <div className="text-caption text-fg-muted">当前：{state.resolvedTheme === 'dark' ? '深色' : '浅色'}</div>}
     </div>
   </section>
 }

@@ -15,7 +15,7 @@ const SIZE_CLASS: Record<ModalSize, string> = {
 
 const PANEL_CLASS: Record<ModalVariant, string> = {
   solid:
-    'bg-app border border-gray-200 rounded-xl shadow-2xl dark:border-gray-700 dark:bg-gray-800',
+    'bg-surface-elevated border border-border-subtle rounded-xl shadow-2xl',
   glass: 'liquid-glass-modal rounded-2xl'
 }
 
@@ -23,7 +23,7 @@ const BACKDROP_CLASS: Record<ModalBackdrop, string> = {
   // 保留透明全屏拦截层，避免点击穿透到底层 <webview> 并维持 closeOnBackdrop 语义
   none: 'bg-transparent',
   // 轻量纯色压暗，不使用 backdrop-blur / 透明度动画，避免 Electron 合成器重绘卡顿
-  dim: 'bg-black/25'
+  dim: 'bg-overlay-scrim-dim'
 }
 
 // 仅对弹窗面板做缩放淡入，不对全屏遮罩做淡入动画
@@ -135,12 +135,12 @@ export function ModalHeader({
   children
 }: ModalHeaderProps): JSX.Element {
   return (
-    <div className="flex shrink-0 items-center justify-between border-b border-black/5 p-4 dark:border-white/10 reader-dark:border-white/10">
+    <div className="flex shrink-0 items-center justify-between border-b border-border-subtle p-4">
       <div className="flex min-w-0 items-center gap-2.5">
         {icon && <AppIcon name={icon as never} size={20} className={`shrink-0 ${iconClassName}`} />}
         <div className="min-w-0">
-          <h3 className="truncate text-title font-semibold text-text-primary">{title}</h3>
-          {subtitle && <p className="mt-0.5 truncate text-caption text-text-secondary">{subtitle}</p>}
+          <h3 className="truncate text-title font-semibold text-fg-primary">{title}</h3>
+          {subtitle && <p className="mt-0.5 truncate text-caption text-fg-muted">{subtitle}</p>}
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1">
@@ -150,7 +150,7 @@ export function ModalHeader({
             type="button"
             onClick={onClose}
             aria-label={closeLabel}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10 reader-dark:hover:bg-white/10"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary"
           >
             <AppIcon name="close" size={20} />
           </button>
@@ -169,7 +169,7 @@ export interface ModalFooterProps {
 export function ModalFooter({ children, className = '' }: ModalFooterProps): JSX.Element {
   return (
     <div
-      className={`flex shrink-0 items-center gap-2 border-t border-black/5 p-4 dark:border-white/10 reader-dark:border-white/10 ${className}`}
+      className={`flex shrink-0 items-center gap-2 border-t border-border-subtle p-4 ${className}`}
     >
       {children}
     </div>

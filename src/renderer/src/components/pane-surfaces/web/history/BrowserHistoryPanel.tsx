@@ -69,7 +69,7 @@ function HistoryRow({
   onRemove: () => void
 }): JSX.Element {
   return (
-    <div className="group flex items-center gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]">
+    <div className="group flex items-center gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-surface-hover">
       <FaviconImage
         url={item.url}
         favicon={favicon}
@@ -82,12 +82,12 @@ function HistoryRow({
         onClick={(event) => onOpen(event.metaKey || event.ctrlKey ? 'new-tab' : 'current')}
         className="min-w-0 flex-1 text-left"
       >
-        <div className="truncate text-body text-text-primary">{item.title}</div>
-        <div className="truncate text-caption text-text-secondary">
+        <div className="truncate text-body text-fg-primary">{item.title}</div>
+        <div className="truncate text-caption text-fg-muted">
           {bookmarkHost(item.url)}
         </div>
       </button>
-      <span className="shrink-0 text-caption tabular-nums text-text-secondary">
+      <span className="shrink-0 text-caption tabular-nums text-fg-muted">
         {timeLabel(item.lastVisitedAt)}
       </span>
       <div className="flex shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
@@ -95,7 +95,7 @@ function HistoryRow({
           type="button"
           onClick={() => onOpen('new-tab')}
           title="在新标签页打开"
-          className="flex h-6 w-6 items-center justify-center rounded-md text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+          className="flex h-6 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-surface-hover hover:text-fg-primary"
         >
           <AppIcon name="open_in_new" size={14} />
         </button>
@@ -104,7 +104,7 @@ function HistoryRow({
           onClick={onRemove}
           disabled={removing}
           title="删除记录"
-          className="flex h-6 w-6 items-center justify-center rounded-md text-text-secondary hover:bg-rose-500/10 hover:text-rose-500 disabled:opacity-50"
+          className="flex h-6 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-danger/10 hover:text-danger disabled:opacity-50"
         >
           <AppIcon
             name={removing ? 'progress_activity' : 'delete'}
@@ -238,7 +238,7 @@ export function BrowserHistoryPanel({
           onClick={() => setClearOpen(true)}
           disabled={!hasHistory || loading}
           title="清空浏览历史"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-rose-500/10 hover:text-rose-500 disabled:opacity-40"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-danger/10 hover:text-danger disabled:opacity-40"
         >
           <AppIcon name="delete_sweep" size={15} />
         </button>
@@ -246,21 +246,21 @@ export function BrowserHistoryPanel({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {loading && (
-          <div className="flex items-center justify-center gap-2 py-8 text-body text-text-secondary">
+          <div className="flex items-center justify-center gap-2 py-8 text-body text-fg-muted">
             <AppIcon name="progress_activity" size={16} className="animate-spin" />
             正在读取历史
           </div>
         )}
 
         {!loading && items.length === 0 && !error && (
-          <div className="px-2 py-7 text-center text-body text-text-secondary">
+          <div className="px-2 py-7 text-center text-body text-fg-muted">
             {debouncedQuery ? '没有匹配的浏览记录' : '暂无浏览记录'}
           </div>
         )}
 
         {groups.map((group) => (
           <section key={group.key}>
-            <div className="px-2 pb-1 pt-2 text-caption font-medium text-text-secondary">
+            <div className="px-2 pb-1 pt-2 text-caption font-medium text-fg-muted">
               {group.label}
             </div>
             {group.items.map((item) => (
@@ -281,7 +281,7 @@ export function BrowserHistoryPanel({
             type="button"
             disabled={loadingMore}
             onClick={() => void loadPage(items.length, true)}
-            className="mt-1 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg text-caption text-text-secondary transition-colors hover:bg-black/[0.04] hover:text-text-primary disabled:opacity-50 dark:hover:bg-white/[0.06]"
+            className="mt-1 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg text-caption text-fg-muted transition-colors hover:bg-surface-subtle hover:text-fg-primary disabled:opacity-50"
           >
             {loadingMore && <AppIcon name="progress_activity" size={13} className="animate-spin" />}
             加载更多
@@ -289,7 +289,7 @@ export function BrowserHistoryPanel({
         )}
 
         {error && (
-          <div className="mx-1 mt-2 flex items-start gap-2 rounded-lg bg-rose-500/10 px-2.5 py-2 text-caption text-rose-600 dark:text-rose-300">
+          <div className="mx-1 mt-2 flex items-start gap-2 rounded-lg bg-danger/10 px-2.5 py-2 text-caption text-danger">
             <span className="min-w-0 flex-1">{error}</span>
             <button type="button" onClick={() => setError(null)} title="关闭">
               <AppIcon name="close" size={12} />

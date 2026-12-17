@@ -1,34 +1,29 @@
 /**
  * Agent Diff Review 投影与交互层视觉（Decoration 体系）。
- * 色板遵循 DESIGN.md token 语义的既有 workbench 色系（git gutter/annotations 同族色阶），
- * 深浅色双主题均可读；界面零说明文字。
+ * 状态色与表面色全部消费主题边界的语义角色，明暗、纸张材质及嵌套作用域
+ * 均由 CSS 变量解析；界面零说明文字。
  */
 
 /* —— 行内词级高亮（Decoration.inline） —— */
 .mc-diff-word-ins {
-  background: rgba(34, 197, 94, 0.18);
+  background: rgb(var(--color-success-rgb) / 0.18);
   border-radius: 2px;
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-word-ins:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background: rgba(34, 197, 94, 0.26);
-}
+
 
 /* —— 行内删除片段（widget） —— */
 .mc-diff-word-del {
-  background: rgba(239, 68, 68, 0.12);
-  color: rgba(220, 38, 38, 0.85);
+  background: rgb(var(--color-danger-rgb) / 0.14);
+  color: rgb(var(--color-danger-rgb) / 0.9);
   text-decoration: line-through;
-  text-decoration-color: rgba(220, 38, 38, 0.7);
+  text-decoration-color: rgb(var(--color-danger-rgb) / 0.7);
   border-radius: 2px;
   padding: 0 1px;
   user-select: none;
   pointer-events: none;
   white-space: pre-wrap;
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-word-del:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background: rgba(239, 68, 68, 0.2);
-  color: rgba(252, 165, 165, 0.9);
-}
+
 
 /* —— 块级删除幽灵（widget） —— */
 .mc-diff-ghost-block {
@@ -36,9 +31,9 @@
   margin: 4px 0;
   padding: 1px 10px;
   border-radius: 0 6px 6px 0;
-  background: rgba(115, 115, 115, 0.08);
-  box-shadow: inset 2px 0 0 rgba(239, 68, 68, 0.5);
-  color: rgba(220, 38, 38, 0.75);
+  background: rgb(var(--color-surface-subtle-rgb) / var(--color-surface-subtle-alpha));
+  box-shadow: inset 2px 0 0 rgb(var(--color-danger-rgb) / 0.5);
+  color: rgb(var(--color-danger-rgb) / 0.8);
   font-size: 0.92em;
   line-height: 1.55;
   white-space: pre-wrap;
@@ -49,17 +44,14 @@
   display: block;
   padding: 3px 0;
   text-decoration: line-through;
-  text-decoration-color: rgba(220, 38, 38, 0.45);
+  text-decoration-color: rgb(var(--color-danger-rgb) / 0.45);
   opacity: 0.85;
   /* 长删除块截断职责在内层：外层块不 overflow:hidden，
      否则半浮出的「已删除」角标（top:-7px）上半被裁 */
   max-height: 9.5em;
   overflow: hidden;
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-ghost-block:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background: rgba(163, 163, 163, 0.1);
-  color: rgba(252, 165, 165, 0.75);
-}
+
 
 /* —— hunk 类型角标（原型 .hunk-tag：10px 胶囊，右上角半浮出，pointer-events 穿透） ——
    一个 hunk 一个角标：只对文档序首个覆盖块（.mc-diff-block-tag-anchor）渲染，
@@ -82,22 +74,22 @@
   padding: 0 6px;
   border-radius: 999px;
   font-weight: 600;
-  color: #fff;
+  color: rgb(var(--color-on-fill-rgb));
   pointer-events: none;
 }
 .mc-diff-ghost-block::after {
-  content: '已删除';
-  background: rgb(239, 68, 68);
+  content: "已删除";
+  background: rgb(var(--color-danger-fill-rgb));
 }
 .mc-diff-block-insert.mc-diff-block-tag-anchor:not(.node-codeBlock)::after,
 .mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-tag-anchor)::after {
-  content: '新增';
-  background: rgb(34, 197, 94);
+  content: "新增";
+  background: rgb(var(--color-success-fill-rgb));
 }
 .mc-diff-block-format.mc-diff-block-tag-anchor:not(.node-codeBlock)::after,
 .mc-codeblock:has(.mc-diff-block-format.mc-diff-block-tag-anchor)::after {
-  content: '格式修改';
-  background: rgb(245, 158, 11);
+  content: "格式修改";
+  background: rgb(var(--color-warning-fill-rgb));
 }
 
 /* —— 块级标识（非 codeBlock：原生 .bn-block-content 与非 frame React NodeView 包装器） —— */
@@ -107,23 +99,19 @@
 }
 .mc-diff-block-insert:not(.node-codeBlock) {
   position: relative;
-  background: rgba(34, 197, 94, 0.07);
-  box-shadow: inset 2px 0 0 rgba(34, 197, 94, 0.55);
+  background: rgb(var(--color-success-rgb) / 0.1);
+  box-shadow: inset 2px 0 0 rgb(var(--color-success-rgb) / 0.55);
 }
 .mc-diff-block-modify:not(.node-codeBlock) {
-  box-shadow: inset 2px 0 0 rgba(59, 130, 246, 0.55);
+  box-shadow: inset 2px 0 0 rgb(var(--color-info-rgb) / 0.55);
 }
 .mc-diff-block-format:not(.node-codeBlock) {
   position: relative;
-  background: rgba(245, 158, 11, 0.08);
-  box-shadow: inset 2px 0 0 rgba(245, 158, 11, 0.55);
+  background: rgb(var(--color-warning-rgb) / 0.1);
+  box-shadow: inset 2px 0 0 rgb(var(--color-warning-rgb) / 0.55);
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-block-insert:not(.node-codeBlock):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background: rgba(34, 197, 94, 0.12);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-block-format:not(.node-codeBlock):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background: rgba(245, 158, 11, 0.14);
-}
+
+
 
 /* —— codeBlock 整卡审阅高亮（renderFrame 宿主 .mc-codeblock） ——
    .mc-codeblock 左侧有不透明 .mc-codeblock-gutter，inset 阴影会被行号列挡住，故用左边框着色；
@@ -146,46 +134,28 @@
   border-radius: 0 0 7px 5px;
 }
 .mc-codeblock:has(.mc-diff-block-modify) {
-  border-color: rgba(59, 130, 246, 0.45);
-  border-left: 3px solid rgba(59, 130, 246, 0.75);
+  border-color: rgb(var(--color-info-rgb) / 0.45);
+  border-left: 3px solid rgb(var(--color-info-rgb) / 0.75);
 }
 .mc-codeblock:has(.mc-diff-block-insert) {
-  border-color: rgba(34, 197, 94, 0.45);
-  border-left: 3px solid rgba(34, 197, 94, 0.75);
+  border-color: rgb(var(--color-success-rgb) / 0.45);
+  border-left: 3px solid rgb(var(--color-success-rgb) / 0.75);
 }
 .mc-codeblock:has(.mc-diff-block-insert) .mc-codeblock-header {
-  background-color: rgba(34, 197, 94, 0.09);
+  background-color: rgb(var(--color-success-rgb) / 0.12);
 }
 .mc-codeblock:has(.mc-diff-block-format) {
-  border-color: rgba(245, 158, 11, 0.45);
-  border-left: 3px solid rgba(245, 158, 11, 0.75);
+  border-color: rgb(var(--color-warning-rgb) / 0.45);
+  border-left: 3px solid rgb(var(--color-warning-rgb) / 0.75);
 }
 .mc-codeblock:has(.mc-diff-block-format) .mc-codeblock-header {
-  background-color: rgba(245, 158, 11, 0.1);
+  background-color: rgb(var(--color-warning-rgb) / 0.12);
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-modify):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-modify):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  border-color: rgba(96, 165, 250, 0.5);
-  border-left: 3px solid rgba(96, 165, 250, 0.85);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-insert):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-insert):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  border-color: rgba(74, 222, 128, 0.45);
-  border-left: 3px solid rgba(74, 222, 128, 0.8);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-insert) .mc-codeblock-header:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-insert) .mc-codeblock-header:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: rgba(34, 197, 94, 0.16);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-format):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-format):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  border-color: rgba(251, 191, 36, 0.45);
-  border-left: 3px solid rgba(251, 191, 36, 0.8);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-format) .mc-codeblock-header:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-format) .mc-codeblock-header:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: rgba(245, 158, 11, 0.18);
-}
+
+
+
+
+
 
 /* hover 联动强调（操作预告）：交互层在 hover 状态变化时给同一 hunkId 的全部
    投影元素（含幽灵 widget）同步加类——跨块 hunk 的多块投影形态下预告真实操作范围。
@@ -193,88 +163,52 @@
 .mc-diff-block.mc-diff-block-hover-emphasis:not(.node-codeBlock),
 .mc-diff-ghost-block.mc-diff-block-hover-emphasis {
   box-shadow:
-    inset 2px 0 0 rgba(59, 130, 246, 0.85),
-    0 0 0 1px rgba(59, 130, 246, 0.25);
+    inset 2px 0 0 rgb(var(--color-info-rgb) / 0.85),
+    0 0 0 1px rgb(var(--color-info-rgb) / 0.25);
 }
 .mc-diff-block-insert.mc-diff-block-hover-emphasis:not(.node-codeBlock) {
-  background: rgba(34, 197, 94, 0.14);
+  background: rgb(var(--color-success-rgb) / 0.18);
 }
 .mc-codeblock:has(.mc-diff-block-hover-emphasis) {
-  border-color: rgba(59, 130, 246, 0.65);
-  border-left: 3px solid rgba(59, 130, 246, 0.9);
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.22);
+  border-color: rgb(var(--color-info-rgb) / 0.65);
+  border-left: 3px solid rgb(var(--color-info-rgb) / 0.9);
+  box-shadow: 0 0 0 2px rgb(var(--color-info-rgb) / 0.22);
 }
 .mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-hover-emphasis) .mc-codeblock-header {
-  background-color: rgba(34, 197, 94, 0.14);
+  background-color: rgb(var(--color-success-rgb) / 0.18);
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-block.mc-diff-block-hover-emphasis:not(.node-codeBlock):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-ghost-block.mc-diff-block-hover-emphasis:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-block.mc-diff-block-hover-emphasis:not(.node-codeBlock):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-ghost-block.mc-diff-block-hover-emphasis:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  box-shadow:
-    inset 2px 0 0 rgba(59, 130, 246, 0.9),
-    0 0 0 1px rgba(59, 130, 246, 0.4);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-block-insert.mc-diff-block-hover-emphasis:not(.node-codeBlock):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-block-insert.mc-diff-block-hover-emphasis:not(.node-codeBlock):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background: rgba(34, 197, 94, 0.2);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-hover-emphasis):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-hover-emphasis):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  border-color: rgba(96, 165, 250, 0.75);
-  border-left: 3px solid rgba(96, 165, 250, 0.95);
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.32);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-hover-emphasis) .mc-codeblock-header:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-hover-emphasis) .mc-codeblock-header:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: rgba(34, 197, 94, 0.24);
-}
+
+
+
+
 
 /* —— 导航定位点亮（pill 跳转的当前变更，持续点亮直到跳转下一处） ——
    比 hover 强调更强的蓝色实心环：定位后滚动查看长块时仍能一眼找回边界。 */
 .mc-diff-block.mc-diff-block-nav-focus:not(.node-codeBlock),
 .mc-diff-ghost-block.mc-diff-block-nav-focus {
   box-shadow:
-    inset 2px 0 0 rgba(37, 99, 235, 1),
-    0 0 0 2px rgba(59, 130, 246, 0.4);
+    inset 2px 0 0 rgb(var(--color-info-fill-rgb)),
+    0 0 0 2px rgb(var(--color-info-rgb) / 0.4);
 }
 .mc-diff-block-insert.mc-diff-block-nav-focus:not(.node-codeBlock) {
-  background: rgba(34, 197, 94, 0.16);
+  background: rgb(var(--color-success-rgb) / 0.2);
 }
 .mc-codeblock:has(.mc-diff-block-nav-focus) {
-  border-color: rgba(37, 99, 235, 0.8);
-  border-left: 3px solid rgba(37, 99, 235, 1);
-  box-shadow: 0 0 0 2.5px rgba(59, 130, 246, 0.35);
+  border-color: rgb(var(--color-info-fill-rgb) / 0.8);
+  border-left: 3px solid rgb(var(--color-info-fill-rgb));
+  box-shadow: 0 0 0 2.5px rgb(var(--color-info-rgb) / 0.35);
 }
 .mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-nav-focus) .mc-codeblock-header {
-  background-color: rgba(34, 197, 94, 0.16);
+  background-color: rgb(var(--color-success-rgb) / 0.2);
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-block.mc-diff-block-nav-focus:not(.node-codeBlock):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-ghost-block.mc-diff-block-nav-focus:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-block.mc-diff-block-nav-focus:not(.node-codeBlock):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-ghost-block.mc-diff-block-nav-focus:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  box-shadow:
-    inset 2px 0 0 rgba(96, 165, 250, 1),
-    0 0 0 2px rgba(96, 165, 250, 0.5);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-block-insert.mc-diff-block-nav-focus:not(.node-codeBlock):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-block-insert.mc-diff-block-nav-focus:not(.node-codeBlock):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background: rgba(34, 197, 94, 0.22);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-nav-focus):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-nav-focus):not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  border-color: rgba(96, 165, 250, 0.9);
-  border-left: 3px solid rgba(96, 165, 250, 1);
-  box-shadow: 0 0 0 2.5px rgba(96, 165, 250, 0.42);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-nav-focus) .mc-codeblock-header:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-nav-focus) .mc-codeblock-header:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background-color: rgba(34, 197, 94, 0.26);
-}
+
+
+
+
 
 /* frontmatter 操作条被定位时的同步点亮 */
 .mc-diff-fm-strip.mc-diff-fm-nav-focus {
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.4);
+  box-shadow: 0 0 0 2px rgb(var(--color-info-rgb) / 0.4);
 }
 
 /* —— hover ✓/✗ 浮动按钮组（共享单一覆盖层） —— */
@@ -287,21 +221,15 @@
   gap: 4px;
   padding: 2px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow:
-    0 1px 3px rgba(0, 0, 0, 0.12),
-    0 4px 12px rgba(0, 0, 0, 0.1);
-  border: 1px solid rgba(0, 0, 0, 0.06);
+  background: var(--solid-menu-bg);
+  box-shadow: var(--solid-menu-shadow);
+  border: 1px solid var(--solid-menu-border);
   pointer-events: auto;
 }
 .mc-diff-hunk-actions.visible {
   visibility: visible;
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-hunk-actions:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-hunk-actions:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background: rgba(38, 38, 38, 0.97);
-  border-color: rgba(255, 255, 255, 0.1);
-}
+
 
 /* —— 顶部审阅 pill —— */
 .mc-diff-review-pill {
@@ -315,24 +243,17 @@
   gap: 8px;
   padding: 5px 10px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.97);
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  box-shadow:
-    0 2px 6px rgba(0, 0, 0, 0.08),
-    0 6px 18px rgba(0, 0, 0, 0.1);
+  background: var(--solid-menu-bg);
+  border: 1px solid var(--solid-menu-border);
+  box-shadow: var(--solid-menu-shadow);
   font-size: 12px;
   line-height: 16px;
   pointer-events: auto;
   white-space: nowrap;
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-review-pill:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-review-pill:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background: rgba(38, 38, 38, 0.97);
-  border-color: rgba(255, 255, 255, 0.12);
-  color: #e5e5e5;
-}
+
 .mc-diff-pill-count {
-  color: #525252;
+  color: rgb(var(--color-fg-secondary-rgb));
   font-weight: 500;
   border: none;
   background: transparent;
@@ -344,18 +265,11 @@
   transition: background-color 0.15s;
 }
 .mc-diff-pill-count:hover {
-  background: rgba(59, 130, 246, 0.1);
-  color: #2563eb;
+  background: rgb(var(--color-primary-rgb) / 0.12);
+  color: rgb(var(--color-primary-rgb));
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-count:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-count:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: #d4d4d4;
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-count:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-count:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background: rgba(59, 130, 246, 0.16);
-  color: #93c5fd;
-}
+
+
 .mc-diff-pill-nav {
   display: inline-flex;
   align-items: center;
@@ -365,32 +279,22 @@
   border: none;
   border-radius: 6px;
   background: transparent;
-  color: #737373;
+  color: rgb(var(--color-fg-muted-rgb));
   cursor: pointer;
   padding: 0;
   transition: background-color 0.15s, color 0.15s;
 }
 .mc-diff-pill-nav:hover {
-  background: rgba(59, 130, 246, 0.1);
-  color: #2563eb;
+  background: rgb(var(--color-primary-rgb) / 0.12);
+  color: rgb(var(--color-primary-rgb));
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-nav:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-nav:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: #a3a3a3;
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-nav:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-nav:hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background: rgba(59, 130, 246, 0.16);
-  color: #93c5fd;
-}
+
+
 .mc-diff-pill-notice {
-  color: #b45309;
+  color: rgb(var(--color-warning-rgb));
   font-weight: 500;
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-notice:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-notice:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: #fbbf24;
-}
+
 .mc-diff-pill-btn {
   display: inline-flex;
   align-items: center;
@@ -403,65 +307,44 @@
   cursor: pointer;
   transition: opacity 0.15s;
   background: transparent;
-  color: #525252;
+  color: rgb(var(--color-fg-secondary-rgb));
 }
 .mc-diff-pill-btn:disabled {
   opacity: 0.4;
   cursor: default;
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-btn:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-btn:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: #d4d4d4;
-}
+
 /* pill 内按钮为幽灵样式（原型 .pill button）：透明底、hover 淡色着色——
    接受绿系、拒绝红系；实心 ✓/✗ 语言只属于 pendingBar/hover 按钮（设计 5.12 裁决范围外） */
 .mc-diff-pill-accept:not(:disabled):hover {
-  color: #047857;
-  background: rgba(34, 197, 94, 0.13);
+  color: rgb(var(--color-success-rgb));
+  background: rgb(var(--color-success-rgb) / 0.14);
 }
 .mc-diff-pill-reject:not(:disabled):hover {
-  color: #b91c1c;
-  background: rgba(239, 68, 68, 0.12);
+  color: rgb(var(--color-danger-rgb));
+  background: rgb(var(--color-danger-rgb) / 0.14);
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-accept:not(:disabled):hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-accept:not(:disabled):hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: #6ee7b7;
-  background: rgba(34, 197, 94, 0.2);
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-reject:not(:disabled):hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-reject:not(:disabled):hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: #fda4af;
-  background: rgba(239, 68, 68, 0.18);
-}
+
+
 .mc-diff-pill-sep {
   width: 1px;
   height: 15px;
-  background: rgba(0, 0, 0, 0.12);
+  background: rgb(var(--color-border-subtle-rgb) / var(--color-border-subtle-alpha));
   margin: 0 2px;
   flex-shrink: 0;
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-sep:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-sep:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background: rgba(255, 255, 255, 0.16);
-}
+
 .mc-diff-pill-undo {
-  color: #737373;
+  color: rgb(var(--color-fg-muted-rgb));
   padding: 3px 7px;
   font-size: 14px;
 }
 .mc-diff-pill-undo:not(:disabled):hover {
-  color: #262626;
-  background: rgba(59, 130, 246, 0.09);
+  color: rgb(var(--color-fg-primary-rgb));
+  background: rgb(var(--color-primary-rgb) / 0.1);
 }
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-undo:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-undo:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: #a3a3a3;
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-undo:not(:disabled):hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *),
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-pill-undo:not(:disabled):hover:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  color: #e5e5e5;
-  background: rgba(59, 130, 246, 0.14);
-}
+
+
 
 /* —— frontmatter hunk 操作条 —— */
 .mc-diff-fm-strip {
@@ -471,16 +354,13 @@
   margin: 4px 0 2px;
   padding: 4px 8px;
   border-radius: 6px;
-  background: rgba(245, 158, 11, 0.08);
-  border-left: 3px solid rgba(245, 158, 11, 0.55);
+  background: rgb(var(--color-warning-rgb) / 0.1);
+  border-left: 3px solid rgb(var(--color-warning-rgb) / 0.55);
 }
 .mc-diff-fm-badge {
   font-size: 11px;
   font-weight: 600;
-  color: #b45309;
+  color: rgb(var(--color-warning-rgb));
   letter-spacing: 0.02em;
   margin-right: auto;
-}
-[data-reader-scope][data-reader-theme='dark'] .mc-diff-fm-strip:not([data-reader-scope][data-reader-theme='light']):not([data-reader-scope][data-reader-theme='light'] *) {
-  background: rgba(245, 158, 11, 0.14);
 }

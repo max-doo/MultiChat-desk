@@ -20,7 +20,6 @@ import { openConversationInLayout } from '../free-workbench/openConversationInLa
 import { resolveSourceConversation } from '../../utils/noteSourceConversation'
 import { resolveVaultDocumentMaterial, DOCUMENT_MATERIAL_EXTENSIONS } from '../../utils/mindmapDocumentMaterial'
 import type { WorkbenchFileNode } from '../../../../shared/types/workbench'
-import type { ResolvedAppTheme } from '../../../../shared/types/appAppearance'
 
 /**
  * 文件面板打开 `.mindmap.md` 的导图编辑视图：
@@ -31,7 +30,7 @@ import type { ResolvedAppTheme } from '../../../../shared/types/appAppearance'
  * - 订阅 notes:changed：外部软件/其他面板改动文件时，非编辑态自动重载画布，
  *   编辑态（画布有未同步编辑）不动，交给画布的版本戳/正文比对冲突出口。
  */
-export default function WorkbenchMindmapFileEditor({ isActive = true, theme }: { isActive?: boolean; theme: ResolvedAppTheme }): JSX.Element {
+export default function WorkbenchMindmapFileEditor({ isActive = true }: { isActive?: boolean }): JSX.Element {
   const workspacePath = useWorkbenchStore(state => state.workspacePath)
   const activeFilePath = useWorkbenchStore(state => state.activeFilePath)
   const activeFileContent = useWorkbenchStore(state => state.activeFileContent)
@@ -381,7 +380,7 @@ export default function WorkbenchMindmapFileEditor({ isActive = true, theme }: {
       direction="up"
       dropdownWidth="w-60"
       className="shrink-0"
-      buttonClassName="h-7 px-2.5 rounded-full border border-black/[0.1] dark:border-white/[0.12] reader-dark:border-white/[0.12] text-xs text-text-secondary hover:bg-black/[0.04] dark:hover:bg-white/[0.06] reader-dark:hover:bg-white/[0.06] flex items-center gap-1 max-w-[180px] truncate disabled:opacity-50"
+      buttonClassName="h-7 px-2.5 rounded-full border border-border-strong text-xs text-fg-muted hover:bg-surface-hover flex items-center gap-1 max-w-[180px] truncate disabled:opacity-50"
     />
   ) : null
   const modifyOptionsSlot = effectiveMode === 'modify' ? (
@@ -391,7 +390,7 @@ export default function WorkbenchMindmapFileEditor({ isActive = true, theme }: {
         disabled={busy || preparing}
         onClick={() => setNewSession(value => !value)}
         className={`flex items-center gap-1 px-1.5 py-0.5 rounded-full border transition-colors disabled:opacity-50 ${
-          newSession ? 'border-primary/40 bg-primary-fill/10 text-primary' : 'border-black/[0.08] text-gray-500 hover:bg-black/[0.04] dark:border-white/10 dark:text-gray-400 dark:hover:bg-white/[0.06] reader-dark:border-white/10 reader-dark:text-gray-400 reader-dark:hover:bg-white/[0.06]'
+          newSession ? 'border-primary/40 bg-primary-fill/10 text-primary' : 'border-border-subtle text-fg-muted hover:bg-surface-subtle'
         }`}
         title="新开后台生成对话（携带来源上下文与当前导图）"
       >
@@ -403,7 +402,7 @@ export default function WorkbenchMindmapFileEditor({ isActive = true, theme }: {
         disabled={busy || preparing}
         onClick={() => setIncludeSourceContext(value => !value)}
         className={`flex items-center gap-1 px-1.5 py-0.5 rounded-full border transition-colors disabled:opacity-50 ${
-          includeSourceContext ? 'border-primary/40 bg-primary-fill/10 text-primary' : 'border-black/[0.08] text-gray-500 hover:bg-black/[0.04] dark:border-white/10 dark:text-gray-400 dark:hover:bg-white/[0.06] reader-dark:border-white/10 reader-dark:text-gray-400 reader-dark:hover:bg-white/[0.06]'
+          includeSourceContext ? 'border-primary/40 bg-primary-fill/10 text-primary' : 'border-border-subtle text-fg-muted hover:bg-surface-subtle'
         }`}
         title="提交时附上来源内容（无 live 面板时使用本地快照）"
       >
@@ -415,26 +414,26 @@ export default function WorkbenchMindmapFileEditor({ isActive = true, theme }: {
   const composerBars = (
     <>
       {candidate && (
-        <div className="flex items-center gap-2 px-3 py-1.5 border-t border-amber-200 bg-amber-50 dark:bg-amber-950/30 reader-dark:bg-amber-950/30 dark:border-amber-900/40 reader-dark:border-amber-900/40 text-label shrink-0">
-          <AppIcon name="rate_review" size={15} className="text-amber-600 dark:text-amber-400 reader-dark:text-amber-400 shrink-0" />
-          <span className="flex-1 min-w-0 truncate text-amber-800 dark:text-amber-300 reader-dark:text-amber-300">
+        <div className="flex items-center gap-2 px-3 py-1.5 border-t border-warning/30 bg-warning/10 text-label shrink-0">
+          <AppIcon name="rate_review" size={15} className="text-warning shrink-0" />
+          <span className="flex-1 min-w-0 truncate text-warning">
             {candidatePreview?.conflict || '有一份待确认的修改候选'}
           </span>
-          <button type="button" onClick={() => void applyCandidate()} disabled={preparing} className="px-2 py-0.5 rounded bg-primary-fill text-white text-caption hover:bg-primary-fill/90 disabled:opacity-50">应用</button>
-          <button type="button" onClick={() => void discardCandidate()} disabled={preparing} className="px-2 py-0.5 rounded text-text-secondary hover:bg-black/5 dark:hover:bg-white/10 reader-dark:hover:bg-white/10 text-caption disabled:opacity-50">放弃</button>
+          <button type="button" onClick={() => void applyCandidate()} disabled={preparing} className="px-2 py-0.5 rounded bg-primary-fill text-on-fill text-caption hover:bg-primary-fill/90 disabled:opacity-50">应用</button>
+          <button type="button" onClick={() => void discardCandidate()} disabled={preparing} className="px-2 py-0.5 rounded text-fg-muted hover:bg-surface-hover text-caption disabled:opacity-50">放弃</button>
         </div>
       )}
       {task && !['done', 'cancelled'].includes(task.phase) && (
-        <div className="flex items-center gap-2 px-3 py-1 border-t border-black/[0.05] dark:border-white/10 reader-dark:border-white/10 text-caption text-text-secondary shrink-0">
+        <div className="flex items-center gap-2 px-3 py-1 border-t border-border-subtle text-caption text-fg-muted shrink-0">
           <span className="flex-1 min-w-0 truncate">{task.error || (task.phase === 'loading' ? '正在准备生成网页…' : task.phase === 'generating' ? 'AI 正在生成…' : task.phase === 'saving' ? '正在保存导图…' : '生成失败')}</span>
-          {busy && <button type="button" className="text-text-secondary hover:text-rose-500 dark:hover:text-rose-400 reader-dark:hover:text-rose-400" onClick={() => void window.api.mindmapsCancel(task.id)}>取消</button>}
+          {busy && <button type="button" className="text-fg-muted hover:text-danger" onClick={() => void window.api.mindmapsCancel(task.id)}>取消</button>}
           {['loading', 'generating', 'error'].includes(task.phase) && <button type="button" className="text-primary" onClick={() => void window.api.mindmapsShow(task.id)}>查看生成网页</button>}
         </div>
       )}
       {composerError && (
-        <div className="flex items-center gap-2 px-3 py-1 border-t border-rose-200 bg-rose-50 dark:border-rose-500/30 dark:bg-rose-950/30 reader-dark:border-rose-500/30 reader-dark:bg-rose-950/30 text-caption text-rose-600 dark:text-rose-400 reader-dark:text-rose-400 shrink-0">
+        <div className="flex items-center gap-2 px-3 py-1 border-t border-danger/30 bg-danger/10 text-caption text-danger shrink-0">
           <span className="flex-1 min-w-0">{composerError}</span>
-          <button type="button" className="shrink-0 text-rose-400 hover:text-rose-600 dark:hover:text-rose-200 reader-dark:hover:text-rose-200" onClick={() => setComposerError('')} title="关闭">
+          <button type="button" className="shrink-0 text-danger hover:text-danger" onClick={() => setComposerError('')} title="关闭">
             <AppIcon name="close" size={14} />
           </button>
         </div>
@@ -469,7 +468,6 @@ export default function WorkbenchMindmapFileEditor({ isActive = true, theme }: {
       <div className="flex-1 min-h-0 relative">
         <MindmapEditor
           key={`${activeFilePath}:${map.id}:${reloadKey}`}
-          theme={theme}
           conversationId=""
           map={map}
           onReload={onReload}

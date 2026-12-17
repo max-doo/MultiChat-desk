@@ -484,11 +484,11 @@ function MainApp(): JSX.Element {
     return (
       <Layout>
         <div className="flex items-center justify-center h-full">
-          <div className="flex flex-col items-center gap-4 text-red-400">
+          <div className="flex flex-col items-center gap-4 text-danger">
             <p>初始化错误: {error}</p>
             <button 
               onClick={() => window.location.reload()}
-              className="px-4 py-2 bg-gray-700 rounded hover:bg-gray-600"
+              className="px-4 py-2 bg-surface-elevated rounded hover:bg-surface-active"
             >
               重新加载
             </button>
@@ -505,7 +505,7 @@ function MainApp(): JSX.Element {
         <div className="flex items-center justify-center h-full">
           <div className="flex flex-col items-center gap-4">
             <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin"></div>
-            <p className="text-gray-400">正在加载...</p>
+            <p className="text-fg-muted">正在加载...</p>
           </div>
         </div>
       </Layout>

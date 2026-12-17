@@ -449,14 +449,14 @@ function TerminalTabSession({
   const controller = useTerminalSession(paneId, tab, bootCommand, containerRef, handleOscTitle)
 
   return (
-    <div className="absolute inset-0 bg-[#141414]" style={{ display: visible ? undefined : 'none' }}>
+    <div className="absolute inset-0 bg-terminal-canvas" style={{ display: visible ? undefined : 'none' }}>
       <div ref={containerRef} className="absolute inset-0 px-2 py-1.5 overflow-hidden" />
       {visible && controller.state === 'exited' && (
         <div className="absolute inset-x-0 bottom-3 flex justify-center pointer-events-none">
           <button
             type="button"
             onClick={() => controller.respawn()}
-            className="pointer-events-auto px-3 py-1.5 rounded-lg bg-white/10 backdrop-blur-sm text-zinc-200 text-body hover:bg-white/20 transition-colors"
+            className="pointer-events-auto px-3 py-1.5 rounded-lg bg-surface-hover backdrop-blur-sm text-fg-primary text-body hover:bg-surface-active transition-colors"
           >
             重开终端
           </button>
@@ -604,16 +604,16 @@ function TerminalLaunchMenu({ onNewTab, currentCwd }: TerminalLaunchMenuProps): 
       }}
       onMouseEnter={(event) => openAgentSubmenu(cwd, event)}
       onMouseLeave={scheduleCloseSubmenu}
-      className="group/ws w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left cursor-pointer hover:bg-black/5 dark:hover:bg-white/5"
+      className="group/ws w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left cursor-pointer hover:bg-surface-hover"
       title={`${cwd}\n悬停可在此工作区启动 Agent`}
     >
-      <AppIcon name={icon} size={15} className="shrink-0 text-amber-500" />
-      <span className="min-w-0 flex-1 truncate text-body font-medium text-text-primary">{label}</span>
+      <AppIcon name={icon} size={15} className="shrink-0 text-accent-orange" />
+      <span className="min-w-0 flex-1 truncate text-body font-medium text-fg-primary">{label}</span>
       <AppIcon
         name="chevron_right"
         size={13}
         className={`shrink-0 transition-colors ${
-          agentSubmenu?.cwd === cwd ? 'text-gray-500' : 'text-gray-300 group-hover/ws:text-gray-400'
+          agentSubmenu?.cwd === cwd ? 'text-fg-disabled' : 'text-fg-subtle group-hover/ws:text-fg-muted'
         }`}
       />
     </div>
@@ -628,10 +628,10 @@ function TerminalLaunchMenu({ onNewTab, currentCwd }: TerminalLaunchMenuProps): 
         cancelSubmenuCloseTimer()
         setAgentSubmenu(null)
       }}
-      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left hover:bg-black/5 dark:hover:bg-white/5"
+      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left hover:bg-surface-hover"
     >
-      <AppIcon name="folder_open" size={15} className="shrink-0 text-amber-500" />
-      <span className="min-w-0 flex-1 truncate text-body font-medium text-text-primary">主目录</span>
+      <AppIcon name="folder_open" size={15} className="shrink-0 text-accent-orange" />
+      <span className="min-w-0 flex-1 truncate text-body font-medium text-fg-primary">主目录</span>
     </button>
   )
 
@@ -643,12 +643,12 @@ function TerminalLaunchMenu({ onNewTab, currentCwd }: TerminalLaunchMenuProps): 
       key={launcher.id}
       type="button"
       onClick={() => newAgentTab(launcher, getCwd())}
-      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left hover:bg-black/5 dark:hover:bg-white/5"
+      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left hover:bg-surface-hover"
     >
       <AgentBrandIcon agentId={launcher.id} size={15} />
-      <span className="min-w-0 flex-1 truncate text-body font-medium text-text-primary">{launcher.label}</span>
+      <span className="min-w-0 flex-1 truncate text-body font-medium text-fg-primary">{launcher.label}</span>
       {availability[launcher.id] === false && (
-        <span className="text-[10px] text-gray-400 shrink-0">未安装</span>
+        <span className="text-[10px] text-fg-muted shrink-0">未安装</span>
       )}
     </button>
   )
@@ -662,14 +662,14 @@ function TerminalLaunchMenu({ onNewTab, currentCwd }: TerminalLaunchMenuProps): 
         onClick={() => setOpen((value) => !value)}
         title="新建标签"
         aria-label="新建标签"
-        className="w-7 h-7 rounded-md cursor-default flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/10 transition-colors shrink-0"
+        className="w-7 h-7 rounded-md cursor-default flex items-center justify-center text-fg-muted hover:text-fg-primary hover:bg-surface-hover transition-colors shrink-0"
       >
         <AppIcon name="add" size={16} />
       </button>
       {open && (
         <WorkspaceDropdownMenu anchorRef={anchorRef} onClose={close} menuWidth={220}>
           <div
-            className="px-2.5 py-1.5 text-caption font-medium text-text-secondary"
+            className="px-2.5 py-1.5 text-caption font-medium text-fg-muted"
             onMouseEnter={() => {
               cancelSubmenuCloseTimer()
               setAgentSubmenu(null)
@@ -687,16 +687,16 @@ function TerminalLaunchMenu({ onNewTab, currentCwd }: TerminalLaunchMenuProps): 
                   cancelSubmenuCloseTimer()
                   setAgentSubmenu(null)
                 }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left hover:bg-black/5 dark:hover:bg-white/5"
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left hover:bg-surface-hover"
               >
-                <AppIcon name="terminal" size={15} className="shrink-0 text-gray-400" />
-                <span className="min-w-0 flex-1 truncate text-body font-medium text-text-primary">{option.label}</span>
+                <AppIcon name="terminal" size={15} className="shrink-0 text-fg-muted" />
+                <span className="min-w-0 flex-1 truncate text-body font-medium text-fg-primary">{option.label}</span>
               </button>
             ))}
           </div>
           {supportsWorkspacePicker ? (
             <>
-              <div className="border-t border-black/5 px-2.5 py-1.5 text-caption font-medium text-text-secondary dark:border-white/5">
+              <div className="border-t border-border-subtle px-2.5 py-1.5 text-caption font-medium text-fg-muted">
                 工作区
               </div>
               <div className="px-1 pb-1">
@@ -710,16 +710,16 @@ function TerminalLaunchMenu({ onNewTab, currentCwd }: TerminalLaunchMenuProps): 
                     cancelSubmenuCloseTimer()
                     setAgentSubmenu(null)
                   }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left hover:bg-black/5 dark:hover:bg-white/5"
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left hover:bg-surface-hover"
                 >
-                  <AppIcon name="folder_open" size={15} className="shrink-0 text-gray-400" />
-                  <span className="min-w-0 flex-1 truncate text-body font-medium text-text-primary">选择文件夹…</span>
+                  <AppIcon name="folder_open" size={15} className="shrink-0 text-fg-muted" />
+                  <span className="min-w-0 flex-1 truncate text-body font-medium text-fg-primary">选择文件夹…</span>
                 </button>
               </div>
             </>
           ) : (
             <>
-              <div className="border-t border-black/5 px-2.5 py-1.5 text-caption font-medium text-text-secondary dark:border-white/5">
+              <div className="border-t border-border-subtle px-2.5 py-1.5 text-caption font-medium text-fg-muted">
                 Agent
               </div>
               <div className="px-1 pb-1">
@@ -805,12 +805,12 @@ function TerminalTabsMenu({
         aria-label="全部标签"
         className={`h-7 px-1 rounded-md cursor-default flex items-center gap-0.5 transition-colors shrink-0 ${
           open || activeHidden
-            ? 'text-zinc-100 bg-white/15'
-            : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/10'
+            ? 'text-fg-primary bg-surface-active'
+            : 'text-fg-muted hover:text-fg-primary hover:bg-surface-hover'
         }`}
       >
         <AppIcon name="keyboard_arrow_down" size={15} />
-        <span className="px-1 min-w-[16px] h-[15px] rounded-full text-tiny leading-[15px] text-center font-semibold bg-white/10">
+        <span className="px-1 min-w-[16px] h-[15px] rounded-full text-tiny leading-[15px] text-center font-semibold bg-surface-hover">
           {tabs.length}
         </span>
       </button>
@@ -834,7 +834,7 @@ function TerminalTabsMenu({
                   className={`group flex items-center gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer text-label transition-colors ${
                     isActive
                       ? 'bg-primary-fill/10 text-primary font-medium'
-                      : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
+                      : 'text-fg-primary hover:bg-surface-hover'
                   }`}
                 >
                   {agentLauncher ? (
@@ -847,12 +847,12 @@ function TerminalTabsMenu({
                     <AppIcon
                       name="terminal"
                       size={15}
-                      className={`shrink-0 ${isActive ? 'text-primary' : 'text-text-secondary'}`}
+                      className={`shrink-0 ${isActive ? 'text-primary' : 'text-fg-muted'}`}
                     />
                   )}
                   <div className="flex-1 min-w-0">
                     <div className="truncate">{title}</div>
-                    <div className="text-caption text-text-secondary truncate">{typeText}</div>
+                    <div className="text-caption text-fg-muted truncate">{typeText}</div>
                   </div>
                   {(tabs.length > 1 || true) && (
                     <button
@@ -861,7 +861,7 @@ function TerminalTabsMenu({
                         event.stopPropagation()
                         onClose(tab.id)
                       }}
-                      className="w-5 h-5 rounded-md flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-black/10 dark:hover:bg-white/15 text-text-secondary"
+                      className="w-5 h-5 rounded-md flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-surface-active text-fg-muted"
                       aria-label="关闭标签"
                     >
                       <AppIcon name="close" size={12} />
@@ -1085,10 +1085,12 @@ function TerminalPaneContentInner({
   }, [pane.id, newTab, closeTab, activeTab, activeTabId])
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col" data-terminal-pane={pane.id}>
-      {/* 标签条即顶栏（Windows Terminal 风格）：常显暗色条，承载拖拽把手、
-          右键菜单、双击最大化。选中标签与终端区域同色、顶角圆角、直抵条底，
-          与下方终端融为一体；标签溢出时横向收缩滚动 + 边缘淡出，
+    <div
+      className="flex-1 min-h-0 flex flex-col"
+      data-terminal-pane={pane.id}
+    >
+      {/* 标签条即顶栏，跟随应用外观；承载拖拽把手、右键菜单、双击最大化。
+          标签溢出时横向收缩滚动 + 边缘淡出，
           「全部标签」下拉提供完整列表管理。「+」紧随末个标签（对齐文件/网页标签栏）。 */}
       <div
         data-pane-menu
@@ -1098,7 +1100,7 @@ function TerminalPaneContentInner({
           if (target.closest('button, input, textarea, [data-no-pane-drag]')) return
           onHeaderDoubleClick?.()
         }}
-        className={`${kbCompactHeader ? 'h-[42px]' : 'h-9'} pl-1.5 pr-1 bg-[#262626] flex items-stretch gap-1 shrink-0 select-none ${
+        className={`${kbCompactHeader ? 'h-[42px]' : 'h-9'} pl-1.5 pr-1 bg-surface-elevated flex items-stretch gap-1 shrink-0 select-none ${
           onDragPointerDown ? 'cursor-grab active:cursor-grabbing' : ''
         }`}
       >
@@ -1128,8 +1130,8 @@ function TerminalPaneContentInner({
                 data-term-tab-active={isActive ? 'true' : undefined}
                 className={`group flex items-center gap-1.5 h-7 pl-2 pr-1 text-caption cursor-default shrink-0 max-w-[150px] ${
                   isActive
-                    ? 'bg-[#141414] text-zinc-100 rounded-t-md'
-                    : 'text-zinc-400 rounded-md hover:bg-white/[0.07] hover:text-zinc-200'
+                    ? 'bg-surface-solid text-fg-primary rounded-md shadow-sm'
+                    : 'text-fg-muted rounded-md hover:bg-surface-hover hover:text-fg-primary'
                 }`}
                 onClick={() => activateTab(tab.id)}
                 onAuxClick={(event) => {
@@ -1154,8 +1156,8 @@ function TerminalPaneContentInner({
                       event.stopPropagation()
                       closeTab(tab.id)
                     }}
-                    className={`w-4 h-4 rounded flex items-center justify-center shrink-0 transition-colors hover:bg-white/15 hover:text-zinc-100 ${
-                      isActive ? 'text-zinc-400' : 'text-zinc-500 opacity-0 group-hover:opacity-100'
+                    className={`w-4 h-4 rounded flex items-center justify-center shrink-0 transition-colors hover:bg-surface-active hover:text-fg-primary ${
+                      isActive ? 'text-fg-muted' : 'text-fg-subtle opacity-0 group-hover:opacity-100'
                     }`}
                     aria-label="关闭标签"
                   >
@@ -1191,7 +1193,7 @@ function TerminalPaneContentInner({
               onClick={() => host.toggleMaximize(pane.id)}
               title={isMaximized ? '还原' : '最大化'}
               aria-label={isMaximized ? '还原' : '最大化'}
-              className="w-7 h-7 rounded-md cursor-default flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/10 transition-colors shrink-0"
+              className="w-7 h-7 rounded-md cursor-default flex items-center justify-center text-fg-muted hover:text-fg-primary hover:bg-surface-hover transition-colors shrink-0"
             >
               <AppIcon name={isMaximized ? 'compress' : 'center_focus_strong'} size={15} />
             </button>
@@ -1203,7 +1205,7 @@ function TerminalPaneContentInner({
               onClick={() => host.requestCloseConfirm(pane.id)}
               title="关闭"
               aria-label="关闭"
-              className="w-7 h-7 rounded-md cursor-default flex items-center justify-center text-zinc-400 hover:text-white hover:bg-rose-600 transition-colors shrink-0"
+              className="w-7 h-7 rounded-md cursor-default flex items-center justify-center text-fg-muted hover:text-on-fill hover:bg-danger-fill transition-colors shrink-0"
             >
               <AppIcon name="close" size={16} />
             </button>
@@ -1211,7 +1213,13 @@ function TerminalPaneContentInner({
           {headerActions}
         </div>
       </div>
-      <div className="flex-1 min-h-0 relative">
+      {/* xterm 的内容调色板与画布固定为深色；工具栏和菜单继续使用应用主题。 */}
+      <div
+        className="flex-1 min-h-0 relative"
+        data-reader-scope=""
+        data-reader-theme="dark"
+        data-reader-canvas="dark"
+      >
         {tabs.map((tab) => (
           <TerminalTabSession
             key={tab.id}

@@ -300,12 +300,12 @@ function ColorSlider({
           event.currentTarget.releasePointerCapture(event.pointerId)
         }
       }}
-      className="relative h-3.5 touch-none cursor-pointer rounded-full border border-black/10 dark:border-white/10 reader-dark:border-white/10 outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+      className="relative h-3.5 touch-none cursor-pointer rounded-full border border-border-subtle outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
       style={style}
     >
       <span
         aria-hidden="true"
-        className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(38, 38, 38,0.35)]"
+        className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-on-fill ring-1 ring-overlay-control"
         style={{
           left: `${(clamp(value, 0, max) / max) * 100}%`,
           ...markerStyle
@@ -376,7 +376,7 @@ function SaturationValueArea({
         }
       }}
       data-html-color-area
-      className="relative mt-2.5 h-[104px] w-full touch-none cursor-crosshair overflow-hidden rounded-lg border border-black/10 dark:border-white/10 reader-dark:border-white/10 outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+      className="relative mt-2.5 h-[104px] w-full touch-none cursor-crosshair overflow-hidden rounded-lg border border-border-subtle outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
       style={{
         backgroundColor: `hsl(${hsv.h} 100% 50%)`,
         backgroundImage:
@@ -385,7 +385,7 @@ function SaturationValueArea({
     >
       <span
         aria-hidden="true"
-        className="absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(38, 38, 38,0.45)]"
+        className="absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-on-fill ring-1 ring-overlay-control"
         style={{
           left: `calc(${hsv.s * 100}% + ${(0.5 - hsv.s) * 14}px)`,
           top: `calc(${(1 - hsv.v) * 100}% + ${(hsv.v - 0.5) * 14}px)`,
@@ -465,12 +465,12 @@ export function ColorPickerMenu({
     <div
       role="dialog"
       aria-label={`${label}选择器`}
-      className="w-[228px] rounded-xl border border-black/10 bg-white dark:border-white/10 dark:bg-neutral-800 reader-dark:border-white/10 reader-dark:bg-neutral-800 p-2.5 text-sm text-gray-800 dark:text-gray-100 reader-dark:text-gray-100 shadow-lg context-menu-animate context-menu-origin-top-center"
+      className="w-[228px] rounded-xl border border-border-subtle bg-surface-solid p-2.5 text-sm text-fg-primary shadow-lg context-menu-animate context-menu-origin-top-center"
     >
       <div className="flex items-center gap-2">
         <ColorFill
           color={currentColor}
-          className="h-7 w-7 shrink-0 rounded-md border border-black/10 dark:border-white/15 reader-dark:border-white/15"
+          className="h-7 w-7 shrink-0 rounded-md border border-border-strong"
         />
         <input
           type="text"
@@ -495,9 +495,9 @@ export function ColorPickerMenu({
               commitHex(draft, true)
             }
           }}
-          className="h-7 min-w-0 flex-1 rounded-md border border-black/10 bg-black/[0.02] dark:border-white/10 dark:bg-white/[0.06] reader-dark:border-white/10 reader-dark:bg-white/[0.06] px-2 font-mono text-caption uppercase text-gray-800 dark:text-gray-100 reader-dark:text-gray-100 outline-none focus:border-primary"
+          className="h-7 min-w-0 flex-1 rounded-md border border-border-subtle bg-surface-subtle px-2 font-mono text-caption uppercase text-fg-primary outline-none focus:border-primary"
         />
-        <span className="w-8 shrink-0 text-right font-mono text-tiny tabular-nums text-gray-600 dark:text-gray-300 reader-dark:text-gray-300">
+        <span className="w-8 shrink-0 text-right font-mono text-tiny tabular-nums text-fg-secondary">
           {Math.round(alpha * 100)}%
         </span>
       </div>
@@ -524,7 +524,7 @@ export function ColorPickerMenu({
 
       <div className="mt-2">
         <div
-          className="relative rounded-full border border-black/10 dark:border-white/10 reader-dark:border-white/10"
+          className="relative rounded-full border border-border-subtle"
         >
           <div
             className="absolute inset-0 overflow-hidden rounded-full"
@@ -562,8 +562,8 @@ export function ColorPickerMenu({
             onClick={() => onChoose('transparent')}
             className={`relative h-5 w-5 overflow-hidden rounded-sm border transition-transform hover:scale-110 ${
               alpha <= 0.001
-                ? 'border-primary ring-2 ring-primary/30 ring-offset-1 ring-offset-white dark:ring-offset-neutral-800 reader-dark:ring-offset-neutral-800'
-                : 'border-black/15 dark:border-white/20 reader-dark:border-white/20'
+                ? 'border-primary ring-2 ring-primary/30 ring-offset-1 ring-offset-surface-solid'
+                : 'border-border-strong'
             }`}
           >
             <span className="absolute inset-0" style={CHECKERBOARD_STYLE} />
@@ -582,8 +582,8 @@ export function ColorPickerMenu({
               onClick={() => onChoose(color)}
               className={`h-5 w-5 rounded-sm border transition-transform hover:scale-110 ${
                 selected
-                  ? 'border-primary ring-2 ring-primary/30 ring-offset-1 ring-offset-white dark:ring-offset-neutral-800 reader-dark:ring-offset-neutral-800'
-                  : 'border-black/15 dark:border-white/20 reader-dark:border-white/20'
+                  ? 'border-primary ring-2 ring-primary/30 ring-offset-1 ring-offset-surface-solid'
+                  : 'border-border-strong'
               }`}
               style={{ backgroundColor: color }}
             />

@@ -53,40 +53,40 @@ function InlinePromptEditor({
   }
 
   return (
-    <div className="space-y-3 rounded-lg border border-primary/25 bg-white/80 p-3.5 dark:border-white/15 dark:bg-white/5">
+    <div className="space-y-3 rounded-lg border border-primary/25 bg-surface-panel p-3.5">
       <div className="flex items-center justify-between">
-        <span className="text-body font-medium text-text-primary">
+        <span className="text-body font-medium text-fg-primary">
           {isNew ? '新增总结提示词' : `编辑提示词：${prompt?.name || ''}`}
         </span>
       </div>
       <div>
-        <label className="mb-1 block text-label font-medium text-text-primary">名称</label>
+        <label className="mb-1 block text-label font-medium text-fg-primary">名称</label>
         <input
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="输入提示词名称"
-          className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/80 px-3 text-body text-text-primary placeholder:text-gray-400 focus:border-primary focus:bg-white focus:outline-none dark:border-slate-700/80 dark:bg-slate-800/50 dark:focus:bg-slate-800"
+          className="h-9 w-full rounded-lg border border-border-subtle bg-surface-subtle px-3 text-body text-fg-primary placeholder:text-fg-muted focus:border-primary focus:bg-surface-solid focus:outline-none"
         />
       </div>
       <div>
-        <label className="mb-1 block text-label font-medium text-text-primary">描述</label>
+        <label className="mb-1 block text-label font-medium text-fg-primary">描述</label>
         <input
           type="text"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder="一句话描述这个提示词的用途（可选）"
-          className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/80 px-3 text-body text-text-primary placeholder:text-gray-400 focus:border-primary focus:bg-white focus:outline-none dark:border-slate-700/80 dark:bg-slate-800/50 dark:focus:bg-slate-800"
+          className="h-9 w-full rounded-lg border border-border-subtle bg-surface-subtle px-3 text-body text-fg-primary placeholder:text-fg-muted focus:border-primary focus:bg-surface-solid focus:outline-none"
         />
       </div>
       <div>
-        <label className="mb-1 block text-label font-medium text-text-primary">提示词内容</label>
+        <label className="mb-1 block text-label font-medium text-fg-primary">提示词内容</label>
         <textarea
           value={promptText}
           onChange={(e) => setPromptText(e.target.value)}
           placeholder="输入提示词内容..."
           rows={7}
-          className="w-full resize-y rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2 font-mono text-body text-text-primary placeholder:text-gray-400 focus:border-primary focus:bg-white focus:outline-none dark:border-slate-700/80 dark:bg-slate-800/50 dark:focus:bg-slate-800"
+          className="w-full resize-y rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 font-mono text-body text-fg-primary placeholder:text-fg-muted focus:border-primary focus:bg-surface-solid focus:outline-none"
         />
       </div>
       <div className="flex justify-end gap-2 pt-1">
@@ -94,7 +94,7 @@ function InlinePromptEditor({
           type="button"
           onClick={onCancel}
           disabled={isSaving}
-          className="h-9 rounded-lg border border-gray-200 bg-sidebar px-3.5 text-body text-text-secondary transition-colors hover:bg-gray-100 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
+          className="h-9 rounded-lg border border-border-subtle bg-surface-subtle px-3.5 text-body text-fg-muted transition-colors hover:bg-surface-hover disabled:opacity-50"
         >
           取消
         </button>
@@ -104,7 +104,7 @@ function InlinePromptEditor({
             void handleSubmit()
           }}
           disabled={!name.trim() || isSaving}
-          className="h-9 rounded-lg bg-primary-fill px-4 text-body font-medium text-white shadow-soft transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+          className="h-9 rounded-lg bg-primary-fill px-4 text-body font-medium text-on-fill shadow-soft transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isSaving ? '保存中…' : '保存'}
         </button>
@@ -221,11 +221,11 @@ export default function SummaryPromptSettings({ renderActions }: SummaryPromptSe
           return (
             <div
               key={prompt.id}
-              className="group flex items-center justify-between gap-3 rounded-lg border border-white/70 bg-white/50 px-3 py-2.5 transition-colors hover:bg-blue-50/40 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
+              className="group flex items-center justify-between gap-3 rounded-lg border border-border-subtle bg-surface-hover px-3 py-2.5 transition-colors hover:bg-surface-active"
             >
               <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="truncate text-body font-medium text-text-primary">
+                  <span className="truncate text-body font-medium text-fg-primary">
                     {prompt.name}
                   </span>
                   {prompt.isDefault && (
@@ -235,7 +235,7 @@ export default function SummaryPromptSettings({ renderActions }: SummaryPromptSe
                   )}
                 </div>
                 {prompt.description && (
-                  <div className="mt-0.5 truncate text-caption text-text-secondary">
+                  <div className="mt-0.5 truncate text-caption text-fg-muted">
                     {prompt.description}
                   </div>
                 )}
@@ -243,14 +243,14 @@ export default function SummaryPromptSettings({ renderActions }: SummaryPromptSe
 
               {isConfirmingDelete ? (
                 <div className="flex shrink-0 items-center gap-1.5">
-                  <span className="text-caption text-rose-600 dark:text-rose-300">确认删除？</span>
+                  <span className="text-caption text-danger">确认删除？</span>
                   <button
                     type="button"
                     disabled={deletingPromptBusy}
                     onClick={() => {
                       void handleConfirmDeletePrompt(prompt.id)
                     }}
-                    className="rounded-lg bg-red-600 px-2.5 py-1 text-label font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                    className="rounded-lg bg-danger-fill px-2.5 py-1 text-label font-medium text-on-fill transition-opacity hover:opacity-90 disabled:opacity-50"
                   >
                     {deletingPromptBusy ? '删除中' : '确认'}
                   </button>
@@ -258,7 +258,7 @@ export default function SummaryPromptSettings({ renderActions }: SummaryPromptSe
                     type="button"
                     disabled={deletingPromptBusy}
                     onClick={() => setDeletingPromptId(null)}
-                    className="rounded-lg border border-gray-200 bg-sidebar px-2.5 py-1 text-label text-text-secondary transition-colors hover:bg-gray-100 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
+                    className="rounded-lg border border-border-subtle bg-surface-subtle px-2.5 py-1 text-label text-fg-muted transition-colors hover:bg-surface-hover"
                   >
                     取消
                   </button>
@@ -272,7 +272,7 @@ export default function SummaryPromptSettings({ renderActions }: SummaryPromptSe
                       setDeletingPromptId(null)
                       setEditingPromptId(prompt.id)
                     }}
-                    className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/10"
+                    className="flex h-8 w-8 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-hover hover:text-primary"
                     title="编辑"
                     aria-label={`编辑 ${prompt.name}`}
                   >
@@ -284,7 +284,7 @@ export default function SummaryPromptSettings({ renderActions }: SummaryPromptSe
                       setEditingPromptId(null)
                       setDeletingPromptId(prompt.id)
                     }}
-                    className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-500/10"
+                    className="flex h-8 w-8 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-danger/10 hover:text-danger"
                     title="删除"
                     aria-label={`删除 ${prompt.name}`}
                   >

@@ -137,7 +137,7 @@ export default function ShortcutRecorder({
         className={`w-64 px-3 py-1.5 bg-app border rounded-md text-xs cursor-pointer select-none transition-all outline-none flex items-center min-h-[30px] ${
           isRecording
             ? 'border-primary ring-2 ring-primary/20 bg-primary-fill/5'
-            : 'border-gray-200 hover:border-gray-300 dark:border-white/10 dark:hover:border-white/20'
+            : 'border-border-subtle hover:border-border-strong'
         }`}
         title="点击后直接在键盘上按下组合快捷键"
       >
@@ -165,7 +165,7 @@ export default function ShortcutRecorder({
             {formatToBadges(value).map((badge, idx) => (
               <span
                 key={idx}
-                className="px-1.5 py-0.5 text-caption font-mono bg-gray-100 border border-gray-300 rounded text-text-primary shadow-2xs font-medium dark:border-white/15 dark:bg-white/10"
+                className="px-1.5 py-0.5 text-caption font-mono bg-surface-hover border border-border-strong rounded text-fg-primary shadow-2xs font-medium"
               >
                 {badge}
               </span>
@@ -173,11 +173,11 @@ export default function ShortcutRecorder({
           </div>
         ) : (
           <div className="flex items-center gap-1 flex-wrap opacity-60">
-            <span className="text-tiny text-gray-400 mr-0.5">未设置:</span>
+            <span className="text-tiny text-fg-muted mr-0.5">未设置:</span>
             {formatToBadges(placeholder || '').map((badge, idx) => (
               <span
                 key={idx}
-                className="px-1.5 py-0.5 text-tiny font-mono bg-gray-50 border border-gray-200 rounded text-gray-500 dark:border-white/10 dark:bg-white/5 dark:text-gray-400"
+                className="px-1.5 py-0.5 text-tiny font-mono bg-surface-subtle border border-border-subtle rounded text-fg-muted"
               >
                 {badge}
               </span>
@@ -191,7 +191,7 @@ export default function ShortcutRecorder({
         <button
           type="button"
           onClick={handleClear}
-          className="p-1 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded transition-colors flex items-center justify-center dark:hover:bg-red-500/15 dark:hover:text-red-300"
+          className="p-1 text-fg-muted hover:text-danger hover:bg-danger/10 rounded transition-colors flex items-center justify-center"
           title="清空快捷键 (关闭)"
         >
           <AppIcon name="close" size={14} />
@@ -205,7 +205,7 @@ export default function ShortcutRecorder({
         <button
           type="button"
           onClick={handleReset}
-          className="p-1 text-gray-400 hover:text-primary hover:bg-primary-fill/10 rounded transition-colors flex items-center justify-center"
+          className="p-1 text-fg-muted hover:text-primary hover:bg-primary-fill/10 rounded transition-colors flex items-center justify-center"
           title={`恢复推荐默认值 (${defaultShortcut})`}
         >
           <AppIcon name="restart_alt" size={14} />

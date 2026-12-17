@@ -16,22 +16,22 @@ export function WebClipSendMenuContent({
 }): JSX.Element {
   return (
     <>
-      <div className="px-3 py-2 text-label font-medium text-text-secondary">发送到</div>
+      <div className="px-3 py-2 text-label font-medium text-fg-muted">发送到</div>
       <div className="max-h-[280px] overflow-y-auto px-1.5 pb-1.5">
         {targets.map((target) => (
           <button
             key={target.id}
             type="button"
             onClick={() => onPick(target)}
-            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-surface-hover"
           >
-            <span className={`flex h-6 w-6 shrink-0 items-center justify-center ${target.kind === 'agent' ? 'text-primary' : 'text-gray-500 dark:text-gray-400'}`}>
+            <span className={`flex h-6 w-6 shrink-0 items-center justify-center ${target.kind === 'agent' ? 'text-primary' : 'text-fg-muted'}`}>
               <AppIcon name={target.kind === 'agent' ? 'smart_toy' : 'send'} size={16} />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-body font-medium text-text-primary">{target.label}</span>
+              <span className="block truncate text-body font-medium text-fg-primary">{target.label}</span>
               {target.detail && (
-                <span className="block truncate text-caption text-text-secondary">{target.detail}</span>
+                <span className="block truncate text-caption text-fg-muted">{target.detail}</span>
               )}
             </span>
           </button>
@@ -63,10 +63,10 @@ export function WebClipNoteMenuContent({
   if (noteWorkspace === null) {
     return (
       <>
-        <div className="px-3 py-2 text-label font-medium text-text-secondary">保存到工作区</div>
+        <div className="px-3 py-2 text-label font-medium text-fg-muted">保存到工作区</div>
         <div className="max-h-[280px] overflow-y-auto px-1.5 pb-1.5">
           {orderedRoots.length === 0 && (
-            <div className="px-3 py-4 text-center text-caption text-text-secondary/70">读取中…</div>
+            <div className="px-3 py-4 text-center text-caption text-fg-muted/70">读取中…</div>
           )}
           {orderedRoots.map((root) => {
             const isDefault = defaultRoot === root
@@ -77,30 +77,30 @@ export function WebClipNoteMenuContent({
                 key={root}
                 type="button"
                 onClick={() => enterFolderLevel(root)}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-surface-hover"
                 title={root}
               >
-                <span className={`flex h-6 w-6 shrink-0 items-center justify-center ${isDefault ? 'text-primary' : 'text-amber-500'}`}>
+                <span className={`flex h-6 w-6 shrink-0 items-center justify-center ${isDefault ? 'text-primary' : 'text-warning'}`}>
                   <AppIcon name={isDefault ? 'home' : 'folder'} size={17} />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
-                    <span className="truncate text-body font-medium text-text-primary">{basenameOf(root)}</span>
+                    <span className="truncate text-body font-medium text-fg-primary">{basenameOf(root)}</span>
                     {isDefault && (
                       <span className="shrink-0 rounded-full bg-primary-fill/15 px-1.5 py-0.5 text-tiny font-semibold text-primary">预设</span>
                     )}
                     {isLast && (
-                      <span className="shrink-0 rounded-full bg-black/[0.06] dark:bg-white/10 px-1.5 py-0.5 text-tiny text-text-secondary">上次</span>
+                      <span className="shrink-0 rounded-full bg-surface-hover px-1.5 py-0.5 text-tiny text-fg-muted">上次</span>
                     )}
                   </span>
                   <span className="flex items-center gap-1.5">
-                    <span className={`shrink-0 text-caption ${isOpen ? 'text-emerald-600 dark:text-emerald-400' : 'text-text-secondary/60'}`}>
+                    <span className={`shrink-0 text-caption ${isOpen ? 'text-success' : 'text-fg-muted/60'}`}>
                       {isOpen ? '已打开' : '未打开'}
                     </span>
-                    <span className="truncate font-mono text-caption text-text-secondary/70">{root}</span>
+                    <span className="truncate font-mono text-caption text-fg-muted/70">{root}</span>
                   </span>
                 </span>
-                <AppIcon name="chevron_right" size={16} className="shrink-0 text-gray-300" />
+                <AppIcon name="chevron_right" size={16} className="shrink-0 text-fg-subtle" />
               </button>
             )
           })}
@@ -115,21 +115,21 @@ export function WebClipNoteMenuContent({
         <button
           type="button"
           onClick={exitFolderLevel}
-          className="flex h-6 w-6 items-center justify-center rounded-md text-gray-500 dark:text-gray-400 hover:bg-black/5 dark:hover:bg-white/10"
+          className="flex h-6 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-surface-hover"
           title="返回工作区列表"
         >
           <AppIcon name="chevron_left" size={17} />
         </button>
-        <div className="min-w-0 flex-1 truncate px-1 text-label font-medium text-text-secondary">
+        <div className="min-w-0 flex-1 truncate px-1 text-label font-medium text-fg-muted">
           {basenameOf(noteWorkspace)}
         </div>
       </div>
       <div className="max-h-[280px] overflow-y-auto px-1.5 pb-1.5">
         {noteFoldersError && (
-          <div className="px-3 py-2 text-caption text-rose-500">{noteFoldersError}</div>
+          <div className="px-3 py-2 text-caption text-danger">{noteFoldersError}</div>
         )}
         {noteFolders === null && !noteFoldersError && (
-          <div className="px-3 py-4 text-center text-caption text-text-secondary/70">读取中…</div>
+          <div className="px-3 py-4 text-center text-caption text-fg-muted/70">读取中…</div>
         )}
         {noteFolders !== null && (
           <>
@@ -144,16 +144,16 @@ export function WebClipNoteMenuContent({
                   type="button"
                   disabled={noteSaving}
                   onClick={() => saveNote(noteWorkspace, '')}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-black/5 disabled:opacity-60 dark:hover:bg-white/5"
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-surface-subtle disabled:opacity-60"
                 >
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center text-primary">
                     <AppIcon name="home" size={16} />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
-                      <span className="truncate text-body font-medium text-text-primary">根目录</span>
+                      <span className="truncate text-body font-medium text-fg-primary">根目录</span>
                       {isLastRoot && (
-                        <span className="shrink-0 rounded-full bg-black/[0.06] dark:bg-white/10 px-1.5 py-0.5 text-tiny text-text-secondary">上次</span>
+                        <span className="shrink-0 rounded-full bg-surface-hover px-1.5 py-0.5 text-tiny text-fg-muted">上次</span>
                       )}
                     </span>
                   </span>
@@ -172,18 +172,18 @@ export function WebClipNoteMenuContent({
                   type="button"
                   disabled={noteSaving}
                   onClick={() => saveNote(noteWorkspace, folder.path)}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-black/5 disabled:opacity-60 dark:hover:bg-white/5"
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-surface-subtle disabled:opacity-60"
                   title={folder.path}
                 >
                   <span style={{ width: folder.depth * 14 }} className="shrink-0" aria-hidden="true" />
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center text-amber-500">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center text-warning">
                     <AppIcon name="folder" size={16} />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
-                      <span className="truncate text-body font-medium text-text-primary">{folder.name}</span>
+                      <span className="truncate text-body font-medium text-fg-primary">{folder.name}</span>
                       {isLast && (
-                        <span className="shrink-0 rounded-full bg-black/[0.06] dark:bg-white/10 px-1.5 py-0.5 text-tiny text-text-secondary">上次</span>
+                        <span className="shrink-0 rounded-full bg-surface-hover px-1.5 py-0.5 text-tiny text-fg-muted">上次</span>
                       )}
                     </span>
                   </span>
@@ -209,10 +209,10 @@ export function WebClipToastPill({
     <div
       className={`pointer-events-none z-popover flex max-w-[85%] items-center gap-1.5 rounded-full border px-3 py-1.5 shadow-lg ${className} ${
         toast.type === 'success'
-          ? 'border-emerald-200/80 bg-emerald-50/95 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+          ? 'border-success/30 bg-success/10 text-success'
           : toast.type === 'error'
-            ? 'border-rose-200/80 bg-rose-50/95 text-rose-600 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300'
-            : 'border-gray-200/80 bg-white/95 text-gray-600 dark:border-white/10 dark:bg-neutral-800/95 dark:text-gray-300'
+            ? 'border-danger/30 bg-danger/10 text-danger'
+            : 'border-border-subtle bg-surface-panel text-fg-secondary'
       }`}
       role="status"
     >

@@ -40,11 +40,11 @@ export function AgentMermaidBlock({ code, isStreaming = false, theme }: AgentMer
 
   return (
     <div
-      className="my-3 overflow-hidden rounded-lg border border-slate-200/90 bg-white shadow-sm select-text dark:border-white/15 dark:bg-neutral-900/90"
+      className="my-3 overflow-hidden rounded-lg border border-border-subtle bg-surface-solid shadow-sm select-text"
     >
-      <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-slate-200/80 bg-slate-50/80 select-none dark:border-white/10 dark:bg-white/[0.04]">
-        <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-          <span className="font-mono text-caption font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+      <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-border-subtle bg-surface-subtle select-none">
+        <div className="flex items-center gap-1.5 text-fg-muted">
+          <span className="font-mono text-caption font-medium uppercase tracking-wider text-fg-muted">
             MERMAID
           </span>
         </div>
@@ -53,7 +53,7 @@ export function AgentMermaidBlock({ code, isStreaming = false, theme }: AgentMer
           <div
             role="tablist"
             aria-label="Mermaid 视图切换"
-            className="inline-flex items-center rounded-md bg-slate-200/60 p-0.5 dark:bg-white/10"
+            className="inline-flex items-center rounded-md bg-surface-active p-0.5"
           >
             <button
               type="button"
@@ -62,8 +62,8 @@ export function AgentMermaidBlock({ code, isStreaming = false, theme }: AgentMer
               onClick={() => setView('preview')}
               className={`px-2 py-0.5 rounded text-caption transition-colors ${
                 view === 'preview'
-                  ? 'bg-white text-slate-900 font-medium shadow-sm dark:bg-neutral-700 dark:text-white'
-                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-gray-200'
+                  ? 'bg-surface-solid text-fg-primary font-medium shadow-sm'
+                  : 'text-fg-muted hover:text-fg-primary'
               }`}
             >
               图表
@@ -75,8 +75,8 @@ export function AgentMermaidBlock({ code, isStreaming = false, theme }: AgentMer
               onClick={() => setView('code')}
               className={`px-2 py-0.5 rounded text-caption transition-colors ${
                 view === 'code'
-                  ? 'bg-white text-slate-900 font-medium shadow-sm dark:bg-neutral-700 dark:text-white'
-                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-gray-200'
+                  ? 'bg-surface-solid text-fg-primary font-medium shadow-sm'
+                  : 'text-fg-muted hover:text-fg-primary'
               }`}
             >
               源码
@@ -89,7 +89,7 @@ export function AgentMermaidBlock({ code, isStreaming = false, theme }: AgentMer
               onClick={() => setLightboxSvg(renderedSvg)}
               title="放大查看"
               aria-label="放大查看 Mermaid 图表"
-              className="flex items-center justify-center w-6 h-6 rounded text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 transition-colors dark:text-slate-400 dark:hover:text-gray-100 dark:hover:bg-white/10"
+              className="flex items-center justify-center w-6 h-6 rounded text-fg-muted hover:text-fg-primary hover:bg-surface-active transition-colors"
             >
               <AppIcon name="center_focus_strong" size={14} />
             </button>
@@ -98,13 +98,13 @@ export function AgentMermaidBlock({ code, isStreaming = false, theme }: AgentMer
           <button
             type="button"
             onClick={handleCopy}
-            className="flex items-center gap-1 text-caption text-slate-500 hover:text-slate-800 px-2 py-0.5 rounded hover:bg-slate-200/60 transition-colors dark:text-slate-400 dark:hover:text-gray-100 dark:hover:bg-white/10"
+            className="flex items-center gap-1 text-caption text-fg-muted hover:text-fg-primary px-2 py-0.5 rounded hover:bg-surface-active transition-colors"
             title="复制源码"
           >
             {copied ? (
               <>
-                <AppIcon name="check" size={12} className="text-emerald-600 dark:text-emerald-400" />
-                <span className="text-emerald-600 dark:text-emerald-400 font-medium">已复制</span>
+                <AppIcon name="check" size={12} className="text-success" />
+                <span className="text-success font-medium">已复制</span>
               </>
             ) : (
               <>
@@ -117,7 +117,7 @@ export function AgentMermaidBlock({ code, isStreaming = false, theme }: AgentMer
       </div>
 
       {view === 'preview' ? (
-        <div className="bg-white dark:bg-neutral-900/90">
+        <div className="bg-surface-solid/90">
           <MermaidPreview
             code={code}
             theme={theme}
@@ -129,7 +129,7 @@ export function AgentMermaidBlock({ code, isStreaming = false, theme }: AgentMer
           />
         </div>
       ) : (
-        <div className="p-3 bg-slate-50/40 overflow-x-auto text-caption font-mono text-slate-800 leading-relaxed selection:bg-primary-fill/20 dark:bg-gray-900/50 dark:text-slate-200 dark:selection:bg-primary-fill/30">
+        <div className="p-3 bg-surface-code overflow-x-auto text-caption font-mono text-fg-primary leading-relaxed selection:bg-primary-fill/20">
           <pre className="m-0 p-0 whitespace-pre font-mono text-caption leading-relaxed">
             <code>{code}</code>
           </pre>

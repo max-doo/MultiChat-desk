@@ -99,10 +99,10 @@ export default function ExternalAuthOverlay({ webviewRef }: ExternalAuthOverlayP
               <AppIcon name="open_in_new" size={24} />
             </div>
             <div className="space-y-1">
-              <div className="text-body font-medium text-text-primary">
+              <div className="text-body font-medium text-fg-primary">
                 正在通过 {status.browserName || '系统浏览器'} 完成 Google 登录
               </div>
-              <p className="text-caption text-text-secondary">
+              <p className="text-caption text-fg-muted">
                 请在弹出的浏览器窗口中登录 Google 账号；登录完成后关闭该窗口即可自动同步。
               </p>
               {status.message && (
@@ -116,7 +116,7 @@ export default function ExternalAuthOverlay({ webviewRef }: ExternalAuthOverlayP
                 onClick={() => {
                   void handleFinish()
                 }}
-                className="flex h-9 items-center gap-1.5 rounded-lg bg-primary-fill px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="flex h-9 items-center gap-1.5 rounded-lg bg-primary-fill px-4 text-body font-medium text-on-fill transition-opacity hover:opacity-90 disabled:opacity-50"
               >
                 <AppIcon name="refresh" size={14} />
                 <span>我已登录，立即同步</span>
@@ -127,7 +127,7 @@ export default function ExternalAuthOverlay({ webviewRef }: ExternalAuthOverlayP
                 onClick={() => {
                   void handleCancel()
                 }}
-                className="h-9 rounded-lg border border-gray-200 bg-sidebar px-4 text-body text-text-secondary transition-colors hover:bg-gray-100 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
+                className="h-9 rounded-lg border border-border-subtle bg-surface-subtle px-4 text-body text-fg-muted transition-colors hover:bg-surface-hover disabled:opacity-50"
               >
                 取消
               </button>
@@ -141,8 +141,8 @@ export default function ExternalAuthOverlay({ webviewRef }: ExternalAuthOverlayP
               <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
             </div>
             <div className="space-y-1">
-              <div className="text-body font-medium text-text-primary">正在同步登录态…</div>
-              <p className="text-caption text-text-secondary">
+              <div className="text-body font-medium text-fg-primary">正在同步登录态…</div>
+              <p className="text-caption text-fg-muted">
                 {status.message || '正在读取浏览器登录 Cookie 并刷新当前页面'}
               </p>
             </div>
@@ -151,12 +151,12 @@ export default function ExternalAuthOverlay({ webviewRef }: ExternalAuthOverlayP
 
         {status.phase === 'success' && (
           <>
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-success/10 text-success">
               <AppIcon name="check_circle" size={24} />
             </div>
             <div className="space-y-1">
-              <div className="text-body font-medium text-text-primary">登录态已同步</div>
-              <p className="text-caption text-text-secondary">
+              <div className="text-body font-medium text-fg-primary">登录态已同步</div>
+              <p className="text-caption text-fg-muted">
                 {status.message || `已导入 ${status.importedCount ?? 0} 条 Cookie，正在刷新页面…`}
               </p>
             </div>
@@ -165,13 +165,13 @@ export default function ExternalAuthOverlay({ webviewRef }: ExternalAuthOverlayP
 
         {status.phase === 'error' && (
           <>
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-danger/10 text-danger">
               <AppIcon name="error" size={24} />
             </div>
             <div className="space-y-1">
-              <div className="text-body font-medium text-text-primary">未能完成自动同步</div>
+              <div className="text-body font-medium text-fg-primary">未能完成自动同步</div>
               {status.message && (
-                <p className="break-words text-caption text-text-secondary">{status.message}</p>
+                <p className="break-words text-caption text-fg-muted">{status.message}</p>
               )}
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -181,7 +181,7 @@ export default function ExternalAuthOverlay({ webviewRef }: ExternalAuthOverlayP
                 onClick={() => {
                   void handleRetry()
                 }}
-                className="flex h-9 items-center gap-1.5 rounded-lg bg-primary-fill px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="flex h-9 items-center gap-1.5 rounded-lg bg-primary-fill px-4 text-body font-medium text-on-fill transition-opacity hover:opacity-90 disabled:opacity-50"
               >
                 <AppIcon name="open_in_new" size={14} />
                 <span>重新打开浏览器登录</span>
@@ -192,7 +192,7 @@ export default function ExternalAuthOverlay({ webviewRef }: ExternalAuthOverlayP
                 onClick={() => {
                   void handleCancel()
                 }}
-                className="h-9 rounded-lg border border-gray-200 bg-sidebar px-4 text-body text-text-secondary transition-colors hover:bg-gray-100 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
+                className="h-9 rounded-lg border border-border-subtle bg-surface-subtle px-4 text-body text-fg-muted transition-colors hover:bg-surface-hover disabled:opacity-50"
               >
                 关闭
               </button>

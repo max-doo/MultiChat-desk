@@ -209,7 +209,7 @@ export function AgentReplySelectionCapsule({
             ref={capsuleRef}
             role="toolbar"
             aria-label="选中文本操作"
-            className="fixed z-popover flex items-center gap-0.5 rounded-full border border-gray-200 bg-white p-1 shadow-md select-none dark:border-white/10 dark:bg-gray-800"
+            className="fixed z-popover flex items-center gap-0.5 rounded-full border border-border-subtle bg-surface-solid p-1 shadow-md select-none"
             style={{ left: 0, top: 0, transform: 'translate(-50%, -100%)' }}
             onMouseDown={(event) => event.preventDefault()}
           >
@@ -217,16 +217,16 @@ export function AgentReplySelectionCapsule({
               type="button"
               onClick={handleAppendToConversation}
               title="追加到 Agent 输入框"
-              className="flex items-center gap-1 rounded-full px-2 py-1 text-label font-medium text-text-primary transition-colors hover:bg-black/[0.06] dark:hover:bg-white/10"
+              className="flex items-center gap-1 rounded-full px-2 py-1 text-label font-medium text-fg-primary transition-colors hover:bg-surface-hover"
             >
               <span>添加到对话</span>
             </button>
-            <span className="h-3.5 w-px bg-black/10 dark:bg-white/15" aria-hidden="true" />
+            <span className="h-3.5 w-px bg-surface-active" aria-hidden="true" />
             <button
               type="button"
               onClick={handleAskInSidebar}
               title={isFreeMode ? '注入到 AI 面板输入框' : '在侧边栏网页 AI 中提问'}
-              className="flex items-center gap-1 rounded-full px-2 py-1 text-label font-medium text-text-primary transition-colors hover:bg-black/[0.06] dark:hover:bg-white/10"
+              className="flex items-center gap-1 rounded-full px-2 py-1 text-label font-medium text-fg-primary transition-colors hover:bg-surface-hover"
             >
               <span>{isFreeMode ? '向 AI 提问' : '在侧边栏提问'}</span>
             </button>

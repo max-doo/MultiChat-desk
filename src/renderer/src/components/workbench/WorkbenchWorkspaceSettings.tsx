@@ -594,14 +594,14 @@ export default function WorkbenchWorkspaceSettings({
         onClose={requestClose}
       />
 
-      <div className="flex shrink-0 border-b border-black/5 px-3 dark:border-white/5">
+      <div className="flex shrink-0 border-b border-border-subtle px-3">
         <button
           type="button"
           onClick={() => setActiveTab('sync')}
           className={`relative flex items-center gap-1.5 px-3 py-2 text-body transition-colors ${
             activeTab === 'sync'
               ? 'font-semibold text-primary'
-              : 'font-medium text-text-secondary hover:text-text-primary'
+              : 'font-medium text-fg-muted hover:text-fg-primary'
           }`}
         >
           <span>代码与忽略</span>
@@ -615,12 +615,12 @@ export default function WorkbenchWorkspaceSettings({
           className={`relative flex items-center gap-1.5 px-3 py-2 text-body transition-colors ${
             activeTab === 'storage'
               ? 'font-semibold text-primary'
-              : 'font-medium text-text-secondary hover:text-text-primary'
+              : 'font-medium text-fg-muted hover:text-fg-primary'
           }`}
         >
           <span>存储与维护</span>
           {migrationPendingCount + migrationBlockedCount > 0 && (
-            <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-tiny font-semibold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+            <span className="rounded-full bg-warning/10 px-1.5 py-0.5 text-tiny font-semibold text-warning">
               {migrationPendingCount + migrationBlockedCount}
             </span>
           )}
@@ -633,7 +633,7 @@ export default function WorkbenchWorkspaceSettings({
       <div className="flex h-[470px] max-h-[min(640px,calc(100vh-80px))] min-h-0 flex-1 flex-col">
         <div className="flex min-h-0 flex-1 flex-col space-y-3.5 overflow-y-auto p-3.5">
           {error && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-label text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+            <div className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-label text-danger">
               {error}
             </div>
           )}
@@ -641,18 +641,18 @@ export default function WorkbenchWorkspaceSettings({
           {activeTab === 'sync' ? (
             <>
               {largeUntracked.length > 0 && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 text-label text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                <div className="rounded-lg border border-warning/30 bg-warning/10 p-2.5 text-label text-warning">
                   <div className="flex items-center justify-between font-medium">
                     <span className="flex items-center gap-1.5">
-                      <AppIcon name="warning" size={14} className="text-amber-600 dark:text-amber-400" />
+                      <AppIcon name="warning" size={14} className="text-warning" />
                       发现未跟踪的大文件
                     </span>
-                    <span className="font-mono text-caption text-amber-700 dark:text-amber-300">
+                    <span className="font-mono text-caption text-warning">
                       {formatSize(largeUntracked[0].size)}
                     </span>
                   </div>
                   <div
-                    className="mt-1 truncate font-mono text-caption text-amber-800 dark:text-amber-300"
+                    className="mt-1 truncate font-mono text-caption text-warning"
                     title={largeUntracked.map((item) => item.path).join('\n')}
                   >
                     {largeUntracked[0].path}
@@ -667,7 +667,7 @@ export default function WorkbenchWorkspaceSettings({
                           addPatterns([ext.startsWith('*.') ? ext : `*.${ext}`])
                           setSaved(false)
                         }}
-                        className="rounded bg-amber-100 px-2 py-0.5 text-caption font-medium text-amber-800 hover:bg-amber-200 dark:bg-amber-900/60 dark:text-amber-200 dark:hover:bg-amber-800"
+                        className="rounded bg-warning/10 px-2 py-0.5 text-caption font-medium text-warning hover:bg-warning/15"
                       >
                         + 忽略 {ext.startsWith('*.') ? ext : `*.${ext}`}
                       </button>
@@ -678,8 +678,8 @@ export default function WorkbenchWorkspaceSettings({
 
               <section>
                 <div className="mb-1.5 flex items-baseline justify-between gap-3">
-                  <h3 className="text-label font-semibold text-text-primary">远程仓库</h3>
-                  <span className="font-mono text-caption text-text-secondary">origin</span>
+                  <h3 className="text-label font-semibold text-fg-primary">远程仓库</h3>
+                  <span className="font-mono text-caption text-fg-muted">origin</span>
                 </div>
                 <input
                   value={remoteUrl}
@@ -698,17 +698,17 @@ export default function WorkbenchWorkspaceSettings({
                   aria-label="远程仓库地址"
                   className={`w-full font-mono ${WORKBENCH_COMPACT_INPUT_CLASS}`}
                 />
-                {isSavingRemote && <p className="mt-1 text-caption text-text-secondary">正在保存远程地址…</p>}
+                {isSavingRemote && <p className="mt-1 text-caption text-fg-muted">正在保存远程地址…</p>}
               </section>
 
               <section>
                 <div className="mb-1 flex items-baseline justify-between gap-3">
-                  <h3 className="text-label font-semibold text-text-primary">忽略规则</h3>
-                  <span className="font-mono text-caption text-text-secondary" title="工作区根目录的 .gitignore">
+                  <h3 className="text-label font-semibold text-fg-primary">忽略规则</h3>
+                  <span className="font-mono text-caption text-fg-muted" title="工作区根目录的 .gitignore">
                     {isLoading ? '读取中…' : isIgnoreDirty ? '未保存' : '.gitignore'}
                   </span>
                 </div>
-                <p className="mb-2 text-caption text-text-secondary">
+                <p className="mb-2 text-caption text-fg-muted">
                   忽略规则仅控制不纳入 Git 版本同步；PDF、Office 等文档仍会在文件树中置灰显示，工程依赖与缓存默认收纳在隐藏项中。
                 </p>
 
@@ -728,22 +728,22 @@ export default function WorkbenchWorkspaceSettings({
                           onClick={() => toggleCategory(category)}
                           className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-label font-medium transition-all ${
                             state === 'all'
-                              ? 'border border-blue-200 bg-blue-50 text-blue-700 shadow-sm dark:border-blue-800/80 dark:bg-blue-950/60 dark:text-blue-300'
+                              ? 'border border-info/30 bg-info/10 text-info shadow-sm'
                               : state === 'partial'
-                                ? 'border border-blue-200/70 bg-blue-50/50 text-blue-600 dark:border-blue-800/50 dark:bg-blue-950/30 dark:text-blue-300'
-                              : 'border border-slate-200/80 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700/60 dark:bg-slate-800/50 dark:text-slate-400 dark:hover:bg-slate-800'
+                                ? 'border border-info/30 bg-info/10 text-info'
+                              : 'border border-border-subtle bg-surface-subtle text-fg-muted hover:bg-surface-hover'
                           }`}
                         >
                           {state === 'all' ? (
-                            <svg className="h-3 w-3 shrink-0 text-blue-600 dark:text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                            <svg className="h-3 w-3 shrink-0 text-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                               <polyline points="20 6 9 17 4 12" />
                             </svg>
                           ) : state === 'partial' ? (
-                            <svg className="h-3 w-3 shrink-0 text-blue-500 dark:text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                            <svg className="h-3 w-3 shrink-0 text-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
                               <line x1="5" y1="12" x2="19" y2="12" />
                             </svg>
                           ) : (
-                            <svg className="h-3 w-3 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <svg className="h-3 w-3 shrink-0 text-fg-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                               <line x1="12" y1="5" x2="12" y2="19" />
                               <line x1="5" y1="12" x2="19" y2="12" />
                             </svg>
@@ -755,8 +755,8 @@ export default function WorkbenchWorkspaceSettings({
                   </div>
                 )}
 
-                <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50/70 shadow-inner dark:border-slate-700/80 dark:bg-slate-950">
-                  <div className="flex items-center justify-between border-b border-slate-200 bg-slate-100/80 px-2.5 py-1.5 font-mono text-caption text-text-secondary dark:border-slate-800 dark:bg-slate-900/80">
+                <div className="overflow-hidden rounded-lg border border-border-subtle bg-surface-code shadow-inner">
+                  <div className="flex items-center justify-between border-b border-border-subtle bg-surface-elevated px-2.5 py-1.5 font-mono text-caption text-fg-muted">
                     <span>规则源码</span>
                     <span>{ignoreLineCount} 行</span>
                   </div>
@@ -771,7 +771,7 @@ export default function WorkbenchWorkspaceSettings({
                     aria-label=".gitignore 内容"
                     placeholder="*.log"
                     rows={8}
-                    className="block w-full resize-y bg-transparent p-2.5 font-mono text-label leading-relaxed text-text-primary focus:outline-none"
+                    className="block w-full resize-y bg-transparent p-2.5 font-mono text-label leading-relaxed text-fg-primary focus:outline-none"
                   />
                 </div>
               </section>
@@ -780,8 +780,8 @@ export default function WorkbenchWorkspaceSettings({
             <>
               <section>
                 <div className="mb-1.5 flex items-baseline justify-between gap-3">
-                  <h3 className="text-label font-semibold text-text-primary">会话归档目录</h3>
-                  <span className="font-mono text-caption text-text-secondary">工作区相对路径</span>
+                  <h3 className="text-label font-semibold text-fg-primary">会话归档目录</h3>
+                  <span className="font-mono text-caption text-fg-muted">工作区相对路径</span>
                 </div>
                 <input
                   value={conversationDirDraft}
@@ -794,45 +794,45 @@ export default function WorkbenchWorkspaceSettings({
                   className={`w-full font-mono ${WORKBENCH_COMPACT_INPUT_CLASS}`}
                 />
                 {conversationDirWarning && (
-                  <p className="mt-1 text-caption text-amber-600 dark:text-amber-400">
+                  <p className="mt-1 text-caption text-warning">
                     {conversationDirWarning}
                   </p>
                 )}
               </section>
 
-              <section className="rounded-lg border border-slate-200/80 bg-slate-50/60 p-2.5 dark:border-slate-800 dark:bg-slate-800/40">
+              <section className="rounded-lg border border-border-subtle bg-surface-subtle p-2.5">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-label font-semibold text-text-primary">全局默认工作区</h3>
+                  <h3 className="text-label font-semibold text-fg-primary">全局默认工作区</h3>
                   {defaultWorkspaceError ? (
-                    <span className="flex items-center gap-1 text-caption font-medium text-rose-600 dark:text-rose-400">
+                    <span className="flex items-center gap-1 text-caption font-medium text-danger">
                       <AppIcon name="warning" size={14} />
                       不可用
                     </span>
                   ) : defaultWorkspace && !defaultWorkspace.writable ? (
-                    <span className="flex items-center gap-1 text-caption font-medium text-amber-600 dark:text-amber-400">
+                    <span className="flex items-center gap-1 text-caption font-medium text-warning">
                       <AppIcon name="warning" size={14} />
                       无写入权限
                     </span>
                   ) : null}
                 </div>
                 <p
-                  className="mt-1 truncate font-mono text-caption text-text-secondary"
+                  className="mt-1 truncate font-mono text-caption text-fg-muted"
                   title={defaultWorkspace?.path}
                 >
                   {defaultWorkspace?.path ?? defaultWorkspaceError ?? '—'}
                 </p>
                 {defaultWorkspace?.legacyPath && (
-                  <p className="mt-1 truncate font-mono text-caption text-amber-600 dark:text-amber-400" title={defaultWorkspace.legacyPath}>
+                  <p className="mt-1 truncate font-mono text-caption text-warning" title={defaultWorkspace.legacyPath}>
                     旧缓存位置：{defaultWorkspace.legacyPath}
                   </p>
                 )}
               </section>
 
-              <section className="rounded-lg border border-slate-200/80 p-3 dark:border-slate-800">
+              <section className="rounded-lg border border-border-subtle p-3">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className="text-label font-semibold text-text-primary">附件清理</h3>
-                    <p className="mt-0.5 text-caption text-text-secondary">
+                    <h3 className="text-label font-semibold text-fg-primary">附件清理</h3>
+                    <p className="mt-0.5 text-caption text-fg-muted">
                       {imageScan
                         ? imageScan.totalUnreferenced > 0
                           ? `已扫描 ${imageScan.scannedDocuments} 篇含附件文档，发现 ${imageScan.totalUnreferenced} 项可清理（${formatSize(imageScan.totalBytes)}）`
@@ -845,7 +845,7 @@ export default function WorkbenchWorkspaceSettings({
                       type="button"
                       disabled={imageScanning || imageCleaning}
                       onClick={() => void scanUnreferencedImages()}
-                      className="rounded px-2 py-1 text-label text-text-secondary hover:bg-black/5 hover:text-text-primary disabled:opacity-40 dark:hover:bg-white/5"
+                      className="rounded px-2 py-1 text-label text-fg-muted hover:bg-surface-subtle hover:text-fg-primary disabled:opacity-40"
                     >
                       {imageScanning ? '扫描中…' : imageScan ? '重新扫描' : '扫描'}
                     </button>
@@ -853,7 +853,7 @@ export default function WorkbenchWorkspaceSettings({
                 </div>
 
                 {!!imageScan?.skippedReferenced && (
-                  <p className="mt-1 text-caption text-text-secondary">
+                  <p className="mt-1 text-caption text-fg-muted">
                     {imageScan.skippedReferenced} 个文件仍被其他文档引用，已自动跳过
                   </p>
                 )}
@@ -870,17 +870,17 @@ export default function WorkbenchWorkspaceSettings({
                   const liveBytes = liveGroups.reduce((sum, group) => sum + group.totalBytes, 0)
                   return (
                     <>
-                      <div className="mt-2.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                      <div className="mt-2.5 border-t border-border-subtle pt-2.5">
                         <div className="flex items-start justify-between gap-2.5">
                           <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 text-label font-semibold text-text-primary">
-                              <AppIcon name="delete" size={14} className="shrink-0 text-amber-600 dark:text-amber-400" />
+                            <div className="flex items-center gap-1.5 text-label font-semibold text-fg-primary">
+                              <AppIcon name="delete" size={14} className="shrink-0 text-warning" />
                               文档已删除的附件
                             </div>
-                            <p className="mt-0.5 text-caption text-text-secondary">
+                            <p className="mt-0.5 text-caption text-fg-muted">
                               {orphanGroups.length
                                 ? `${orphanFileCount} 个文件 · ${formatSize(orphanBytes)} · ${orphanGroups.length} 处`
-                                : <span className="text-emerald-600 dark:text-emerald-400">无</span>}
+                                : <span className="text-success">无</span>}
                             </p>
                           </div>
                           {!!orphanGroups.length && (
@@ -888,7 +888,7 @@ export default function WorkbenchWorkspaceSettings({
                               type="button"
                               disabled={imageCleaning || imageScanning}
                               onClick={() => void cleanOrphanedAssets()}
-                              className="shrink-0 rounded bg-rose-50 px-2.5 py-1 text-label font-medium text-rose-600 hover:bg-rose-100 disabled:opacity-40 dark:bg-rose-950/60 dark:text-rose-400 dark:hover:bg-rose-900/50"
+                              className="shrink-0 rounded bg-danger/10 px-2.5 py-1 text-label font-medium text-danger hover:bg-danger/15 disabled:opacity-40"
                             >
                               {imageCleaning ? '清理中…' : `清除 ${orphanFileCount} 个文件`}
                             </button>
@@ -899,15 +899,15 @@ export default function WorkbenchWorkspaceSettings({
                             {orphanGroups.map((group) => (
                               <div key={group.documentPath} className="flex items-center justify-between gap-2">
                                 <span
-                                  className="min-w-0 truncate font-mono text-caption text-text-secondary"
+                                  className="min-w-0 truncate font-mono text-caption text-fg-muted"
                                   title={group.documentPath}
                                 >
                                   {group.documentPath}
                                 </span>
-                                <span className="shrink-0 rounded border border-amber-200/70 bg-amber-50/80 px-1 py-px text-tiny text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                                <span className="shrink-0 rounded border border-warning/30 bg-warning/10 px-1 py-px text-tiny text-warning">
                                   文档已删
                                 </span>
-                                <span className="shrink-0 font-mono text-caption text-text-secondary">
+                                <span className="shrink-0 font-mono text-caption text-fg-muted">
                                   {group.orphanFileCount ?? group.unreferenced.length} 项 · {formatSize(group.totalBytes)}
                                 </span>
                               </div>
@@ -916,17 +916,17 @@ export default function WorkbenchWorkspaceSettings({
                         )}
                       </div>
 
-                      <div className="mt-2.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                      <div className="mt-2.5 border-t border-border-subtle pt-2.5">
                         <div className="flex items-start justify-between gap-2.5">
                           <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 text-label font-semibold text-text-primary">
-                              <AppIcon name="image" size={14} className="shrink-0 text-text-secondary" />
+                            <div className="flex items-center gap-1.5 text-label font-semibold text-fg-primary">
+                              <AppIcon name="image" size={14} className="shrink-0 text-fg-muted" />
                               正文未引用的图片
                             </div>
-                            <p className="mt-0.5 text-caption text-text-secondary">
+                            <p className="mt-0.5 text-caption text-fg-muted">
                               {liveGroups.length
                                 ? `${liveCount} 张 · ${formatSize(liveBytes)} · ${liveGroups.length} 篇文档`
-                                : <span className="text-emerald-600 dark:text-emerald-400">无</span>}
+                                : <span className="text-success">无</span>}
                             </p>
                           </div>
                           {!!liveGroups.length && (
@@ -934,7 +934,7 @@ export default function WorkbenchWorkspaceSettings({
                               type="button"
                               disabled={imageCleaning || imageScanning}
                               onClick={() => void cleanUnreferencedImages()}
-                              className="shrink-0 rounded bg-rose-50 px-2.5 py-1 text-label font-medium text-rose-600 hover:bg-rose-100 disabled:opacity-40 dark:bg-rose-950/60 dark:text-rose-400 dark:hover:bg-rose-900/50"
+                              className="shrink-0 rounded bg-danger/10 px-2.5 py-1 text-label font-medium text-danger hover:bg-danger/15 disabled:opacity-40"
                             >
                               {imageCleaning ? '清理中…' : `清除 ${liveCount} 张`}
                             </button>
@@ -945,12 +945,12 @@ export default function WorkbenchWorkspaceSettings({
                             {liveGroups.map((group) => (
                               <div key={group.documentPath} className="flex items-center justify-between gap-2">
                                 <span
-                                  className="min-w-0 truncate font-mono text-caption text-text-secondary"
+                                  className="min-w-0 truncate font-mono text-caption text-fg-muted"
                                   title={group.documentPath}
                                 >
                                   {group.documentPath}
                                 </span>
-                                <span className="shrink-0 font-mono text-caption text-text-secondary">
+                                <span className="shrink-0 font-mono text-caption text-fg-muted">
                                   {group.unreferenced.length} 张 · {formatSize(group.totalBytes)}
                                 </span>
                               </div>
@@ -963,69 +963,69 @@ export default function WorkbenchWorkspaceSettings({
                 })()}
 
                 {imageCleanNotice && (
-                  <p className="mt-1.5 text-caption text-emerald-600 dark:text-emerald-400">{imageCleanNotice}</p>
+                  <p className="mt-1.5 text-caption text-success">{imageCleanNotice}</p>
                 )}
               </section>
 
-              <section className="rounded-lg border border-slate-200/80 p-3 dark:border-slate-800">
-                <h3 className="text-label font-semibold text-text-primary">任务产物</h3>
-                <div className="mt-2 space-y-1 border-t border-slate-100 pt-2 dark:border-slate-800">
+              <section className="rounded-lg border border-border-subtle p-3">
+                <h3 className="text-label font-semibold text-fg-primary">任务产物</h3>
+                <div className="mt-2 space-y-1 border-t border-border-subtle pt-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 text-label text-text-primary">
-                      <AppIcon name="image" size={14} className="text-sky-500" />
+                    <span className="flex items-center gap-1.5 text-label text-fg-primary">
+                      <AppIcon name="image" size={14} className="text-accent-sky" />
                       图片
                     </span>
                     <button
                       type="button"
                       onClick={() => void openArtifactDir('.multideck/image')}
-                      className="rounded px-2 py-1 text-label text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/5"
+                      className="rounded px-2 py-1 text-label text-fg-muted hover:bg-surface-subtle hover:text-fg-primary"
                     >
                       打开目录
                     </button>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 text-label text-text-primary">
-                      <AppIcon name="description" size={14} className="text-slate-500 dark:text-slate-400" />
+                    <span className="flex items-center gap-1.5 text-label text-fg-primary">
+                      <AppIcon name="description" size={14} className="text-fg-muted" />
                       任务结果
                     </span>
                     <button
                       type="button"
                       onClick={() => void openArtifactDir('.multideck/task-results')}
-                      className="rounded px-2 py-1 text-label text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/5"
+                      className="rounded px-2 py-1 text-label text-fg-muted hover:bg-surface-subtle hover:text-fg-primary"
                     >
                       打开目录
                     </button>
                   </div>
                 </div>
                 {artifactNotice && (
-                  <p className="mt-1.5 text-caption text-amber-600 dark:text-amber-400">{artifactNotice}</p>
+                  <p className="mt-1.5 text-caption text-warning">{artifactNotice}</p>
                 )}
               </section>
 
               {/* 旧笔记迁移：没有可迁移资产时整块隐藏，避免出现永远无法消除的提示 */}
               {showMigrationSection && (
-              <section className="rounded-lg border border-slate-200/80 p-3 dark:border-slate-800">
+              <section className="rounded-lg border border-border-subtle p-3">
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="flex items-center gap-1.5">
-                      <h3 className="text-label font-semibold text-text-primary">旧笔记迁移</h3>
+                      <h3 className="text-label font-semibold text-fg-primary">旧笔记迁移</h3>
                       {migrationPending?.pendingConversations ? (
-                        <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-tiny font-semibold text-amber-700 dark:bg-amber-950/60 dark:text-amber-400">
+                        <span className="rounded-full bg-warning/10 px-1.5 py-0.5 text-tiny font-semibold text-warning">
                           {migrationPending.pendingConversations} 条待迁移
                         </span>
                       ) : migrationPending?.blockedConversations ? (
-                        <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-tiny font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-400">
+                        <span className="rounded-full bg-danger/10 px-1.5 py-0.5 text-tiny font-semibold text-danger">
                           {migrationPending.blockedConversations} 条阻塞
                         </span>
                       ) : null}
                     </div>
                     {migrationPending && (
-                      <p className="mt-0.5 text-caption text-text-secondary">
+                      <p className="mt-0.5 text-caption text-fg-muted">
                         {migrationPending.pendingAnnotations} 条标注 · {migrationPending.pendingMindmaps} 张导图
                       </p>
                     )}
                     {migrationLoadError && (
-                      <p className="mt-0.5 text-caption text-rose-600 dark:text-rose-400">
+                      <p className="mt-0.5 text-caption text-danger">
                         {migrationLoadError}
                       </p>
                     )}
@@ -1035,7 +1035,7 @@ export default function WorkbenchWorkspaceSettings({
                       <button
                         type="button"
                         onClick={() => void pauseMigration()}
-                        className="rounded px-2 py-1 text-label text-text-secondary hover:bg-black/5 dark:hover:bg-white/5"
+                        className="rounded px-2 py-1 text-label text-fg-muted hover:bg-surface-hover"
                       >
                         暂停
                       </button>
@@ -1048,7 +1048,7 @@ export default function WorkbenchWorkspaceSettings({
                             ? resumeMigration()
                             : migrateLegacy(migrationPending?.job?.jobId))
                         }
-                        className="rounded bg-blue-50 px-2.5 py-1 text-label font-medium text-blue-600 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-400 dark:hover:bg-blue-900/50 disabled:opacity-40"
+                        className="rounded bg-info/10 px-2.5 py-1 text-label font-medium text-info hover:bg-info/15 disabled:opacity-40"
                       >
                         {migrationPending?.job?.status === 'paused' ? '继续迁移' : '开始迁移'}
                       </button>
@@ -1057,7 +1057,7 @@ export default function WorkbenchWorkspaceSettings({
                       <button
                         type="button"
                         onClick={() => void abandonMigration()}
-                        className="text-label text-text-secondary hover:text-rose-500"
+                        className="text-label text-fg-muted hover:text-danger"
                       >
                         放弃
                       </button>
@@ -1066,23 +1066,23 @@ export default function WorkbenchWorkspaceSettings({
                 </div>
 
                 {migrationProgress && (
-                  <div className="mt-2.5 space-y-1.5 border-t border-slate-100 pt-2 text-caption dark:border-slate-800">
-                    <div className="flex justify-between text-text-secondary">
+                  <div className="mt-2.5 space-y-1.5 border-t border-border-subtle pt-2 text-caption">
+                    <div className="flex justify-between text-fg-muted">
                       <span className="truncate">{migrationProgress.currentTitle || '迁移中'}</span>
                       <span className="font-mono">
                         {migrationProgress.completed}/{migrationProgress.total}
                       </span>
                     </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
                       <div
-                        className="h-full bg-blue-600 rounded-full transition-all duration-300"
+                        className="h-full bg-primary-fill rounded-full transition-all duration-300"
                         style={{
                           width: `${migrationProgress.total > 0 ? (migrationProgress.completed / migrationProgress.total) * 100 : 0}%`
                         }}
                       />
                     </div>
                     {migrationProgress.blocked + migrationProgress.failed > 0 && (
-                      <p className="text-amber-600 dark:text-amber-400">
+                      <p className="text-warning">
                         阻塞 {migrationProgress.blocked} · 失败 {migrationProgress.failed}
                       </p>
                     )}
@@ -1090,7 +1090,7 @@ export default function WorkbenchWorkspaceSettings({
                 )}
 
                 {migrationResult && (
-                  <div className="mt-2 space-y-1 border-t border-slate-100 pt-2 text-caption text-text-secondary dark:border-slate-800">
+                  <div className="mt-2 space-y-1 border-t border-border-subtle pt-2 text-caption text-fg-muted">
                     <p>
                       完成 {migrationResult.migrated} · 阻塞 {migrationResult.blocked} · 失败 {migrationResult.failed}
                     </p>
@@ -1098,11 +1098,11 @@ export default function WorkbenchWorkspaceSettings({
                 )}
 
                 {!!migrationPending?.blockedRecords.length && (
-                  <div className="mt-2 space-y-1 border-t border-slate-100 pt-2 dark:border-slate-800">
+                  <div className="mt-2 space-y-1 border-t border-border-subtle pt-2">
                     {migrationPending.blockedRecords.slice(0, 3).map((item) => (
                       <div key={item.id} className="flex items-center justify-between gap-2">
                         <span
-                          className="min-w-0 truncate text-caption text-text-secondary"
+                          className="min-w-0 truncate text-caption text-fg-muted"
                           title={`${item.title}：${blockedReasonLabel(item.reason)}`}
                         >
                           {item.title}
@@ -1110,7 +1110,7 @@ export default function WorkbenchWorkspaceSettings({
                         <button
                           type="button"
                           onClick={() => void retryBlocked(item.id)}
-                          className="shrink-0 text-caption text-blue-600 dark:text-blue-400 hover:underline"
+                          className="shrink-0 text-caption text-info hover:underline"
                         >
                           重试
                         </button>
@@ -1123,11 +1123,11 @@ export default function WorkbenchWorkspaceSettings({
 
               {/* 迁移前备份：只在存在备份时出现，避免常驻空区块 */}
               {!!backups?.files && (
-                <section className="rounded-lg border border-slate-200/80 p-3 dark:border-slate-800">
+                <section className="rounded-lg border border-border-subtle p-3">
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <h3 className="text-label font-semibold text-text-primary">迁移备份</h3>
-                      <p className="mt-0.5 text-caption text-text-secondary">
+                      <h3 className="text-label font-semibold text-fg-primary">迁移备份</h3>
+                      <p className="mt-0.5 text-caption text-fg-muted">
                         {backups.files} 份 · {formatSize(backups.bytes)}
                         {backups.orphans > 0 ? ` · ${backups.orphans} 份正文已缺失` : ''}
                       </p>
@@ -1136,26 +1136,26 @@ export default function WorkbenchWorkspaceSettings({
                       type="button"
                       disabled={backupBusy}
                       onClick={() => void clearBackups()}
-                      className="shrink-0 rounded px-2 py-1 text-label text-text-secondary hover:bg-black/5 hover:text-rose-500 disabled:opacity-40 dark:hover:bg-white/5"
+                      className="shrink-0 rounded px-2 py-1 text-label text-fg-muted hover:bg-surface-subtle hover:text-danger disabled:opacity-40"
                     >
                       {backupBusy ? '清理中' : '清理'}
                     </button>
                   </div>
-                  <div className="mt-2 space-y-1 border-t border-slate-100 pt-2 dark:border-slate-800">
+                  <div className="mt-2 space-y-1 border-t border-border-subtle pt-2">
                     {backups.groups.slice(0, 3).map((group) => (
                       <div key={group.workspaceRoot} className="flex items-center justify-between gap-2">
-                        <span className="min-w-0 truncate font-mono text-caption text-text-secondary" title={group.workspaceRoot}>
+                        <span className="min-w-0 truncate font-mono text-caption text-fg-muted" title={group.workspaceRoot}>
                           {group.workspaceRoot}
                         </span>
-                        <span className="shrink-0 font-mono text-caption text-text-secondary">{group.files}</span>
+                        <span className="shrink-0 font-mono text-caption text-fg-muted">{group.files}</span>
                       </div>
                     ))}
                     {backups.groups.length > 3 && (
-                      <p className="text-caption text-text-secondary">等 {backups.groups.length} 个工作区</p>
+                      <p className="text-caption text-fg-muted">等 {backups.groups.length} 个工作区</p>
                     )}
                   </div>
                   {backupNotice && (
-                    <p className="mt-1.5 text-caption text-emerald-600 dark:text-emerald-400">{backupNotice}</p>
+                    <p className="mt-1.5 text-caption text-success">{backupNotice}</p>
                   )}
                 </section>
               )}
@@ -1163,19 +1163,19 @@ export default function WorkbenchWorkspaceSettings({
           )}
         </div>
 
-        <div className="flex shrink-0 items-center justify-between border-t border-black/5 bg-black/[0.02] px-3.5 py-2.5 dark:border-white/5 dark:bg-white/[0.02]">
-          <div className="text-caption text-text-secondary">
+        <div className="flex shrink-0 items-center justify-between border-t border-border-subtle bg-surface-subtle px-3.5 py-2.5">
+          <div className="text-caption text-fg-muted">
             {isDirty ? (
-              <span className="font-medium text-amber-600 dark:text-amber-400">未保存改动</span>
+              <span className="font-medium text-warning">未保存改动</span>
             ) : saved ? (
-              <span className="font-medium text-emerald-600 dark:text-emerald-400">已保存</span>
+              <span className="font-medium text-success">已保存</span>
             ) : null}
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={requestClose}
-              className="h-8 rounded-lg px-3 text-label text-text-secondary hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+              className="h-8 rounded-lg px-3 text-label text-fg-muted hover:bg-surface-hover transition-colors"
             >
               取消
             </button>
@@ -1183,7 +1183,7 @@ export default function WorkbenchWorkspaceSettings({
               type="button"
               onClick={() => void save()}
               disabled={isSaving || isSavingRemote || conversationSaving || isLoading || !isDirty}
-              className="h-8 min-w-[64px] rounded-lg bg-primary-fill px-3.5 text-label font-medium text-white hover:bg-primary-fill/90 transition-all shadow-sm disabled:opacity-40 disabled:pointer-events-none"
+              className="h-8 min-w-[64px] rounded-lg bg-primary-fill px-3.5 text-label font-medium text-on-fill hover:bg-primary-fill/90 transition-all shadow-sm disabled:opacity-40 disabled:pointer-events-none"
             >
               {isSaving || isSavingRemote || conversationSaving ? '保存中' : '保存'}
             </button>

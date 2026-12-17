@@ -127,10 +127,10 @@ function DownloadItemRow({
     item.state === 'progressing'
       ? 'bg-primary-fill/10 text-primary'
       : item.state === 'interrupted'
-        ? 'bg-red-500/10 text-red-600 dark:text-red-400'
+        ? 'bg-danger/10 text-danger'
         : isRecentCompleted
-          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-          : 'bg-black/[0.04] dark:bg-white/[0.07] text-neutral-500 dark:text-neutral-400'
+          ? 'bg-success/10 text-success'
+          : 'bg-surface-subtle text-fg-muted'
 
   const primaryActionVisibility = compact
     ? 'opacity-100'
@@ -142,11 +142,11 @@ function DownloadItemRow({
     <div
       onClick={() => onOpen(item)}
       className={`group flex items-center gap-2.5 px-3 py-2 transition-colors ${
-        !compact && isRecentCompleted ? 'bg-emerald-500/[0.05] dark:bg-emerald-500/[0.08]' : ''
+        !compact && isRecentCompleted ? 'bg-success/10' : ''
       } ${
         item.state === 'completed'
-          ? 'cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
-          : 'hover:bg-black/[0.025] dark:hover:bg-white/[0.04]'
+          ? 'cursor-pointer hover:bg-surface-hover'
+          : 'hover:bg-surface-hover'
       }`}
     >
       <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${iconBoxClass}`}>
@@ -156,13 +156,13 @@ function DownloadItemRow({
       <div className="flex-1 min-w-0">
         <div
           title={item.fileName}
-          className="text-body text-neutral-800 dark:text-neutral-100 whitespace-nowrap overflow-hidden"
+          className="text-body text-fg-primary whitespace-nowrap overflow-hidden"
         >
           {middleTruncate(item.fileName, compact ? 28 : 30)}
         </div>
 
         {item.state === 'progressing' && (
-          <div className="mt-1 mb-1 h-1 w-full rounded-full bg-black/[0.07] dark:bg-white/10 overflow-hidden">
+          <div className="mt-1 mb-1 h-1 w-full rounded-full bg-surface-active overflow-hidden">
             {pct !== null ? (
               <div
                 className="h-full rounded-full bg-primary-fill transition-[width] duration-200"
@@ -179,30 +179,30 @@ function DownloadItemRow({
             <AppIcon
               name="check_circle"
               size={12}
-              className="shrink-0 text-emerald-500 dark:text-emerald-400"
+              className="shrink-0 text-success"
             />
           )}
           {item.state === 'interrupted' && (
-            <AppIcon name="error" size={12} className="shrink-0 text-red-500 dark:text-red-400" />
+            <AppIcon name="error" size={12} className="shrink-0 text-danger" />
           )}
           <span
             className={`text-caption truncate tabular-nums ${
               item.state === 'interrupted'
-                ? 'text-red-500 dark:text-red-400'
-                : 'text-neutral-500 dark:text-neutral-400'
+                ? 'text-danger'
+                : 'text-fg-muted'
             }`}
           >
             {statusText(item)}
           </span>
           {isDuplicate && (
-            <span className="shrink-0 rounded-full px-1.5 py-0.5 text-tiny font-semibold bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300 leading-none">
+            <span className="shrink-0 rounded-full px-1.5 py-0.5 text-tiny font-semibold bg-warning/15 text-warning leading-none">
               重复下载 · 已编号
             </span>
           )}
         </div>
 
         {errorText && (
-          <div className="mt-0.5 text-caption text-red-500 dark:text-red-400 truncate">
+          <div className="mt-0.5 text-caption text-danger truncate">
             {errorText}
           </div>
         )}
@@ -215,7 +215,7 @@ function DownloadItemRow({
               type="button"
               title="在文件夹中显示"
               onClick={(event) => onAction(event, item, 'show')}
-              className="w-6 h-6 rounded-md flex items-center justify-center text-neutral-500 hover:text-neutral-800 hover:bg-black/5 dark:text-neutral-400 dark:hover:text-neutral-100 dark:hover:bg-white/10 transition-colors"
+              className="w-6 h-6 rounded-md flex items-center justify-center text-fg-muted hover:text-fg-primary hover:bg-surface-hover transition-colors"
             >
               <AppIcon name="folder_open" size={15} />
             </button>
@@ -225,7 +225,7 @@ function DownloadItemRow({
               type="button"
               title="取消"
               onClick={(event) => onAction(event, item, 'cancel')}
-              className="w-6 h-6 rounded-md flex items-center justify-center text-neutral-500 hover:text-neutral-800 hover:bg-black/5 dark:text-neutral-400 dark:hover:text-neutral-100 dark:hover:bg-white/10 transition-colors"
+              className="w-6 h-6 rounded-md flex items-center justify-center text-fg-muted hover:text-fg-primary hover:bg-surface-hover transition-colors"
             >
               <AppIcon name="close" size={15} />
             </button>
@@ -235,7 +235,7 @@ function DownloadItemRow({
               type="button"
               title="重试"
               onClick={(event) => onAction(event, item, 'retry')}
-              className="w-6 h-6 rounded-md flex items-center justify-center text-neutral-500 hover:text-neutral-800 hover:bg-black/5 dark:text-neutral-400 dark:hover:text-neutral-100 dark:hover:bg-white/10 transition-colors"
+              className="w-6 h-6 rounded-md flex items-center justify-center text-fg-muted hover:text-fg-primary hover:bg-surface-hover transition-colors"
             >
               <AppIcon name="restart_alt" size={15} />
             </button>
@@ -247,7 +247,7 @@ function DownloadItemRow({
             type="button"
             title="从列表中移除"
             onClick={(event) => onAction(event, item, 'remove')}
-            className="w-6 h-6 rounded-md flex items-center justify-center text-neutral-400 hover:text-neutral-700 hover:bg-black/5 dark:text-neutral-500 dark:hover:text-neutral-200 dark:hover:bg-white/10 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+            className="w-6 h-6 rounded-md flex items-center justify-center text-fg-subtle hover:text-fg-primary hover:bg-surface-hover opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
           >
             <AppIcon name="close" size={14} />
           </button>
@@ -550,12 +550,12 @@ function BrowserDownloadsButtonInner({
     mode !== 'closed'
       ? 'text-primary bg-primary-fill/10'
       : buttonFlash === 'completed'
-        ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10'
+        ? 'text-success bg-success/10'
         : buttonFlash === 'failed'
-          ? 'text-red-500 dark:text-red-400 bg-red-500/10'
+          ? 'text-danger bg-danger/10'
           : progressing.length > 0
-            ? 'text-primary hover:bg-black/5 dark:hover:bg-white/10'
-            : 'text-neutral-600 dark:text-neutral-300 hover:bg-black/5 dark:hover:bg-white/10'
+            ? 'text-primary hover:bg-surface-hover'
+            : 'text-fg-secondary hover:bg-surface-hover'
 
   return (
     <>
@@ -574,7 +574,7 @@ function BrowserDownloadsButtonInner({
         {buttonFlash === 'completed' && (
           <span
             key={flashKey}
-            className="absolute inset-0 rounded-md border border-emerald-500/60 pointer-events-none download-done-pulse"
+            className="absolute inset-0 rounded-md border border-success/60 pointer-events-none download-done-pulse"
             aria-hidden="true"
           />
         )}
@@ -591,7 +591,7 @@ function BrowserDownloadsButtonInner({
               r="12"
               fill="none"
               strokeWidth="2"
-              className="stroke-black/10 dark:stroke-white/10"
+              className="stroke-border-subtle"
             />
             <circle
               cx="14"
@@ -620,15 +620,15 @@ function BrowserDownloadsButtonInner({
         )}
 
         {progressing.length > 1 && (
-          <span className="absolute -bottom-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-primary-fill text-white text-tiny font-semibold flex items-center justify-center leading-none pointer-events-none">
+          <span className="absolute -bottom-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-primary-fill text-on-fill text-tiny font-semibold flex items-center justify-center leading-none pointer-events-none">
             {progressing.length > 9 ? '9+' : progressing.length}
           </span>
         )}
 
         {progressing.length === 0 && unreadIndicator && mode !== 'manual' && (
           <span
-            className={`absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full ring-2 ring-white dark:ring-neutral-900 pointer-events-none ${
-              unreadIndicator === 'failed' ? 'bg-red-500' : 'bg-emerald-500'
+            className={`absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full ring-2 ring-surface-solid pointer-events-none ${
+              unreadIndicator === 'failed' ? 'bg-danger-fill' : 'bg-success-fill'
             }`}
             aria-hidden="true"
           />
@@ -667,12 +667,12 @@ function BrowserDownloadsButtonInner({
           >
             {mode === 'toast' ? (
               <>
-                <div className="px-3 pt-1 pb-1.5 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-2">
+                <div className="px-3 pt-1 pb-1.5 border-b border-border-subtle flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-label font-medium text-neutral-700 dark:text-neutral-200 shrink-0">
+                    <span className="text-label font-medium text-fg-primary shrink-0">
                       {toastSummaryLabel(toastItems)}
                     </span>
-                    <span className="text-caption text-neutral-400 dark:text-neutral-500 truncate">
+                    <span className="text-caption text-fg-subtle truncate">
                       保存至「下载」
                     </span>
                   </div>
@@ -688,7 +688,7 @@ function BrowserDownloadsButtonInner({
                       type="button"
                       title="收起"
                       onClick={closePopover}
-                      className="w-5 h-5 rounded-md flex items-center justify-center text-neutral-400 hover:text-neutral-700 hover:bg-black/5 dark:text-neutral-500 dark:hover:text-neutral-200 dark:hover:bg-white/10 transition-colors"
+                      className="w-5 h-5 rounded-md flex items-center justify-center text-fg-subtle hover:text-fg-primary hover:bg-surface-hover transition-colors"
                     >
                       <AppIcon name="close" size={14} />
                     </button>
@@ -715,21 +715,21 @@ function BrowserDownloadsButtonInner({
               </>
             ) : (
               <>
-                <div className="px-3 pt-1 pb-1.5 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-2">
+                <div className="px-3 pt-1 pb-1.5 border-b border-border-subtle flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-label font-medium text-neutral-700 dark:text-neutral-200">
+                    <span className="text-label font-medium text-fg-primary">
                       下载记录
                     </span>
-                    <span className="text-caption text-neutral-400 dark:text-neutral-500 tabular-nums">
+                    <span className="text-caption text-fg-subtle tabular-nums">
                       ({items.length})
                     </span>
                   </div>
-                  <span className="text-caption text-neutral-400 dark:text-neutral-500 shrink-0">
+                  <span className="text-caption text-fg-subtle shrink-0">
                     保存至「下载」
                   </span>
                 </div>
                 {items.length === 0 ? (
-                  <div className="px-3 py-3 text-label text-neutral-400 dark:text-neutral-500">
+                  <div className="px-3 py-3 text-label text-fg-subtle">
                     暂无下载
                   </div>
                 ) : (
@@ -752,11 +752,11 @@ function BrowserDownloadsButtonInner({
                     ))}
                   </div>
                 )}
-                <div className="border-t border-black/[0.06] dark:border-white/[0.08] mt-1 px-3 pt-1.5 pb-1 flex items-center justify-between">
+                <div className="border-t border-border-subtle mt-1 px-3 pt-1.5 pb-1 flex items-center justify-between">
                   <button
                     type="button"
                     onClick={handleOpenFolder}
-                    className="h-7 px-2 rounded-md text-label text-neutral-500 dark:text-neutral-400 hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                    className="h-7 px-2 rounded-md text-label text-fg-muted hover:bg-surface-hover transition-colors"
                   >
                     打开下载文件夹
                   </button>
@@ -766,8 +766,8 @@ function BrowserDownloadsButtonInner({
                     disabled={!hasClearableItems}
                     className={`h-7 px-2 rounded-md text-label transition-colors ${
                       hasClearableItems
-                        ? 'text-neutral-500 dark:text-neutral-400 hover:bg-black/5 dark:hover:bg-white/10'
-                        : 'text-neutral-300 dark:text-neutral-600 cursor-not-allowed'
+                        ? 'text-fg-muted hover:bg-surface-hover'
+                        : 'text-fg-disabled cursor-not-allowed'
                     }`}
                   >
                     清除列表

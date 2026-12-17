@@ -71,32 +71,19 @@ const externalChange = Annotation.define<boolean>()
 
 // Compartment 用于按需重配置 Git Gutter 与主题扩展，避免重建整个编辑器
 const gitGutterCompartment = new Compartment()
-const themeCompartment = new Compartment()
 const readOnlyCompartment = new Compartment()
 
-const lightMarkdownHighlight = HighlightStyle.define([
-  { tag: tags.heading, color: 'var(--color-primary, #1d4ed8)', fontWeight: '600' },
+const markdownHighlight = HighlightStyle.define([
+  { tag: tags.heading, color: 'rgb(var(--color-primary-rgb))', fontWeight: '600' },
   { tag: tags.strong, fontWeight: '700' },
   { tag: tags.emphasis, fontStyle: 'italic' },
   { tag: tags.strikethrough, textDecoration: 'line-through' },
-  { tag: [tags.link, tags.url], color: '#2563eb' },
-  { tag: tags.monospace, color: '#953800' },
-  { tag: tags.quote, color: '#5a5a5a' },
+  { tag: [tags.link, tags.url], color: 'rgb(var(--color-info-rgb))' },
+  { tag: tags.monospace, color: 'rgb(var(--color-warning-rgb))' },
+  { tag: tags.quote, color: 'rgb(var(--color-fg-muted-rgb))' },
   // HTML 注释（含行内 <!-- --> 与块级注释）：lezer-markdown 统一标记为 tags.comment
-  { tag: tags.comment, color: '#737373', fontStyle: 'italic' },
-  { tag: tags.processingInstruction, color: '#737373' }
-])
-
-const darkMarkdownHighlight = HighlightStyle.define([
-  { tag: tags.heading, color: '#79c0ff', fontWeight: '600' },
-  { tag: tags.strong, color: '#f5f5f5', fontWeight: '700' },
-  { tag: tags.emphasis, color: '#e5e5e5', fontStyle: 'italic' },
-  { tag: tags.strikethrough, color: '#a3a3a3', textDecoration: 'line-through' },
-  { tag: [tags.link, tags.url], color: '#79c0ff' },
-  { tag: tags.monospace, color: '#ffa657' },
-  { tag: tags.quote, color: '#a3a3a3' },
-  { tag: tags.comment, color: '#858585', fontStyle: 'italic' },
-  { tag: tags.processingInstruction, color: '#858585' }
+  { tag: tags.comment, color: 'rgb(var(--color-fg-subtle-rgb))', fontStyle: 'italic' },
+  { tag: tags.processingInstruction, color: 'rgb(var(--color-fg-subtle-rgb))' }
 ])
 
 // —— Pandoc 引文 [@key] 源码高亮 ——
@@ -216,12 +203,12 @@ const fenceCodeHighlightPlugin = ViewPlugin.fromClass(
   { decorations: (value) => value.decorations }
 )
 
-function buildEditorTheme(isDark: boolean): Extension {
+function buildEditorTheme(): Extension {
   return EditorView.theme({
     '&': {
       height: '100%',
       fontSize: '13px',
-      color: isDark ? '#e5e5e5' : 'var(--wb-reader-text, #262626)',
+      color: 'rgb(var(--color-fg-primary-rgb))',
       backgroundColor: 'transparent'
     },
     '&.cm-focused': { outline: 'none' },
@@ -232,14 +219,14 @@ function buildEditorTheme(isDark: boolean): Extension {
     },
     '.cm-content': {
       padding: '24px 16px 80px',
-      caretColor: isDark ? '#60a5fa' : 'var(--color-primary, #3b82f6)'
+      caretColor: 'rgb(var(--color-primary-rgb))'
     },
     '.cm-line': { padding: '0' },
     '.cm-gutters': {
-      backgroundColor: isDark ? '#181818' : 'rgba(0, 0, 0, 0.02)',
-      color: isDark ? '#858585' : 'var(--color-text-secondary, #a3a3a3)',
+      backgroundColor: 'var(--editor-gutter-bg)',
+      color: 'rgb(var(--color-fg-subtle-rgb))',
       border: 'none',
-      borderRight: isDark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid rgba(0, 0, 0, 0.05)'
+      borderRight: '1px solid rgb(var(--color-border-subtle-rgb) / var(--color-border-subtle-alpha))'
     },
     '.cm-lineNumbers': {
       fontVariantNumeric: 'tabular-nums'
@@ -282,7 +269,7 @@ function buildEditorTheme(isDark: boolean): Extension {
       width: '14px',
       height: '14px',
       borderRadius: '3px',
-      color: isDark ? '#e5e5e5' : '#000000',
+      color: 'rgb(var(--color-fg-primary-rgb))',
       opacity: '0',
       transition: 'transform 150ms ease, opacity 150ms ease, background-color 150ms ease'
     },
@@ -292,13 +279,13 @@ function buildEditorTheme(isDark: boolean): Extension {
     '.cm-fold-triangle[data-folded="true"]': {
       transform: 'rotate(0deg)',
       opacity: '1',
-      color: isDark ? '#e5e5e5' : '#000000'
+      color: 'rgb(var(--color-fg-primary-rgb))'
     },
     '.cm-gutters:hover .cm-fold-triangle, .cm-foldGutter .cm-gutterElement:hover .cm-fold-triangle': {
       opacity: '1'
     },
     '.cm-foldGutter .cm-gutterElement:hover .cm-fold-triangle': {
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)'
+      backgroundColor: 'rgb(var(--color-surface-hover-rgb) / var(--color-surface-hover-alpha))'
     },
     '.cm-foldPlaceholder': {
       display: 'inline-block',
@@ -308,32 +295,25 @@ function buildEditorTheme(isDark: boolean): Extension {
       fontSize: '11px',
       lineHeight: '1.4',
       letterSpacing: '0.08em',
-      color: isDark ? '#a3a3a3' : '#737373',
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(38, 38, 38, 0.06)',
-      border: isDark ? '1px solid rgba(255, 255, 255, 0.1)' : '1px solid rgba(38, 38, 38, 0.08)',
+      color: 'rgb(var(--color-fg-muted-rgb))',
+      backgroundColor: 'rgb(var(--color-surface-subtle-rgb) / var(--color-surface-subtle-alpha))',
+      border: '1px solid rgb(var(--color-border-subtle-rgb) / var(--color-border-subtle-alpha))',
       cursor: 'pointer'
     },
     '.cm-activeLine, .cm-activeLineGutter': {
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(59, 130, 246, 0.06)'
+      backgroundColor: 'var(--editor-active-line-bg)'
     },
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': {
-      backgroundColor: isDark ? 'rgba(59, 130, 246, 0.28)' : 'rgba(59, 130, 246, 0.16)'
+      backgroundColor: 'var(--editor-selection-bg)'
     },
     '.cm-content ::selection': {
-      backgroundColor: isDark ? 'rgba(59, 130, 246, 0.28)' : 'rgba(59, 130, 246, 0.16)'
+      backgroundColor: 'var(--editor-selection-bg)'
     },
     '.cm-citation': {
       // 与渲染模式引文同色：仅字体颜色区分，无背景装饰
-      color: isDark ? 'rgb(160, 190, 226)' : 'rgb(93, 132, 184)'
+      color: 'var(--editor-citation-fg)'
     }
   })
-}
-
-function buildThemeExtensions(isDark: boolean): Extension[] {
-  return [
-    syntaxHighlighting(isDark ? darkMarkdownHighlight : lightMarkdownHighlight),
-    buildEditorTheme(isDark)
-  ]
 }
 
 class GitGutterMarker extends GutterMarker {
@@ -469,7 +449,6 @@ const WorkbenchSourceEditor = forwardRef<
   const markdownBackgroundTheme = useWorkbenchStore((s) => s.markdownBackgroundTheme)
   const appTheme = useAppearanceStore((s) => s.resolvedTheme)
   const readerTheme = resolveReaderTheme(markdownBackgroundTheme, appTheme)
-  const isDark = readerTheme.mode === 'dark'
   const gitDiff = useGitLineDiff(value)
   // flusher 是真实 store 的单槽：隐藏保活视图不得注册/注销——
   // 切换时新旧视图的 effect 次序不稳定，无身份守卫会串掉当前文件的槽位（保活 2.4）。
@@ -546,7 +525,8 @@ const WorkbenchSourceEditor = forwardRef<
           EditorView.lineWrapping,
           citationHighlightPlugin,
           fenceCodeHighlightPlugin,
-          themeCompartment.of(buildThemeExtensions(isDark)),
+          syntaxHighlighting(markdownHighlight),
+          buildEditorTheme(),
           readOnlyCompartment.of([
             EditorState.readOnly.of(activeFileReadOnly),
             EditorView.editable.of(!activeFileReadOnly)
@@ -595,15 +575,6 @@ const WorkbenchSourceEditor = forwardRef<
     }
     // 仅在文件切换时重建编辑器；gitGutter 随 diff 变化由下方 effect 更新
   }, [activeFilePath])
-
-  // 主题变化时按 Compartment 原位切换语法高亮与行号/选区配色，保留编辑器实例与撤销历史
-  useEffect(() => {
-    const view = viewRef.current
-    if (!view) return
-    view.dispatch({
-      effects: themeCompartment.reconfigure(buildThemeExtensions(isDark))
-    })
-  }, [isDark])
 
   // 写租约只读态变化时原位重配置（接管编辑权/被夺走时无需重建编辑器）
   useEffect(() => {
@@ -911,7 +882,7 @@ const WorkbenchSourceEditor = forwardRef<
 
   return (
     <div
-      className="workbench-source-editor wb-reader-canvas flex-1 flex overflow-hidden bg-white reader-dark:bg-[#1E1E1E] font-mono text-body transition-colors duration-150"
+      className="workbench-source-editor wb-reader-canvas flex-1 flex overflow-hidden font-mono text-body transition-colors duration-150"
       data-reader-scope=""
       data-reader-theme={readerTheme.mode}
       data-reader-canvas={readerTheme.surface}

@@ -209,7 +209,7 @@ export function WorkbenchDocumentIcon({
       <AppIcon
         name="diagram_flow_horizontal"
         size={size}
-        className={`shrink-0 text-indigo-500 dark:text-indigo-400 reader-dark:text-indigo-400 ${className}`}
+        className={`shrink-0 text-accent-indigo ${className}`}
       />
     )
   }
@@ -218,7 +218,7 @@ export function WorkbenchDocumentIcon({
       <AppIcon
         name="description"
         size={size}
-        className={`shrink-0 text-blue-500 dark:text-blue-400 reader-dark:text-blue-400 ${className}`}
+        className={`shrink-0 text-info ${className}`}
       />
     )
   }
@@ -227,7 +227,7 @@ export function WorkbenchDocumentIcon({
       <AppIcon
         name="image"
         size={size}
-        className={`shrink-0 text-purple-500 dark:text-purple-400 reader-dark:text-purple-400 ${className}`}
+        className={`shrink-0 text-accent-purple ${className}`}
       />
     )
   }
@@ -236,7 +236,7 @@ export function WorkbenchDocumentIcon({
       <AppIcon
         name="draw"
         size={size}
-        className={`shrink-0 text-purple-500 dark:text-purple-400 reader-dark:text-purple-400 ${className}`}
+        className={`shrink-0 text-accent-purple ${className}`}
       />
     )
   }

@@ -113,7 +113,7 @@ function CalloutTypePicker({ anchorRect, current, onPick, onClose }: TypePickerP
             className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
               active
                 ? 'bg-primary-fill/10 text-primary'
-                : 'text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10'
+                : 'text-fg-primary hover:bg-surface-hover'
             }`}
           >
             <span data-alert-type={type} className="mc-callout-picker-icon flex items-center" aria-hidden>

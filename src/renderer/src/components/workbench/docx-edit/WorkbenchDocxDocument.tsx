@@ -265,36 +265,36 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
   const switcher = (
     <div className="flex items-center gap-1 mr-2 select-none">
       {(saveState !== 'idle' || editorDirty) && (
-        <span className="flex items-center gap-1 text-label text-text-secondary">
+        <span className="flex items-center gap-1 text-label text-fg-muted">
           {saveState === 'saving' ? (
             <>
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-warning" />
               <span>保存中</span>
             </>
           ) : saveState === 'error' ? (
             <>
-              <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+              <span className="h-1.5 w-1.5 rounded-full bg-danger" />
               <span>保存失败</span>
             </>
           ) : editorDirty ? (
             <>
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500/80" />
+              <span className="h-1.5 w-1.5 rounded-full bg-warning/80" />
               <span>未保存</span>
             </>
           ) : (
             <>
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500/80" />
+              <span className="h-1.5 w-1.5 rounded-full bg-success/80" />
               <span>已保存</span>
             </>
           )}
         </span>
       )}
-      <div className="flex items-center rounded-lg bg-black/[0.08] p-0.5">
+      <div className="flex items-center rounded-lg bg-surface-subtle p-0.5">
         <button
           type="button"
           onClick={() => setViewMode('preview')}
           className={`px-2 py-0.5 rounded-md text-label transition-colors ${
-            viewMode === 'preview' ? 'bg-white text-text-primary shadow-sm font-medium dark:bg-zinc-700' : 'text-text-secondary hover:text-text-primary'
+            viewMode === 'preview' ? 'bg-surface-elevated text-fg-primary shadow-sm font-medium' : 'text-fg-muted hover:text-fg-primary'
           }`}
         >
           预览
@@ -304,7 +304,7 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
           disabled={!canEdit}
           onClick={() => setViewMode('edit')}
           className={`px-2 py-0.5 rounded-md text-label transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-            viewMode === 'edit' ? 'bg-white text-primary shadow-sm font-medium dark:bg-zinc-700' : 'text-text-secondary hover:text-text-primary'
+            viewMode === 'edit' ? 'bg-surface-elevated text-primary shadow-sm font-medium' : 'text-fg-muted hover:text-fg-primary'
           }`}
           title={canEdit ? undefined : activeFileReadOnly ? '另一面板正在编辑此文件' : '文档受密码保护'}
         >
@@ -324,8 +324,8 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
       {opened?.encrypted || loadFailed ? (
         // 加密 OOXML（密码保护的 docx）是 CFB 容器而非 zip，解析/回写双向都走不通——
         // 不进入编辑（上游语义：不静默落成无路径空白文档让编辑内容丢失）
-        <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-3 bg-white select-none dark:bg-gray-900">
-          <div className="w-14 h-14 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-500">
+        <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-3 bg-surface-solid select-none">
+          <div className="w-14 h-14 rounded-2xl bg-warning/10 flex items-center justify-center text-warning">
             <FileTypeIcon
               node={{
                 id: activeFilePath || 'document.docx',
@@ -338,14 +338,14 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
               className="w-[26px] h-[26px]"
             />
           </div>
-          <p className="text-body text-text-secondary">
+          <p className="text-body text-fg-muted">
             {opened?.encrypted ? '文档受密码保护，无法预览或编辑' : '无法打开这份文档'}
           </p>
           {activeFilePath && (
             <button
               type="button"
               onClick={() => void openInSystem(activeFilePath)}
-              className="rounded-lg border border-black/10 px-3 py-1.5 text-body font-medium text-text-secondary transition-colors hover:bg-black/5"
+              className="rounded-lg border border-border-subtle px-3 py-1.5 text-body font-medium text-fg-muted transition-colors hover:bg-surface-hover"
             >
               在本地打开
             </button>
@@ -383,7 +383,7 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
           </div>
         </>
       ) : (
-        <div className="flex-1 min-h-0 flex items-center justify-center bg-white select-none dark:bg-gray-900">
+        <div className="flex-1 min-h-0 flex items-center justify-center bg-surface-solid select-none">
           <span className="text-body text-text-tertiary">正在打开…</span>
         </div>
       )}
@@ -406,15 +406,15 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
           className="p-5 text-body"
         >
           <div>
-            <div className="flex items-center justify-between font-semibold text-text-primary">
+            <div className="flex items-center justify-between font-semibold text-fg-primary">
               <h3 className="text-title flex items-center gap-2">
-                <AppIcon name="warning" size={19} className="text-amber-500" />
+                <AppIcon name="warning" size={19} className="text-warning" />
                 文件在磁盘上被修改
               </h3>
               <button
                 type="button"
                 onClick={() => setConflict(null)}
-                className="text-text-secondary transition-colors hover:text-text-primary"
+                className="text-fg-muted transition-colors hover:text-fg-primary"
                 title="关闭"
                 aria-label="关闭"
               >
@@ -424,14 +424,14 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
 
             <dl className="mt-4 space-y-1.5 text-body">
               <div className="flex justify-between">
-                <dt className="text-text-secondary">磁盘版本</dt>
-                <dd className="tabular-nums text-text-primary">
+                <dt className="text-fg-muted">磁盘版本</dt>
+                <dd className="tabular-nums text-fg-primary">
                   {formatMtime(conflict.diskMtime)} · {formatBytes(conflict.diskSize)}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-text-secondary">编辑基线</dt>
-                <dd className="tabular-nums text-text-primary">{formatMtime(conflict.baseMtime)}</dd>
+                <dt className="text-fg-muted">编辑基线</dt>
+                <dd className="tabular-nums text-fg-primary">{formatMtime(conflict.baseMtime)}</dd>
               </div>
             </dl>
 
@@ -442,14 +442,14 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
                   setConflict(null)
                   if (activeFilePath) void openInSystem(activeFilePath)
                 }}
-                className="mr-auto rounded-lg px-2.5 py-1.5 text-body font-medium text-text-secondary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                className="mr-auto rounded-lg px-2.5 py-1.5 text-body font-medium text-fg-muted transition-colors hover:bg-surface-hover"
               >
                 系统打开查看
               </button>
               <button
                 type="button"
                 onClick={handleConflictTakeDisk}
-                className="rounded-lg border border-black/10 px-3 py-1.5 text-body font-medium text-text-secondary transition-colors hover:bg-black/5 dark:border-white/10 dark:hover:bg-white/5"
+                className="rounded-lg border border-border-subtle px-3 py-1.5 text-body font-medium text-fg-muted transition-colors hover:bg-surface-subtle"
                 title="放弃未保存的改动，载入磁盘最新版本"
               >
                 重载磁盘版
@@ -457,7 +457,7 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
               <button
                 type="button"
                 onClick={() => void handleConflictKeepMine()}
-                className="rounded-lg bg-amber-500/90 px-3 py-1.5 text-body font-medium text-white shadow-sm transition-colors hover:bg-amber-500"
+                className="rounded-lg bg-warning-fill/90 px-3 py-1.5 text-body font-medium text-on-fill shadow-sm transition-colors hover:bg-warning-fill"
                 title="用当前编辑内容覆盖磁盘版本"
               >
                 保留我的修改

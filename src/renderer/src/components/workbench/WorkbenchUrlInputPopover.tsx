@@ -144,7 +144,7 @@ export default function WorkbenchUrlInputPopover({
         }`}
         style={{ width: position.width, left: position.left, top: position.top }}
       >
-        <AppIcon name="link" size={16} className="ml-1 shrink-0 text-text-secondary" />
+        <AppIcon name="link" size={16} className="ml-1 shrink-0 text-fg-muted" />
         <input
           ref={inputRef}
           value={url}
@@ -157,7 +157,7 @@ export default function WorkbenchUrlInputPopover({
           placeholder="粘贴或输入链接"
           aria-label="链接地址"
           spellCheck={false}
-          className="h-8 min-w-0 flex-1 bg-transparent px-1 text-body text-text-primary outline-none placeholder:text-text-secondary/70"
+          className="h-8 min-w-0 flex-1 bg-transparent px-1 text-body text-fg-primary outline-none placeholder:text-fg-muted/70"
         />
         {onRemove && (
           <button
@@ -165,7 +165,7 @@ export default function WorkbenchUrlInputPopover({
             onClick={removeUrl}
             title="移除链接"
             aria-label="移除链接"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10 reader-dark:hover:bg-white/10"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg-primary"
           >
             <AppIcon name="delete" size={16} />
           </button>
@@ -176,7 +176,7 @@ export default function WorkbenchUrlInputPopover({
           disabled={!normalizedUrl}
           title="应用链接"
           aria-label="应用链接"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary-fill text-white transition-colors hover:bg-primary-fill/90 disabled:cursor-default disabled:opacity-35"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary-fill text-on-fill transition-colors hover:bg-primary-fill/90 disabled:cursor-default disabled:opacity-35"
         >
           <AppIcon name="check" size={19} />
         </button>

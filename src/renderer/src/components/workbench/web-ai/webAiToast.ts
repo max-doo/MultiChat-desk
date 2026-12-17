@@ -20,10 +20,10 @@ export interface WebAiToastState {
 
 export function webAiToastContainerClass(type: WebAiToastType): string {
   return type === 'success'
-    ? 'bg-white/90 border border-green-200 text-green-700 dark:bg-gray-800/95 dark:border-emerald-500/30 dark:text-emerald-300'
+    ? 'bg-surface-panel border border-success/30 text-success'
     : type === 'error'
-    ? 'bg-white/90 border border-red-200 text-red-700 dark:bg-gray-800/95 dark:border-rose-500/30 dark:text-rose-300'
-    : 'bg-white/90 border border-blue-200 text-blue-700 dark:bg-gray-800/95 dark:border-blue-500/30 dark:text-blue-300'
+    ? 'bg-surface-panel border border-danger/30 text-danger'
+    : 'bg-surface-panel border border-info/30 text-info'
 }
 
 export function webAiToastIconName(type: WebAiToastType): string {
@@ -32,8 +32,8 @@ export function webAiToastIconName(type: WebAiToastType): string {
 
 export function webAiToastIconClass(type: WebAiToastType): string {
   return type === 'success'
-    ? 'text-green-500'
+    ? 'text-success'
     : type === 'error'
-    ? 'text-red-500'
-    : 'text-blue-500'
+    ? 'text-danger'
+    : 'text-primary'
 }
