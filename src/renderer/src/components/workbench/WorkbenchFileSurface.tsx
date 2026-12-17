@@ -29,6 +29,7 @@ import WorkbenchArchivePreview from './WorkbenchArchivePreview'
 import WorkbenchDocxDocument from './docx-edit/WorkbenchDocxDocument'
 import WorkbenchXlsxDocument from './WorkbenchXlsxDocument'
 import WorkbenchPptxPreview from './WorkbenchPptxPreview'
+import WorkbenchEpubDocument from './epub/WorkbenchEpubDocument'
 import WorkbenchMindmapFileEditor from './WorkbenchMindmapFileEditor'
 import WorkbenchDocxCard from './WorkbenchDocxCard'
 import WorkbenchStatusPill from './WorkbenchStatusPill'
@@ -286,7 +287,7 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
       if (!mod || !activeFilePath) return
       const k = e.key.toLowerCase()
       if (k === 'f' || k === 'h') {
-        if (activeFileCategory === 'code' || activeFileCategory === 'text') return
+        if (activeFileCategory === 'code' || activeFileCategory === 'text' || activeFileCategory === 'epub') return
         e.preventDefault()
         wbStoreApi.getState().flushActiveEditorSync()
         setFindReplaceFocus(k === 'h')
@@ -465,6 +466,10 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
 
   if (activeFileCategory === 'archive') {
     return <WorkbenchArchivePreview isActive={listenersActive} />
+  }
+
+  if (activeFileCategory === 'epub') {
+    return <WorkbenchEpubDocument isActive={listenersActive} />
   }
 
   if (activeFileCategory === 'media') {

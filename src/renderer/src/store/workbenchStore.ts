@@ -3940,6 +3940,7 @@ async function reconcileActiveFileWithTree(
       activeFileCategory === 'image' ||
       activeFileCategory === 'pdf' ||
       activeFileCategory === 'document' ||
+      activeFileCategory === 'epub' ||
       activeFileCategory === 'archive' ||
       activeFileCategory === 'other'
     ) {

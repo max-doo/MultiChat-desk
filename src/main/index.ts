@@ -70,6 +70,8 @@ import {
   HTML_PREVIEW_MAX_BYTES,
   VIDEO_EXTENSIONS
 } from '../shared/types/workbench'
+import { WORKBENCH_EPUB_HOST } from '../shared/utils/epubRuntime'
+import { handleWorkbenchEpubProtocolRequest } from './services/epubService'
 
 const QUIT_GUARD_TIMEOUT_MS = 60_000
 
@@ -471,6 +473,15 @@ if (!gotTheLock) {
     try {
       const sharedSession = session.fromPartition('persist:shared')
       sharedSession.protocol.handle(WORKBENCH_FILE_SCHEME, async (request) => {
+        let parsedRequestUrl: URL | null = null
+        try {
+          parsedRequestUrl = new URL(request.url)
+        } catch {
+          parsedRequestUrl = null
+        }
+        if (parsedRequestUrl?.hostname === WORKBENCH_EPUB_HOST) {
+          return handleWorkbenchEpubProtocolRequest(request)
+        }
         const realPath = await resolveWorkbenchFileRequest(request.url)
         if (!realPath) {
           return new Response('Forbidden', { status: 403 })

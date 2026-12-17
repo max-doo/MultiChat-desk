@@ -95,6 +95,14 @@ import type { CompressionConfig } from '../shared/types/agentCompression'
 import type { SessionNamingConfigView, SessionNamingBatchResult } from '../shared/types/sessionNaming'
 import type { OfficeEditOpenResult, OfficeEditWriteInput, OfficeEditWriteResult } from '../shared/types/officeEdit'
 import type {
+  EpubDraftStageInput,
+  EpubOpenResult,
+  EpubPickImageResult,
+  EpubSavePatch,
+  EpubSaveResult,
+  EpubSearchMatch
+} from '../shared/types/epub'
+import type {
   GenOfficeExportImagesTarget,
   GenOfficeExportResult,
   GenOfficeOrganizerOpenResult,
@@ -934,6 +942,44 @@ const api = {
       mode: WorkbenchArchiveExtractMode
     ): Promise<{ success: boolean; data?: WorkbenchArchiveExtractResult; error?: string }> =>
       ipcRenderer.invoke('workbench:archive-extract', { workspaceRoot, relativePath, mode }),
+    openEpub: (
+      workspaceRoot: string,
+      relativePath: string
+    ): Promise<{ success: boolean; data?: EpubOpenResult; error?: string }> =>
+      ipcRenderer.invoke('workbench:epub-open', { workspaceRoot, relativePath }),
+    closeEpub: (
+      sessionToken: string
+    ): Promise<{ success: boolean; data?: { closed: boolean }; error?: string }> =>
+      ipcRenderer.invoke('workbench:epub-close', { sessionToken }),
+    searchEpub: (
+      sessionToken: string,
+      query: string
+    ): Promise<{ success: boolean; data?: EpubSearchMatch[]; error?: string }> =>
+      ipcRenderer.invoke('workbench:epub-search', { sessionToken, query }),
+    readEpubEntryText: (
+      sessionToken: string,
+      entryPath: string
+    ): Promise<{ success: boolean; data?: string; error?: string }> =>
+      ipcRenderer.invoke('workbench:epub-read-entry-text', { sessionToken, entryPath }),
+    readEpubEntryBinary: (
+      sessionToken: string,
+      entryPath: string
+    ): Promise<{ success: boolean; data?: { bytes: Uint8Array; mediaType: string }; error?: string }> =>
+      ipcRenderer.invoke('workbench:epub-read-entry-binary', { sessionToken, entryPath }),
+    stageEpubDraft: (
+      payload: EpubDraftStageInput
+    ): Promise<{ success: boolean; data?: { staged: boolean }; error?: string }> =>
+      ipcRenderer.invoke('workbench:epub-stage-draft', payload),
+    clearEpubDraft: (
+      sessionToken: string
+    ): Promise<{ success: boolean; data?: { cleared: boolean }; error?: string }> =>
+      ipcRenderer.invoke('workbench:epub-clear-draft', { sessionToken }),
+    saveEpub: (
+      payload: EpubSavePatch
+    ): Promise<{ success: boolean; data?: EpubSaveResult; error?: string }> =>
+      ipcRenderer.invoke('workbench:epub-save', payload),
+    pickEpubImage: (): Promise<{ success: boolean; data?: EpubPickImageResult; error?: string }> =>
+      ipcRenderer.invoke('workbench:epub-pick-image'),
     convertPptx: (workspaceRoot: string, relativePath: string): Promise<{ success: boolean; data?: { pdfPath: string; size: number; converter: 'office-com' | 'libreoffice'; cached: boolean }; error?: string }> =>
       ipcRenderer.invoke('workbench:convert-pptx', { workspaceRoot, relativePath }),
     readPptxPdfRange: (pdfPath: string, start: number, end: number): Promise<{ success: boolean; data?: { bytes: Uint8Array; size: number; mtime: number }; error?: string }> =>

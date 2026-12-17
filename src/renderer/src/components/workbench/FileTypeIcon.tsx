@@ -55,6 +55,7 @@ import bibIcon from '../../assets/file-icons/bibliography.svg'
 import bibtexStyleIcon from '../../assets/file-icons/bibtex-style.svg'
 import videoIcon from '../../assets/file-icons/video.svg'
 import audioIcon from '../../assets/file-icons/audio.svg'
+import epubIcon from '../../assets/file-icons/epub.svg'
 
 const EXT_TO_ICON: Record<string, string> = {
   '.ts': tsIcon,
@@ -135,6 +136,7 @@ const EXT_TO_ICON: Record<string, string> = {
   '.ppsx': powerpointIcon,
   '.pps': powerpointIcon,
   '.odp': powerpointIcon,
+  '.epub': epubIcon,
   '.log': logIcon,
   '.bib': bibIcon,
   '.bst': bibtexStyleIcon,

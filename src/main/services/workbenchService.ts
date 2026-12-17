@@ -37,6 +37,7 @@ import {
   type UnreferencedImageGroup,
   type WorkspaceUnreferencedImagesSummary,
   ARCHIVE_ZIP_MAX_BYTES,
+  EPUB_MAX_BYTES,
   OFFICE_PREVIEW_MAX_BYTES,
   HTML_PREVIEW_MAX_BYTES,
   getFileCategory,
@@ -633,6 +634,7 @@ export async function resolveWorkbenchFileRequest(requestUrl: string): Promise<s
   try {
     const url = new URL(requestUrl)
     if (url.protocol !== `${WORKBENCH_FILE_SCHEME}:`) return null
+    if (url.hostname === 'epub') return null
     const encoded = url.searchParams.get('path')
     // 旧格式：query 承载完整绝对路径；新格式：pathname 各段 encodeURIComponent + 正斜杠。
     // Windows 盘符路径段首字符为 '/'（/D:/...），resolve 前需剥掉；POSIX 保留前导 '/'
@@ -1770,6 +1772,18 @@ export async function readFile(workspaceRoot: string, relativePath: string): Pro
     }
   }
 
+  if (category === 'epub') {
+    return {
+      content: '',
+      mimeType: 'application/epub+zip',
+      mtime: fileStat.mtimeMs,
+      size: fileStat.size,
+      category: 'epub',
+      isBinary: true,
+      isOversized: fileStat.size > EPUB_MAX_BYTES
+    }
+  }
+
   // drawio 文件内联图片后体积容易超过 5MB；放宽到 20MB，避免误判为超大二进制文件。
   const textSizeLimit = ext === '.drawio' || ext === '.dio' ? 20 * 1024 * 1024 : 5 * 1024 * 1024
   const isHtml = ext === '.html' || ext === '.htm'
@@ -1947,6 +1961,7 @@ export async function writeFile(
     category === 'image' ||
     category === 'pdf' ||
     category === 'document' ||
+    category === 'epub' ||
     category === 'media'
   ) {
     throw new Error(`安全保护：禁止将纯文本内容写入 ${category} 格式文件，防止损坏二进制文件`)

@@ -5,6 +5,7 @@ export type WorkbenchFileCategory =
   | 'image'
   | 'pdf'
   | 'document'
+  | 'epub'
   | 'archive'
   | 'media'
   | 'text'
@@ -392,6 +393,11 @@ export const DOCUMENT_EXTENSIONS = new Set([
   '.pptx', '.ppt', '.pptm', '.potx', '.pot', '.ppsx', '.pps', '.odp'
 ])
 
+export const EPUB_EXTENSIONS = new Set(['.epub'])
+
+/** EPUB 内嵌浏览与编辑上限（100MB）：需要整包加载 ZIP 目录并按需解压章内资源 */
+export const EPUB_MAX_BYTES = 100 * 1024 * 1024
+
 export const MARKDOWN_EXTENSIONS = new Set(['.md', '.markdown', '.txt'])
 
 export const TEXT_EXTENSIONS = new Set(['.log', '.csv', '.tsv'])
@@ -452,6 +458,7 @@ export function getFileCategory(nameOrPath: string): WorkbenchFileCategory {
   if (IMAGE_EXTENSIONS.has(ext)) return 'image'
   if (PDF_EXTENSIONS.has(ext)) return 'pdf'
   if (DOCUMENT_EXTENSIONS.has(ext)) return 'document'
+  if (EPUB_EXTENSIONS.has(ext)) return 'epub'
   if (getArchiveFormat(baseName)) return 'archive'
   if (VIDEO_EXTENSIONS.has(ext) || AUDIO_EXTENSIONS.has(ext)) return 'media'
   if (CODE_EXTENSIONS.has(ext)) return 'code'

@@ -211,8 +211,16 @@ export default function WorkbenchDropDown({
         }
       }
       const doc = button.ownerDocument
+      const view = doc.defaultView
+      const handleWindowBlur = () => {
+        setShowDropDown(false)
+      }
       doc.addEventListener('click', handle)
-      return () => doc.removeEventListener('click', handle)
+      view?.addEventListener('blur', handleWindowBlur)
+      return () => {
+        doc.removeEventListener('click', handle)
+        view?.removeEventListener('blur', handleWindowBlur)
+      }
     }
   }, [showDropDown])
 

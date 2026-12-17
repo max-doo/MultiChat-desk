@@ -19,6 +19,21 @@ import {
     extractArchive as workbenchExtractArchive
 } from '../services/archiveService'
 import {
+    openEpub as workbenchOpenEpub,
+    closeEpub as workbenchCloseEpub,
+    searchEpub as workbenchSearchEpub,
+    readEpubEntryText as workbenchReadEpubEntryText,
+    readEpubEntryBinary as workbenchReadEpubEntryBinary,
+    stageEpubDraft as workbenchStageEpubDraft,
+    clearEpubDraft as workbenchClearEpubDraft,
+    saveEpub as workbenchSaveEpub
+} from '../services/epubService'
+import type {
+    EpubDraftStageInput,
+    EpubPickImageResult,
+    EpubSavePatch
+} from '../../shared/types/epub'
+import {
     selectFolder as workbenchSelectFolder,
     readTree as workbenchReadTree,
     readDirectory as workbenchReadDirectory,
@@ -947,6 +962,138 @@ ipcMain.handle('workbench:archive-extract', async (_event, payload: { workspaceR
             payload.mode
         )
         return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+const EPUB_PICK_IMAGE_MAX_BYTES = 15 * 1024 * 1024
+const EPUB_IMAGE_MIME_BY_EXT: Record<string, string> = {
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.gif': 'image/gif',
+    '.svg': 'image/svg+xml'
+}
+
+ipcMain.handle('workbench:epub-open', async (_event, payload: { workspaceRoot: string; relativePath: string }) => {
+    try {
+        assertWorkspaceAccessible(payload.workspaceRoot)
+        const data = await workbenchOpenEpub(payload.workspaceRoot, payload.relativePath)
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('workbench:epub-close', async (_event, payload: { sessionToken: string }) => {
+    try {
+        const data = await workbenchCloseEpub(payload.sessionToken)
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('workbench:epub-search', async (_event, payload: { sessionToken: string; query: string }) => {
+    try {
+        const data = await workbenchSearchEpub(payload.sessionToken, payload.query)
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('workbench:epub-read-entry-text', async (_event, payload: { sessionToken: string; entryPath: string }) => {
+    try {
+        const data = await workbenchReadEpubEntryText(payload.sessionToken, payload.entryPath)
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('workbench:epub-read-entry-binary', async (_event, payload: { sessionToken: string; entryPath: string }) => {
+    try {
+        const data = await workbenchReadEpubEntryBinary(payload.sessionToken, payload.entryPath)
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('workbench:epub-stage-draft', async (_event, payload: EpubDraftStageInput) => {
+    try {
+        const data = await workbenchStageEpubDraft(payload)
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('workbench:epub-clear-draft', async (_event, payload: { sessionToken: string }) => {
+    try {
+        const data = await workbenchClearEpubDraft(payload.sessionToken)
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('workbench:epub-save', async (_event, payload: EpubSavePatch) => {
+    try {
+        assertWorkspaceAccessible(payload.workspaceRoot)
+        const data = await workbenchSaveEpub(payload)
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('workbench:epub-pick-image', async (event): Promise<{ success: boolean; data?: EpubPickImageResult; error?: string }> => {
+    try {
+        const ownerWindow = BrowserWindow.fromWebContents(event.sender) ?? getMainWindow() ?? undefined
+        const dialogOptions: Electron.OpenDialogOptions = {
+            title: '选择图片',
+            properties: ['openFile'],
+            filters: [{ name: '图片文件', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'] }]
+        }
+        const picked = ownerWindow
+            ? await dialog.showOpenDialog(ownerWindow, dialogOptions)
+            : await dialog.showOpenDialog(dialogOptions)
+        if (picked.canceled || picked.filePaths.length === 0) {
+            return { success: true, data: { canceled: true } }
+        }
+        const filePath = picked.filePaths[0]
+        const fileStat = await stat(filePath)
+        if (fileStat.size > EPUB_PICK_IMAGE_MAX_BYTES) {
+            return { success: false, error: '所选图片超过 15MB 上限' }
+        }
+        const buffer = await readFile(filePath)
+        const ext = extname(filePath).toLowerCase()
+        const mediaType = EPUB_IMAGE_MIME_BY_EXT[ext] ?? 'image/png'
+        const bytes = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+        const dataUrl = `data:${mediaType};base64,${buffer.toString('base64')}`
+        return {
+            success: true,
+            data: {
+                canceled: false,
+                bytes,
+                mediaType,
+                fileName: basename(filePath),
+                dataUrl
+            }
+        }
     } catch (err: unknown) {
         const error = err instanceof Error ? err.message : String(err)
         return { success: false, error }
