@@ -42,6 +42,7 @@ import type {
   AgentModelConnectivityResult,
   AgentModelConnectivityRunInfo,
   AgentModelConnectivityTarget,
+  AgentProviderModel,
   AgentProviderQuota,
   AgentRetryState,
   AgentRuntimeSnapshot,
@@ -60,6 +61,10 @@ import {
   hasUnresolvedToolCalls
 } from '../components/workbench/agent/piMessageConvert'
 import type { PiRawMessage } from '../components/workbench/agent/piMessageConvert'
+import {
+  findProviderModel,
+  modelSupportsImageInput
+} from '../components/workbench/agent/agentModelCapabilityUtils'
 
 interface PiEventPayload {
   type: string
@@ -112,6 +117,18 @@ function isNoAvailableModelError(error: string | undefined): boolean {
 function hasSelectableModel(state: Pick<AgentSessionState, 'sessionStatus' | 'snapshot'>): boolean {
   const active = state.sessionStatus?.active ?? state.snapshot?.active
   return Boolean(active?.providerId && active.modelId)
+}
+
+function getSelectedProviderModel(
+  state: Pick<AgentSessionState, 'snapshot' | 'sessionStatus' | 'activeModel' | 'activeProvider'>
+): AgentProviderModel | undefined {
+  const providerId =
+    state.activeProvider ||
+    state.sessionStatus?.active.providerId ||
+    state.snapshot?.active.providerId
+  const modelId =
+    state.activeModel || state.sessionStatus?.active.modelId || state.snapshot?.active.modelId
+  return findProviderModel(state.snapshot?.providers ?? [], providerId, modelId)
 }
 
 function findLastAssistantIndex(messages: AgentMessage[]): number {
@@ -1257,11 +1274,17 @@ function createAgentSessionStore(
 
   prompt: async (text: string, attachments?: string[]) => {
     const trimmed = text.trim()
-    const imageAttachments = get().imageAttachments
+    const state = get()
+    const imageAttachments = state.imageAttachments
     if (!trimmed && imageAttachments.length === 0) return
-    if (!hasSelectableModel(get())) {
-      get().requestOpenModelPicker()
-      void get().fetchSnapshot()
+    if (!hasSelectableModel(state)) {
+      state.requestOpenModelPicker()
+      void state.fetchSnapshot()
+      return
+    }
+    const selectedModel = getSelectedProviderModel(state)
+    if (imageAttachments.length > 0 && selectedModel && !modelSupportsImageInput(selectedModel)) {
+      state.requestOpenModelPicker()
       return
     }
     const draftText = text

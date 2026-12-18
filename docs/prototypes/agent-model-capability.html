@@ -1,0 +1,1098 @@
+<!doctype html>
+<!-- > Created: 2026-12-18 16:58 (+08:00) -->
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MultiDeck · Agent 模型能力与图片输入 · 高保真原型</title>
+<style>
+  /* ---------- Design tokens（与 themeTokens.css 对齐的明暗两套） ---------- */
+  :root {
+    --primary-rgb: 59 130 246;
+    --primary-fill-rgb: 59 130 246;
+    --on-fill-rgb: 255 255 255;
+    --surface-rgb: 255 255 255;
+    --surface-solid-rgb: 255 255 255;
+    --surface-hover-rgb: 0 0 0;
+    --surface-hover-alpha: 0.05;
+    --surface-active-rgb: 0 0 0;
+    --surface-active-alpha: 0.08;
+    --surface-subtle-rgb: 0 0 0;
+    --surface-subtle-alpha: 0.04;
+    --border-rgb: 229 229 229;
+    --border-subtle-rgb: 0 0 0;
+    --border-subtle-alpha: 0.1;
+    --fg-primary-rgb: 38 38 38;
+    --fg-secondary-rgb: 82 82 82;
+    --fg-muted-rgb: 115 115 115;
+    --fg-subtle-rgb: 163 163 163;
+    --fg-disabled-rgb: 212 212 216;
+    --warning-rgb: 146 64 14;
+    --danger-rgb: 225 29 72;
+    --success-rgb: 22 101 52;
+    --accent-amber-rgb: 245 158 11;
+    --accent-violet-rgb: 124 58 237;
+    --composer-bg: #ffffff;
+    --solid-menu-bg: #ffffff;
+    --solid-menu-border: rgba(0, 0, 0, 0.08);
+    --solid-menu-shadow:
+      0 0 0 1px rgba(38, 38, 38, 0.05),
+      0 16px 36px -10px rgba(38, 38, 38, 0.16),
+      0 6px 14px -4px rgba(59, 130, 246, 0.06);
+    --shadow-soft:
+      0 10px 40px -10px rgba(0, 0, 0, 0.15),
+      0 4px 12px rgba(0, 0, 0, 0.08),
+      0 0 0 1px rgba(0, 0, 0, 0.05);
+    --shadow-float:
+      0 12px 32px rgba(83, 156, 254, 0.12),
+      0 4px 12px rgba(0, 0, 0, 0.04);
+    --page-bg:
+      radial-gradient(ellipse at 82% 0%, #e7f0fd 0%, transparent 46%),
+      linear-gradient(160deg, #f7f9fc 0%, #f6f4f2 100%);
+    --window-bg: #fbfcfe;
+    --doc-bg: #ffffff;
+    --card-bg: rgba(255, 255, 255, 0.78);
+    --window-shadow: 0 34px 90px -34px rgba(24, 39, 75, 0.32), 0 12px 32px -14px rgba(24, 39, 75, 0.16);
+    --scrollbar-thumb: rgba(31, 31, 31, 0.15);
+  }
+
+  html[data-theme='dark'] {
+    color-scheme: dark;
+    --primary-rgb: 96 165 250;
+    --primary-fill-rgb: 59 130 246;
+    --on-fill-rgb: 255 255 255;
+    --surface-rgb: 22 24 30;
+    --surface-solid-rgb: 22 24 30;
+    --surface-hover-rgb: 220 232 255;
+    --surface-hover-alpha: 0.075;
+    --surface-active-rgb: 220 232 255;
+    --surface-active-alpha: 0.11;
+    --surface-subtle-rgb: 220 232 255;
+    --surface-subtle-alpha: 0.045;
+    --border-rgb: 44 50 63;
+    --border-subtle-rgb: 214 228 255;
+    --border-subtle-alpha: 0.075;
+    --fg-primary-rgb: 230 234 240;
+    --fg-secondary-rgb: 182 190 203;
+    --fg-muted-rgb: 144 154 171;
+    --fg-subtle-rgb: 102 112 128;
+    --fg-disabled-rgb: 75 83 97;
+    --warning-rgb: 252 211 77;
+    --danger-rgb: 251 113 133;
+    --success-rgb: 134 239 172;
+    --accent-amber-rgb: 245 158 11;
+    --accent-violet-rgb: 167 139 250;
+    --composer-bg: #1c2029;
+    --solid-menu-bg: #1e222c;
+    --solid-menu-border: rgba(214, 228, 255, 0.1);
+    --solid-menu-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.44),
+      0 20px 44px -10px rgba(0, 0, 0, 0.62);
+    --shadow-soft:
+      inset 0 1px 0 rgba(255, 255, 255, 0.05),
+      0 12px 30px -10px rgba(0, 0, 0, 0.56),
+      0 4px 12px rgba(0, 0, 0, 0.28);
+    --shadow-float:
+      inset 0 1px 0 rgba(255, 255, 255, 0.07),
+      0 14px 34px -10px rgba(0, 0, 0, 0.62),
+      0 4px 14px rgba(59, 130, 246, 0.08);
+    --page-bg:
+      radial-gradient(ellipse at 80% 0%, #18243a 0%, transparent 46%),
+      linear-gradient(160deg, #0f131b 0%, #0c0e13 100%);
+    --window-bg: #14171e;
+    --doc-bg: #14171e;
+    --card-bg: rgba(22 24 30, 0.78);
+    --window-shadow: 0 40px 100px -30px rgba(0, 0, 0, 0.7), 0 14px 34px -12px rgba(0, 0, 0, 0.5);
+    --scrollbar-thumb: rgba(255, 255, 255, 0.14);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    padding: 26px 28px 44px;
+    font-family: "Google Sans Flex", "Google Sans", "Noto Sans SC", "Helvetica Neue", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    font-size: 14px;
+    line-height: 21px;
+    color: rgb(var(--fg-primary-rgb));
+    background: var(--page-bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font-family: inherit; }
+  svg.ico { width: 16px; height: 16px; flex-shrink: 0; display: block; }
+
+  .page { max-width: 1320px; margin: 0 auto; }
+
+  /* ---------- 原型页头 ---------- */
+  .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+  .eyebrow { font-size: 11px; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: rgb(var(--fg-muted-rgb)); font-weight: 600; }
+  .page-head h1 { margin: 4px 0 0; font-size: 19px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; }
+  .head-actions { display: flex; align-items: center; gap: 8px; }
+  .ghost-btn {
+    height: 30px; padding: 0 11px; border-radius: 8px; cursor: pointer;
+    border: 1px solid rgb(var(--border-subtle-rgb) / 0.14);
+    background: rgb(var(--surface-rgb) / 0.6);
+    color: rgb(var(--fg-secondary-rgb));
+    font-size: 12px; font-weight: 500;
+    display: inline-flex; align-items: center; gap: 6px;
+    transition: background 0.15s, color 0.15s;
+  }
+  .ghost-btn:hover { background: rgb(var(--surface-rgb)); color: rgb(var(--fg-primary-rgb)); }
+
+  /* ---------- 版面 ---------- */
+  .stage { display: grid; grid-template-columns: minmax(0, 1fr) 268px; gap: 18px; align-items: start; }
+  @media (max-width: 1120px) {
+    .stage { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  /* ---------- 应用窗口 ---------- */
+  .window {
+    height: 700px; display: flex; flex-direction: column; overflow: hidden;
+    border-radius: 16px; border: 1px solid rgb(var(--border-rgb));
+    background: var(--window-bg);
+    box-shadow: var(--window-shadow);
+  }
+  .titlebar {
+    height: 40px; flex-shrink: 0; display: flex; align-items: center; gap: 10px;
+    padding: 0 14px; border-bottom: 1px solid rgb(var(--border-subtle-rgb) / var(--border-subtle-alpha));
+    background: rgb(var(--surface-rgb) / 0.72);
+  }
+  .traffic { display: flex; gap: 6px; }
+  .traffic i { width: 10px; height: 10px; border-radius: 50%; background: rgb(var(--fg-subtle-rgb) / 0.32); }
+  .traffic i:nth-child(2) { background: rgb(var(--fg-subtle-rgb) / 0.24); }
+  .traffic i:nth-child(3) { background: rgb(var(--fg-subtle-rgb) / 0.18); }
+  .titlebar-title { font-size: 12px; font-weight: 600; color: rgb(var(--fg-secondary-rgb)); margin-left: 4px; }
+  .titlebar-path { font-size: 11px; color: rgb(var(--fg-muted-rgb)); letter-spacing: 0.01em; }
+  .titlebar-spacer { flex: 1; }
+  .titlebar-chip {
+    font-size: 10px; line-height: 14px; font-weight: 600; letter-spacing: 0.02em;
+    padding: 2px 7px; border-radius: 9999px;
+    background: rgb(var(--primary-rgb) / 0.1); color: rgb(var(--primary-rgb));
+  }
+  .window-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 448px; }
+
+  /* 左侧文档区（背景语境，弱化） */
+  .doc-pane {
+    position: relative; min-width: 0; overflow: hidden; padding: 20px 26px;
+    background: var(--doc-bg);
+    border-right: 1px solid rgb(var(--border-subtle-rgb) / var(--border-subtle-alpha));
+  }
+  .doc-tab {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 26px; padding: 0 9px; border-radius: 7px;
+    font-size: 11px; line-height: 16px; color: rgb(var(--fg-secondary-rgb));
+    background: rgb(var(--surface-hover-rgb) / var(--surface-hover-alpha));
+    margin-bottom: 20px;
+  }
+  .doc-tab i { width: 6px; height: 6px; border-radius: 2px; background: rgb(var(--primary-rgb) / 0.55); }
+  .doc-h { font-size: 19px; line-height: 28px; font-weight: 600; margin: 0 0 10px; letter-spacing: -0.01em; }
+  .doc-p { max-width: 520px; margin: 0 0 8px; font-size: 13px; line-height: 21px; color: rgb(var(--fg-secondary-rgb)); }
+  .doc-h2 { margin: 20px 0 8px; font-size: 12px; line-height: 16px; font-weight: 600; color: rgb(var(--fg-primary-rgb)); }
+  .doc-li { margin: 0 0 6px; font-size: 12px; line-height: 18px; color: rgb(var(--fg-muted-rgb)); }
+  .doc-code {
+    display: inline-block; padding: 1px 5px; border-radius: 5px;
+    font-family: Menlo, Consolas, Monaco, monospace; font-size: 11px;
+    background: rgb(var(--surface-hover-rgb) / var(--surface-hover-alpha));
+    color: rgb(var(--fg-secondary-rgb));
+  }
+  .doc-tail {
+    position: absolute; left: 26px; right: 26px; bottom: 18px;
+    display: flex; gap: 8px; align-items: center;
+    font-size: 11px; color: rgb(var(--fg-subtle-rgb));
+  }
+  .doc-tail span { height: 6px; border-radius: 9999px; background: rgb(var(--surface-hover-rgb) / var(--surface-hover-alpha)); }
+
+  @media (max-width: 980px) {
+    .window-body { grid-template-columns: minmax(0, 1fr); }
+    .doc-pane { display: none; }
+  }
+
+  /* ---------- Agent 面板 ---------- */
+  .agent-pane { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: rgb(var(--surface-rgb)); }
+  .agent-head { height: 48px; flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 0 14px; }
+  .agent-head img.avatar { width: 24px; height: 24px; border-radius: 7px; object-fit: cover; flex-shrink: 0; }
+  .agent-name { font-size: 16px; line-height: 24px; font-weight: 600; letter-spacing: -0.01em; }
+  .session-chip {
+    max-width: 168px; padding: 2px 8px; border-radius: 9999px;
+    font-size: 11px; line-height: 16px; color: rgb(var(--fg-muted-rgb));
+    background: rgb(var(--surface-hover-rgb) / var(--surface-hover-alpha));
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .head-spacer { flex: 1; }
+  .icon-btn {
+    width: 28px; height: 28px; border: none; border-radius: 8px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; background: transparent;
+    color: rgb(var(--fg-muted-rgb));
+  }
+  .icon-btn:hover { background: rgb(var(--surface-hover-rgb) / var(--surface-hover-alpha)); color: rgb(var(--fg-primary-rgb)); }
+
+  .transcript { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 16px 10px; display: flex; flex-direction: column; gap: 14px; }
+  .msg-user {
+    align-self: flex-end; max-width: 86%;
+    padding: 9px 15px; border-radius: 16px 4px 16px 16px;
+    background: rgb(var(--primary-fill-rgb)); color: rgb(var(--on-fill-rgb));
+    font-size: 14px; line-height: 21px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07);
+  }
+  .msg-user .msg-imgs { display: flex; gap: 6px; margin-top: 8px; }
+  .msg-user .msg-imgs img { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; display: block; border: 1px solid rgba(255, 255, 255, 0.28); }
+  .msg-assistant { display: flex; align-items: flex-start; gap: 9px; max-width: 92%; }
+  .msg-assistant img.avatar { width: 20px; height: 20px; border-radius: 6px; object-fit: cover; margin-top: 2px; flex-shrink: 0; }
+  .msg-assistant .msg-text { font-size: 14px; line-height: 22px; color: rgb(var(--fg-primary-rgb)); }
+
+  /* ---------- Composer ---------- */
+  .composer-wrap { flex-shrink: 0; padding: 0 14px 12px; position: relative; }
+  .composer {
+    position: relative; border-radius: 16px;
+    border: 1px solid rgb(var(--border-rgb) / 0.95);
+    background: var(--composer-bg);
+    box-shadow: var(--shadow-soft);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .composer:hover { border-color: rgb(var(--fg-primary-rgb) / 0.16); box-shadow: var(--shadow-float); }
+  .composer:focus-within {
+    border-color: rgb(var(--primary-rgb) / 0.32);
+    box-shadow: 0 0 0 3px rgb(var(--primary-rgb) / 0.08), var(--shadow-float);
+  }
+
+  .attach-strip { display: none; flex-direction: column; gap: 6px; padding: 12px 14px 10px; border-bottom: 1px solid rgb(var(--border-subtle-rgb) / var(--border-subtle-alpha)); }
+  .attach-strip.show { display: flex; }
+  .thumbs { display: flex; flex-wrap: wrap; gap: 8px; }
+  .thumb { position: relative; width: 48px; height: 48px; flex-shrink: 0; }
+  .thumb img {
+    width: 100%; height: 100%; display: block; object-fit: cover; border-radius: 8px;
+    border: 1px solid rgb(var(--border-subtle-rgb) / var(--border-subtle-alpha));
+    background: rgb(var(--surface-hover-rgb) / var(--surface-hover-alpha));
+  }
+  .thumb .thumb-rm {
+    position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; padding: 0;
+    border-radius: 50%; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid rgb(var(--border-rgb)); background: rgb(var(--surface-solid-rgb));
+    color: rgb(var(--fg-muted-rgb)); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+  .thumb .thumb-rm:hover { color: rgb(var(--fg-primary-rgb)); }
+  .thumb .thumb-rm svg { width: 10px; height: 10px; }
+
+  .notice {
+    display: none; align-items: center; gap: 8px;
+    padding: 6px 8px; border-radius: 8px;
+    background: rgb(var(--warning-rgb) / 0.08);
+    border: 1px solid rgb(var(--warning-rgb) / 0.18);
+    color: rgb(var(--warning-rgb));
+    font-size: 12px; line-height: 16px;
+  }
+  .notice.show { display: flex; }
+  .notice .spacer { flex: 1; }
+  .notice .act {
+    border: none; background: transparent; cursor: pointer; padding: 0 2px; border-radius: 4px;
+    font-size: 12px; line-height: 16px; font-weight: 600; color: inherit; white-space: nowrap;
+  }
+  .notice .act:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+  .editor {
+    min-height: 42px; max-height: 116px; overflow-y: auto; outline: none;
+    padding: 11px 14px 4px;
+    font-size: 14px; line-height: 21px; color: rgb(var(--fg-primary-rgb));
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .editor:empty::before { content: attr(data-placeholder); color: rgb(var(--fg-muted-rgb) / 0.62); pointer-events: none; }
+
+  .composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 10px 10px; }
+  .tool-left, .tool-right { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .tbtn {
+    width: 28px; height: 28px; border: none; border-radius: 8px; cursor: pointer; flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: transparent; color: rgb(var(--fg-muted-rgb));
+  }
+  .tbtn:hover { background: rgb(var(--surface-hover-rgb) / var(--surface-hover-alpha)); color: rgb(var(--fg-primary-rgb)); }
+  .mode-pill {
+    height: 28px; padding: 0 8px; border: none; border-radius: 8px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 4px; background: transparent;
+    font-size: 12px; line-height: 16px; font-weight: 500; color: rgb(var(--primary-rgb));
+    white-space: nowrap;
+  }
+  .mode-pill:hover { background: rgb(var(--surface-hover-rgb) / var(--surface-hover-alpha)); }
+  .mode-pill svg.ico { width: 13px; height: 13px; }
+  .mode-pill .chev-sm { width: 11px; height: 11px; color: rgb(var(--fg-muted-rgb)); }
+
+  .ctx-ring { width: 22px; height: 22px; margin: 0 2px; display: inline-flex; align-items: center; justify-content: center; }
+  .ctx-ring svg { width: 20px; height: 20px; transform: rotate(-90deg); }
+  .ctx-track { fill: none; stroke: rgb(var(--surface-active-rgb) / var(--surface-active-alpha)); stroke-width: 2.6; }
+  .ctx-arc { fill: none; stroke: rgb(var(--primary-rgb)); stroke-width: 2.6; stroke-linecap: round; }
+
+  .model-chip {
+    height: 28px; max-width: 200px; padding: 0 8px; border: none; border-radius: 8px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px; background: transparent;
+    font-size: 12px; line-height: 16px; font-weight: 500; color: rgb(var(--fg-primary-rgb));
+  }
+  .model-chip:hover, .model-chip.open { background: rgb(var(--surface-hover-rgb) / var(--surface-hover-alpha)); }
+  .model-chip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .model-chip .chev { width: 11px; height: 11px; color: rgb(var(--fg-muted-rgb)); transition: transform 0.15s ease, color 0.15s ease; }
+  .model-chip.open .chev { transform: rotate(180deg); color: rgb(var(--primary-rgb)); }
+
+  .send-btn {
+    width: 32px; height: 32px; margin-left: 2px; border: none; border-radius: 9999px; cursor: pointer; flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: rgb(var(--primary-fill-rgb)); color: rgb(var(--on-fill-rgb));
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); transition: opacity 0.15s ease, background 0.15s ease;
+  }
+  .send-btn:hover:not(:disabled) { opacity: 0.9; }
+  .send-btn:disabled {
+    background: rgb(var(--surface-active-rgb) / var(--surface-active-alpha));
+    color: rgb(var(--fg-subtle-rgb)); cursor: not-allowed; box-shadow: none;
+  }
+  .send-btn svg.ico { width: 16px; height: 16px; }
+
+  /* ---------- 模型选择器浮层 ---------- */
+  .model-popover {
+    position: absolute; right: 14px; bottom: 54px; z-index: 40;
+    width: 320px; max-width: calc(100% - 28px);
+    display: flex; flex-direction: column; overflow: hidden;
+    border-radius: 12px; background: var(--solid-menu-bg);
+    border: 1px solid var(--solid-menu-border);
+    box-shadow: var(--solid-menu-shadow);
+    animation: pop-in 0.14s ease-out;
+  }
+  .model-popover[hidden] { display: none; }
+  @keyframes pop-in {
+    from { opacity: 0; transform: translateY(4px) scale(0.985); }
+    to { opacity: 1; transform: none; }
+  }
+  .pop-search { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid rgb(var(--border-subtle-rgb) / var(--border-subtle-alpha)); }
+  .pop-search svg.ico { width: 15px; height: 15px; color: rgb(var(--fg-muted-rgb)); }
+  .pop-search input {
+    flex: 1; min-width: 0; border: none; outline: none; background: transparent; padding: 0;
+    font-size: 14px; line-height: 21px; color: rgb(var(--fg-primary-rgb));
+  }
+  .pop-search input::placeholder { color: rgb(var(--fg-muted-rgb) / 0.6); }
+
+  .pop-list { max-height: 320px; overflow-y: auto; padding: 8px; }
+  .pop-list::-webkit-scrollbar { width: 8px; }
+  .pop-list::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 9999px; border: 2px solid transparent; background-clip: padding-box; }
+  .pop-group-head {
+    height: 28px; display: flex; align-items: center; gap: 3px; padding: 0 6px;
+    font-size: 12px; line-height: 16px; font-weight: 500; color: rgb(var(--fg-muted-rgb));
+  }
+  .pop-group-head svg.ico { width: 12px; height: 12px; }
+  .pop-group-head .cnt { margin-left: auto; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .pop-row {
+    width: 100%; height: 48px; padding: 0 10px; border: none; border-radius: 8px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: transparent; text-align: left; cursor: pointer; color: inherit;
+  }
+  .pop-row:hover { background: rgb(var(--surface-hover-rgb) / var(--surface-hover-alpha)); }
+  .pop-row.active { background: rgb(var(--primary-fill-rgb) / 0.10); }
+  .pop-main { min-width: 0; flex: 1; }
+  .pop-name-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .pop-name {
+    min-width: 0; font-size: 12px; line-height: 16px; font-weight: 500;
+    color: rgb(var(--fg-primary-rgb));
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .pop-row.active .pop-name { font-weight: 600; }
+  .pop-sub {
+    margin-top: 2px; font-size: 11px; line-height: 16px; color: rgb(var(--fg-muted-rgb));
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .pop-empty { padding: 22px 12px; text-align: center; font-size: 12px; color: rgb(var(--fg-muted-rgb)); }
+  .pop-empty button { margin-top: 6px; border: none; background: transparent; color: rgb(var(--primary-rgb)); font-size: 12px; font-weight: 500; cursor: pointer; }
+  .pop-foot {
+    padding: 10px 14px; border-top: 1px solid rgb(var(--border-subtle-rgb) / var(--border-subtle-alpha));
+    font-size: 11px; line-height: 16px; color: rgb(var(--fg-muted-rgb));
+  }
+
+  /* ---------- 能力图标 ---------- */
+  .cap-icon {
+    width: 16px; height: 16px;
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .cap-icon svg { width: 16px; height: 16px; }
+  .cap-in { color: rgb(var(--fg-muted-rgb)); }
+
+  /* ---------- 右侧说明栏 ---------- */
+  .guide { display: flex; flex-direction: column; gap: 12px; }
+  .card {
+    padding: 14px; border-radius: 14px;
+    border: 1px solid rgb(var(--border-rgb));
+    background: var(--card-bg);
+  }
+  .card h2 { margin: 0 0 9px; font-size: 12px; line-height: 16px; font-weight: 600; color: rgb(var(--fg-primary-rgb)); }
+  .steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 9px; }
+  .steps li { display: flex; gap: 8px; font-size: 12px; line-height: 18px; color: rgb(var(--fg-secondary-rgb)); }
+  .steps .n {
+    width: 16px; height: 16px; margin-top: 1px; flex-shrink: 0; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: rgb(var(--primary-rgb) / 0.12); color: rgb(var(--primary-rgb));
+    font-size: 10px; line-height: 14px; font-weight: 600;
+  }
+  .actions { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  .btn {
+    height: 30px; padding: 0 10px; border-radius: 8px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    border: 1px solid rgb(var(--border-subtle-rgb) / 0.16);
+    background: rgb(var(--surface-rgb)); color: rgb(var(--fg-primary-rgb));
+    font-size: 12px; line-height: 16px; font-weight: 500;
+    transition: background 0.15s ease;
+  }
+  .btn:hover { background: rgb(var(--surface-hover-rgb) / var(--surface-hover-alpha)); }
+  .btn.primary { border-color: transparent; background: rgb(var(--primary-fill-rgb)); color: rgb(var(--on-fill-rgb)); }
+  .btn.primary:hover { opacity: 0.9; }
+  .btn svg.ico { width: 13px; height: 13px; }
+  .btn-row { display: flex; gap: 8px; }
+  .btn-row .btn { flex: 1; }
+  .legend { display: flex; flex-direction: column; gap: 7px; font-size: 11px; line-height: 16px; color: rgb(var(--fg-muted-rgb)); }
+  .legend .k { display: flex; align-items: center; gap: 8px; }
+  .legend .k .cap-icon { width: 20px; height: 20px; }
+  .legend .k .cap-icon svg { width: 18px; height: 18px; }
+  .legend .k .none { width: 20px; height: 20px; flex-shrink: 0; }
+  .rules { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 11px; line-height: 17px; color: rgb(var(--fg-secondary-rgb)); }
+  .rules li { display: flex; gap: 7px; }
+  .rules li::before { content: ''; width: 4px; height: 4px; margin-top: 6px; border-radius: 50%; background: rgb(var(--primary-rgb) / 0.55); flex-shrink: 0; }
+  .rules code {
+    font-family: Menlo, Consolas, Monaco, monospace; font-size: 10.5px;
+    padding: 0 3px; border-radius: 4px;
+    background: rgb(var(--surface-hover-rgb) / var(--surface-hover-alpha));
+  }
+  .note { margin: 10px 0 0; padding-top: 10px; border-top: 1px solid rgb(var(--border-subtle-rgb) / var(--border-subtle-alpha)); font-size: 11px; line-height: 16px; color: rgb(var(--fg-subtle-rgb)); }
+
+  /* ---------- 供应商设置目录（第二处列表） ---------- */
+  .settings-card {
+    max-width: 720px; margin-top: 18px; padding: 16px 18px;
+    border-radius: 16px; border: 1px solid rgb(var(--border-rgb));
+    background: rgb(var(--surface-rgb));
+    box-shadow: 0 20px 60px -34px rgba(15, 23, 42, 0.22);
+  }
+  .settings-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+  .settings-title { font-size: 13px; line-height: 18px; font-weight: 600; }
+  .settings-sub { font-size: 11px; line-height: 16px; color: rgb(var(--fg-muted-rgb)); }
+  .settings-provider { display: flex; align-items: center; gap: 6px; height: 28px; font-size: 12px; font-weight: 500; color: rgb(var(--fg-muted-rgb)); }
+  .settings-provider .cnt { margin-left: auto; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .set-row { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 2px 0; font-size: 12px; line-height: 16px; }
+  .set-row .star { color: rgb(var(--fg-disabled-rgb)); display: inline-flex; }
+  .set-row .star.fav { color: rgb(var(--accent-amber-rgb)); }
+  .set-row .star svg { width: 13px; height: 13px; }
+  .set-row .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgb(var(--fg-primary-rgb)); }
+  .set-row .caps { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .set-row .ctx { margin-left: auto; flex-shrink: 0; font-family: Menlo, Consolas, Monaco, monospace; font-size: 10px; color: rgb(var(--fg-muted-rgb)); }
+  .settings-foot { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgb(var(--border-subtle-rgb) / var(--border-subtle-alpha)); font-size: 11px; line-height: 16px; color: rgb(var(--fg-muted-rgb)); }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.2-3.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5v14l12-7L7 5Z" fill="currentColor"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8.5" cy="9.5" r="1.6" fill="currentColor"/><path d="m4 17 5-4.5 4 3.5 3-2.5 4 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.9 6.2.8-4.6 4.4 1.2 6.3L12 17.4 6.4 20.4l1.2-6.3L3 9.7l6.2-.8L12 3Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.2 5.2l1.7 1.7M17.1 17.1l1.7 1.7M18.8 5.2l-1.7 1.7M6.9 17.1l-1.7 1.7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+</svg>
+
+<div class="page">
+  <header class="page-head">
+    <div>
+      <div class="eyebrow">MultiDeck · Agent · 高保真交互原型</div>
+      <h1>模型能力标记与图片输入降级</h1>
+    </div>
+    <div class="head-actions">
+      <button class="ghost-btn" id="theme-toggle" type="button">
+        <svg class="ico" id="theme-icon"><use href="#i-moon"/></svg><span id="theme-label">深色预览</span>
+      </button>
+      <button class="ghost-btn" id="reset-btn" type="button">重置</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <section class="window" aria-label="应用窗口预览">
+      <div class="titlebar">
+        <span class="traffic"><i></i><i></i><i></i></span>
+        <span class="titlebar-title">MultiDeck</span>
+        <span class="titlebar-path">MultiChat-desk · README.md</span>
+        <span class="titlebar-spacer"></span>
+        <span class="titlebar-chip">原型预览</span>
+      </div>
+      <div class="window-body">
+        <div class="doc-pane">
+          <div class="doc-tab"><i></i>README.md</div>
+          <div class="doc-h">MultiDeck 工作台</div>
+          <p class="doc-p">在工作台里同时处理文档、笔记与 Agent 任务。右侧的 Agent 了解当前工作区，可以读写文件、运行命令，并按模型的图像输入能力接收图片。</p>
+          <div class="doc-h2">最近更新</div>
+          <div class="doc-li">· 工作台首页模块顺序调整</div>
+          <div class="doc-li">· 会话文档 frontmatter 落盘</div>
+          <div class="doc-li">· 模型目录补充 <span class="doc-code">input</span> 能力元数据</div>
+          <div class="doc-tail"><span style="width:36%"></span><span style="width:18%"></span><span style="width:24%"></span></div>
+        </div>
+
+        <aside class="agent-pane">
+          <header class="agent-head">
+            <img class="avatar" src="../../src/renderer/src/assets/logos/agent.png" alt="">
+            <span class="agent-name">Agent</span>
+            <span class="session-chip">首页信息层级</span>
+            <span class="head-spacer"></span>
+            <button class="icon-btn" type="button" title="历史会话"><svg class="ico" style="width:15px;height:15px"><use href="#i-search"/></svg></button>
+          </header>
+
+          <div class="transcript" id="transcript">
+            <div class="msg-user">把工作台首页的模块顺序按最近使用重排一下</div>
+            <div class="msg-assistant">
+              <img class="avatar" src="../../src/renderer/src/assets/logos/agent.png" alt="">
+              <div class="msg-text">可以，我先看一下当前的模块配置。</div>
+            </div>
+          </div>
+
+          <footer class="composer-wrap">
+            <div class="composer" id="composer">
+              <div class="attach-strip" id="attach-strip">
+                <div class="thumbs" id="thumbs"></div>
+                <div class="notice" id="notice" role="status">
+                  <span>当前模型不支持图像输入</span>
+                  <span class="spacer"></span>
+                  <button class="act" id="switch-model-btn" type="button">换模型</button>
+                </div>
+              </div>
+              <div class="editor" id="editor" contenteditable="true" spellcheck="false" role="textbox" aria-label="消息输入"></div>
+              <div class="composer-toolbar">
+                <div class="tool-left">
+                  <button class="tbtn" type="button" title="添加附件 / 注入文件路径"><svg class="ico" style="width:15px;height:15px"><use href="#i-plus"/></svg></button>
+                  <button class="mode-pill" type="button" title="自动模式">
+                    <svg class="ico"><use href="#i-play"/></svg>
+                    <span>自动模式</span>
+                    <svg class="ico chev-sm"><use href="#i-chevron"/></svg>
+                  </button>
+                </div>
+                <div class="tool-right">
+                  <span class="ctx-ring" title="上下文已用 38%">
+                    <svg viewBox="0 0 24 24"><circle class="ctx-track" cx="12" cy="12" r="9"/><circle class="ctx-arc" cx="12" cy="12" r="9" stroke-dasharray="21.5 56.5"/></svg>
+                  </span>
+                  <button class="model-chip" id="model-chip" type="button" aria-haspopup="listbox" aria-expanded="true">
+                    <span class="name" id="model-chip-name">DeepSeek V4.1 Flash</span>
+                    <svg class="ico chev"><use href="#i-chevron"/></svg>
+                  </button>
+                  <button class="send-btn" id="send-btn" type="button" title="发送消息" disabled>
+                    <svg class="ico"><use href="#i-arrow-up"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="model-popover" id="model-popover" role="dialog" aria-label="选择模型">
+              <div class="pop-search">
+                <svg class="ico"><use href="#i-search"/></svg>
+                <input id="pop-search-input" type="text" placeholder="搜索模型、厂商或能力..." autocomplete="off" spellcheck="false">
+              </div>
+              <div class="pop-list" id="pop-list"></div>
+              <div class="pop-foot" id="pop-foot">当前模型不支持思考强度调节</div>
+            </div>
+          </footer>
+        </aside>
+      </div>
+    </section>
+
+    <aside class="guide">
+      <section class="card">
+        <h2>试一试</h2>
+        <ol class="steps">
+          <li><span class="n">1</span><span>点底部模型名打开选择器，搜索「图像」只留下带图像能力的模型。</span></li>
+          <li><span class="n">2</span><span>选中 DeepSeek V4.1 Flash 后点「模拟粘贴图片」：附件保留、发送禁用、提示出现。</span></li>
+          <li><span class="n">3</span><span>点提示里的「换模型」，选回 <b>Gemini 3.8 Flash</b>：提示消失，图片还在，可以直接发送。</span></li>
+        </ol>
+        <div class="actions">
+          <button class="btn primary" id="paste-btn" type="button"><svg class="ico"><use href="#i-image"/></svg>模拟粘贴图片</button>
+          <div class="btn-row">
+            <button class="btn" id="clear-btn" type="button">清空图片</button>
+            <button class="btn" id="jump-blocked" type="button">拦截态</button>
+            <button class="btn" id="jump-vision" type="button">可发送态</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>能力图标</h2>
+        <div class="legend">
+          <div class="k"><span class="cap-icon cap-in"><svg><use href="#i-image"/></svg></span><span>图像输入 · 模型能读取图片</span></div>
+          <div class="k"><span class="none"></span><span>纯文本模型 · 不显示图标</span></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>设计规则</h2>
+        <ul class="rules">
+          <li><span>能力图标来自模型目录的 input modalities，未声明就不猜。</span></li>
+          <li><span>贴图不丢：不支持图像输入的模型下，附件暂存、发送禁用、就地提示。</span></li>
+          <li><span>判定与运行时一致：<code>input.includes('image')</code>，pi-ai 会把不支持模型的图片换成占位文本。</span></li>
+          <li><span>Agent 主模型只展示对话能力；生图模型走独立的 <code>image_gen</code> 工具，不作为可选对话模型。</span></li>
+        </ul>
+        <p class="note">原型中的模型名与能力为示意数据；模型名、上下文长度和配色按 MultiDeck 真实 token 还原。</p>
+      </section>
+    </aside>
+  </main>
+
+  <section class="settings-card" id="settings-card">
+    <div class="settings-head">
+      <span class="settings-title">供应商设置 · 模型目录</span>
+      <span class="settings-sub">同一套能力图标，与模型选择器保持一致</span>
+    </div>
+    <div id="settings-list"></div>
+    <div class="settings-foot">图标来自 models.dev / 网关的 input modalities；纯文本模型不显示。</div>
+  </section>
+</div>
+
+<script>
+(function () {
+  'use strict'
+
+  const PROVIDERS = [
+    {
+      id: 'magpie',
+      name: 'magpie',
+      models: [
+        { id: 'google/models/gemini-3.8-flash', name: 'Gemini 3.8 Flash', ctx: 1000, input: ['text', 'image'] },
+        { id: 'google/models/gemini-3.1-pro-preview', name: 'Gemini 3.1 Pro Preview', ctx: 1000, input: ['text', 'image'] },
+        { id: 'raccoon/raccoon-090dd3', name: 'Raccoon 090dd3', ctx: 128, input: ['text'] }
+      ]
+    },
+    {
+      id: 'workbuddy',
+      name: 'workbuddy',
+      models: [
+        { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', ctx: 128, input: ['text'] },
+        { id: 'glm-5.4', name: 'GLM-5.4', ctx: 200, input: ['text'] }
+      ]
+    }
+  ]
+
+  const FAVORITES = new Set(['magpie:google/models/gemini-3.8-flash'])
+
+  const state = {
+    providerId: 'workbuddy',
+    modelId: 'deepseek-v4.1-flash',
+    attachments: [],
+    pickerOpen: true,
+    query: '',
+    draft: ''
+  }
+
+  const els = {
+    popover: document.getElementById('model-popover'),
+    popList: document.getElementById('pop-list'),
+    popSearch: document.getElementById('pop-search-input'),
+    popFoot: document.getElementById('pop-foot'),
+    chip: document.getElementById('model-chip'),
+    chipName: document.getElementById('model-chip-name'),
+    attachStrip: document.getElementById('attach-strip'),
+    thumbs: document.getElementById('thumbs'),
+    notice: document.getElementById('notice'),
+    editor: document.getElementById('editor'),
+    sendBtn: document.getElementById('send-btn'),
+    transcript: document.getElementById('transcript'),
+    settingsList: document.getElementById('settings-list'),
+    themeToggle: document.getElementById('theme-toggle'),
+    themeIcon: document.getElementById('theme-icon'),
+    themeLabel: document.getElementById('theme-label')
+  }
+
+  function findModel(providerId, modelId) {
+    for (const provider of PROVIDERS) {
+      if (provider.id !== providerId) continue
+      for (const model of provider.models) {
+        if (model.id === modelId) return { provider, model }
+      }
+    }
+    return null
+  }
+
+  function activeEntry() {
+    return findModel(state.providerId, state.modelId) || { provider: PROVIDERS[0], model: PROVIDERS[0].models[0] }
+  }
+
+  function supportsImageInput(model) {
+    return model.input.includes('image')
+  }
+
+  function imageInputBadge(model) {
+    if (!model.input.includes('image')) return null
+    return { cls: 'cap-in', icon: 'i-image', title: '支持图像输入' }
+  }
+
+  function capabilitySummary(model) {
+    return model.input.includes('image') ? '支持图像输入' : '纯文本'
+  }
+
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+    })
+  }
+
+  function badgeHtml(badge) {
+    if (!badge) return ''
+    return '<span class="cap-icon ' + badge.cls + '" role="img" aria-label="' + escapeHtml(badge.title) + '" title="' +
+      escapeHtml(badge.title) + '"><svg><use href="#' + badge.icon + '"/></svg></span>'
+  }
+
+  function matchesQuery(entry, rawQuery) {
+    const q = rawQuery.trim().toLowerCase()
+    if (!q) return true
+    const model = entry.model
+    const haystack = [
+      model.name, model.id, entry.provider.id, entry.provider.name,
+      capabilitySummary(model),
+      ...badgesFor(model).map(function (badge) { return badge.label })
+    ].join(' ').toLowerCase()
+    return haystack.includes(q)
+  }
+
+  /* ---------- 模型选择器 ---------- */
+  function renderPicker() {
+    const query = state.query
+    const groups = []
+    for (const provider of PROVIDERS) {
+      const models = provider.models.filter(function (model) {
+        return matchesQuery({ provider, model }, query)
+      })
+      if (models.length > 0) groups.push({ provider, models })
+    }
+
+    if (groups.length === 0) {
+      els.popList.innerHTML =
+        '<div class="pop-empty"><div>没有匹配的模型</div><button type="button" id="clear-search-btn">清除搜索</button></div>'
+      const clear = document.getElementById('clear-search-btn')
+      if (clear) clear.addEventListener('click', function () {
+        state.query = ''
+        els.popSearch.value = ''
+        renderPicker()
+        els.popSearch.focus()
+      })
+      return
+    }
+
+    let html = ''
+    for (const group of groups) {
+      html += '<div class="pop-group">'
+      html += '<div class="pop-group-head"><svg class="ico"><use href="#i-chevron"/></svg><span>' +
+        escapeHtml(group.provider.name) + '</span><span class="cnt">' + group.models.length + '</span></div>'
+      for (const model of group.models) {
+        const active = group.provider.id === state.providerId && model.id === state.modelId
+        html += '<button type="button" class="pop-row' + (active ? ' active' : '') + '" role="option" aria-selected="' +
+          active + '" data-provider="' + escapeHtml(group.provider.id) + '" data-model="' + escapeHtml(model.id) + '" title="' +
+          escapeHtml(capabilitySummary(model)) + '">'
+        html += '<span class="pop-main"><span class="pop-name-line">'
+        html += '<span class="pop-name">' + escapeHtml(model.name) + '</span>'
+        html += badgeHtml(imageInputBadge(model))
+        html += '</span><span class="pop-sub">' + escapeHtml(group.provider.id) + ' · ' + model.ctx + 'k 上下文</span></span>'
+        html += '</button>'
+      }
+      html += '</div>'
+    }
+    els.popList.innerHTML = html
+  }
+
+  /* ---------- Composer 状态 ---------- */
+  function renderComposer() {
+    const entry = activeEntry()
+    const model = entry.model
+    els.chipName.textContent = model.name
+
+    const hasAttachments = state.attachments.length > 0
+    const blocked = hasAttachments && !supportsImageInput(model)
+
+    els.attachStrip.classList.toggle('show', hasAttachments)
+    els.notice.classList.toggle('show', blocked)
+
+    let thumbHtml = ''
+    state.attachments.forEach(function (attachment, index) {
+      thumbHtml += '<span class="thumb">' +
+        '<img src="' + attachment + '" alt="待发送图片">' +
+        '<button class="thumb-rm" type="button" data-index="' + index + '" title="移除图片" aria-label="移除图片"><svg><use href="#i-x"/></svg></button>' +
+        '</span>'
+    })
+    els.thumbs.innerHTML = thumbHtml
+    els.thumbs.querySelectorAll('.thumb-rm').forEach(function (button) {
+      button.addEventListener('click', function (event) {
+        event.stopPropagation()
+        const index = Number(button.getAttribute('data-index'))
+        state.attachments.splice(index, 1)
+        renderComposer()
+      })
+    })
+
+    const placeholder = supportsImageInput(model)
+      ? '和 Agent 一起工作（Enter 发送，可粘贴图片，@ 引用文件）...'
+      : '和 Agent 一起工作（Enter 发送，@ 引用文件）...'
+    els.editor.setAttribute('data-placeholder', placeholder)
+
+    const hasDraft = state.draft.trim().length > 0 || hasAttachments
+    els.sendBtn.disabled = !hasDraft || blocked
+    if (blocked) els.sendBtn.title = '当前模型不支持图像输入'
+    else if (hasDraft) els.sendBtn.title = '发送消息'
+    else els.sendBtn.title = '输入内容后发送'
+  }
+
+  function renderPickerVisibility() {
+    els.popover.hidden = !state.pickerOpen
+    els.chip.classList.toggle('open', state.pickerOpen)
+    els.chip.setAttribute('aria-expanded', state.pickerOpen ? 'true' : 'false')
+  }
+
+  function render() {
+    renderPickerVisibility()
+    renderPicker()
+    renderComposer()
+    renderSettings()
+  }
+
+  /* ---------- 供应商设置目录 ---------- */
+  function renderSettings() {
+    let html = ''
+    for (const provider of PROVIDERS) {
+      html += '<div class="settings-provider"><span>' + escapeHtml(provider.name) + '</span><span class="cnt">' + provider.models.length + '</span></div>'
+      for (const model of provider.models) {
+        const fav = FAVORITES.has(provider.id + ':' + model.id)
+        html += '<div class="set-row">' +
+          '<span class="star' + (fav ? ' fav' : '') + '"><svg><use href="#i-star"/></svg></span>' +
+          '<span class="name" title="' + escapeHtml(capabilitySummary(model)) + '">' + escapeHtml(model.name) + '</span>' +
+          '<span class="caps">' + badgeHtml(imageInputBadge(model)) + '</span>' +
+          '<span class="ctx">' + model.ctx + 'k</span>' +
+          '</div>'
+      }
+    }
+    els.settingsList.innerHTML = html
+  }
+
+  /* ---------- 演示图片 ---------- */
+  function demoScreenshot(variant) {
+    const palettes = [
+      ['#e8f1ff', '#3b82f6', '#f59e0b', '#94a3b8'],
+      ['#eef8f1', '#10b981', '#6366f1', '#cbd5e1'],
+      ['#fdf2f8', '#ec4899', '#0ea5e9', '#d4d4d8']
+    ]
+    const palette = palettes[variant % palettes.length]
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320" viewBox="0 0 480 320">' +
+      '<rect width="480" height="320" fill="' + palette[0] + '"/>' +
+      '<rect x="28" y="28" width="424" height="264" rx="18" fill="#ffffff"/>' +
+      '<rect x="52" y="52" width="120" height="14" rx="7" fill="' + palette[1] + '"/>' +
+      '<rect x="52" y="84" width="270" height="9" rx="4.5" fill="#e2e8f0"/>' +
+      '<rect x="52" y="104" width="220" height="9" rx="4.5" fill="#eef2f7"/>' +
+      '<rect x="52" y="140" width="150" height="96" rx="12" fill="' + palette[0] + '"/>' +
+      '<rect x="212" y="140" width="150" height="96" rx="12" fill="#f8fafc"/>' +
+      '<rect x="226" y="156" width="72" height="10" rx="5" fill="' + palette[2] + '"/>' +
+      '<rect x="226" y="178" width="112" height="8" rx="4" fill="#e2e8f0"/>' +
+      '<rect x="226" y="196" width="90" height="8" rx="4" fill="#eef2f7"/>' +
+      '<rect x="380" y="140" width="72" height="96" rx="12" fill="' + palette[3] + '" opacity="0.38"/>' +
+      '<rect x="52" y="252" width="120" height="16" rx="8" fill="' + palette[1] + '"/>' +
+      '<rect x="184" y="252" width="80" height="16" rx="8" fill="#e2e8f0"/>' +
+      '</svg>'
+    return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg)
+  }
+
+  let demoVariant = 0
+  function addDemoAttachment() {
+    if (state.attachments.length >= 3) state.attachments.shift()
+    state.attachments.push(demoScreenshot(demoVariant++))
+    renderComposer()
+  }
+
+  /* ---------- 发送（原型内的本地模拟） ---------- */
+  function trySend() {
+    const entry = activeEntry()
+    const hasAttachments = state.attachments.length > 0
+    const blocked = hasAttachments && !supportsImageInput(entry.model)
+    const text = state.draft.trim()
+    if (blocked || (!text && !hasAttachments)) return
+
+    const wrapper = document.createElement('div')
+    wrapper.className = 'msg-user'
+    if (text) {
+      const textNode = document.createElement('div')
+      textNode.textContent = text
+      wrapper.appendChild(textNode)
+    }
+    if (hasAttachments) {
+      const imgs = document.createElement('div')
+      imgs.className = 'msg-imgs'
+      state.attachments.forEach(function (src) {
+        const img = document.createElement('img')
+        img.src = src
+        img.alt = ''
+        imgs.appendChild(img)
+      })
+      wrapper.appendChild(imgs)
+    }
+    els.transcript.appendChild(wrapper)
+    els.transcript.scrollTop = els.transcript.scrollHeight
+
+    state.draft = ''
+    state.attachments = []
+    els.editor.innerHTML = ''
+    renderComposer()
+  }
+
+  /* ---------- 事件 ---------- */
+  els.chip.addEventListener('click', function () {
+    state.pickerOpen = !state.pickerOpen
+    renderPickerVisibility()
+    if (state.pickerOpen) els.popSearch.focus()
+  })
+
+  els.popSearch.addEventListener('input', function () {
+    state.query = els.popSearch.value
+    renderPicker()
+  })
+
+  els.popList.addEventListener('click', function (event) {
+    const row = event.target.closest ? event.target.closest('.pop-row') : null
+    if (!row) return
+    state.providerId = row.getAttribute('data-provider')
+    state.modelId = row.getAttribute('data-model')
+    state.pickerOpen = false
+    render()
+  })
+
+  document.getElementById('switch-model-btn').addEventListener('click', function (event) {
+    event.stopPropagation()
+    state.pickerOpen = true
+    renderPickerVisibility()
+    els.popSearch.focus()
+  })
+
+  document.addEventListener('click', function (event) {
+    if (!state.pickerOpen) return
+    const target = event.target
+    if (els.popover.contains(target) || els.chip.contains(target)) return
+    state.pickerOpen = false
+    renderPickerVisibility()
+  })
+
+  els.editor.addEventListener('input', function () {
+    if (els.editor.innerText.trim() === '') els.editor.innerHTML = ''
+    state.draft = els.editor.innerText || ''
+    renderComposer()
+  })
+
+  els.editor.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault()
+      trySend()
+    }
+    if (event.key === 'Escape') {
+      state.pickerOpen = false
+      renderPickerVisibility()
+    }
+  })
+
+  els.editor.addEventListener('paste', function (event) {
+    const items = event.clipboardData && event.clipboardData.items
+    if (!items || !items.length) return
+    const files = []
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]
+      if (item.kind === 'file' && item.type && item.type.indexOf('image/') === 0) {
+        const file = item.getAsFile()
+        if (file) files.push(file)
+      }
+    }
+    if (files.length === 0) return
+    event.preventDefault()
+    files.forEach(function (file) {
+      const reader = new FileReader()
+      reader.onload = function () {
+        if (typeof reader.result === 'string') {
+          state.attachments.push(reader.result)
+          renderComposer()
+        }
+      }
+      reader.readAsDataURL(file)
+    })
+  })
+
+  els.sendBtn.addEventListener('click', trySend)
+
+  document.getElementById('paste-btn').addEventListener('click', addDemoAttachment)
+  document.getElementById('clear-btn').addEventListener('click', function () {
+    state.attachments = []
+    renderComposer()
+  })
+  document.getElementById('jump-blocked').addEventListener('click', function () {
+    state.providerId = 'workbuddy'
+    state.modelId = 'deepseek-v4.1-flash'
+    if (state.attachments.length === 0) state.attachments = [demoScreenshot(0)]
+    state.pickerOpen = false
+    render()
+  })
+  document.getElementById('jump-vision').addEventListener('click', function () {
+    state.providerId = 'magpie'
+    state.modelId = 'google/models/gemini-3.8-flash'
+    if (state.attachments.length === 0) state.attachments = [demoScreenshot(0)]
+    state.pickerOpen = false
+    render()
+  })
+  document.getElementById('reset-btn').addEventListener('click', function () {
+    applyPreset('picker')
+  })
+
+  /* ---------- 主题 ---------- */
+  function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme)
+    els.themeLabel.textContent = theme === 'dark' ? '浅色预览' : '深色预览'
+    els.themeIcon.innerHTML = '<use href="' + (theme === 'dark' ? '#i-sun' : '#i-moon') + '"/>'
+  }
+  els.themeToggle.addEventListener('click', function () {
+    const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'
+    applyTheme(next)
+  })
+
+  /* ---------- 预设状态（便于分享/截图，如 #blocked、#dark:vision） ---------- */
+  function applyPreset(rawPreset) {
+    let preset = rawPreset || 'picker'
+    let theme = 'light'
+    if (preset.indexOf('dark:') === 0) {
+      theme = 'dark'
+      preset = preset.slice(5)
+    }
+    state.providerId = 'workbuddy'
+    state.modelId = 'deepseek-v4.1-flash'
+    state.attachments = []
+    state.query = ''
+    state.draft = ''
+    els.popSearch.value = ''
+    els.editor.innerHTML = ''
+    state.pickerOpen = true
+
+    if (preset === 'blocked' || preset === 'picker-attached') {
+      state.attachments = [demoScreenshot(0)]
+      state.pickerOpen = false
+    } else if (preset === 'vision' || preset === 'vision-picker') {
+      state.providerId = 'magpie'
+      state.modelId = 'google/models/gemini-3.8-flash'
+      state.attachments = [demoScreenshot(0)]
+      state.pickerOpen = preset === 'vision-picker'
+    } else if (preset === 'search') {
+      state.attachments = [demoScreenshot(0)]
+      state.query = '图像'
+      els.popSearch.value = '图像'
+      state.pickerOpen = true
+    } else if (preset === 'settings') {
+      state.pickerOpen = false
+    } else if (preset === 'picker') {
+      state.pickerOpen = true
+    }
+
+    applyTheme(theme)
+    render()
+    if (preset === 'settings' || rawPreset && rawPreset.indexOf('settings') >= 0) {
+      const card = document.getElementById('settings-card')
+      if (card) card.scrollIntoView({ block: 'center' })
+    }
+  }
+
+  applyPreset(location.hash ? location.hash.slice(1) : 'picker')
+  window.addEventListener('hashchange', function () {
+    applyPreset(location.hash ? location.hash.slice(1) : 'picker')
+  })
+})()
+</script>
+</body>
+</html>

@@ -7987,17 +7987,19 @@ export class AgentSessionService {
       const status = runtime.getProviderAuthStatus(provider.id)
       const custom = customMap.get(provider.id)
       const isCustom = Boolean(custom)
-      const models: AgentProviderModel[] = runtime.getModels(provider.id).map((model) => ({
-        providerId: model.provider,
-        id: model.id,
-        name: model.name || model.id,
-        available: !disabled && availableKeys.has(`${model.provider}:${model.id}`),
-        reasoning: model.reasoning,
-        input: model.input.filter((value): value is 'text' | 'image' => value === 'text' || value === 'image'),
-        contextWindow: model.contextWindow,
-        maxTokens: model.maxTokens,
-        thinkingLevels: this.levelsForModel(model)
-      }))
+      const models: AgentProviderModel[] = runtime.getModels(provider.id).map((model) => {
+        return {
+          providerId: model.provider,
+          id: model.id,
+          name: model.name || model.id,
+          available: !disabled && availableKeys.has(`${model.provider}:${model.id}`),
+          reasoning: model.reasoning,
+          input: model.input.filter((value): value is 'text' | 'image' => value === 'text' || value === 'image'),
+          contextWindow: model.contextWindow,
+          maxTokens: model.maxTokens,
+          thinkingLevels: this.levelsForModel(model)
+        }
+      })
       const configured = status.configured || models.some((model) => model.available)
       const authType: AgentAuthType | undefined = configured
         ? runtime.isUsingOAuth(provider.id)

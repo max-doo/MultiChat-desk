@@ -1,6 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppIcon } from '../../icons/AppIcon'
 import { useAgentSessionApi, useAgentSessionStore } from '../../../store/agentSessionStore'
+import { AgentModelImageInputIcon } from './AgentModelCapabilities'
+import { getAgentModelCapabilitySearchText } from './agentModelCapabilityUtils'
 import {
   THINKING_LABELS,
   type AgentFavoriteModel,
@@ -11,6 +13,7 @@ import {
 
 interface AgentModelPickerProps {
   onClose: () => void
+  initialQuery?: string
 }
 
 interface PickerItem {
@@ -53,7 +56,8 @@ function matchesQuery(provider: AgentProvider, model: AgentProviderModel, q: str
     model.id.toLowerCase().includes(q) ||
     provider.name.toLowerCase().includes(q) ||
     provider.id.toLowerCase().includes(q) ||
-    ctxLabel.toLowerCase().includes(q)
+    ctxLabel.toLowerCase().includes(q) ||
+    getAgentModelCapabilitySearchText(model).includes(q)
   )
 }
 
@@ -119,14 +123,17 @@ const ModelRow = memo(function ModelRow({
       } ${saving ? 'opacity-60 pointer-events-none' : ''}`}
     >
       <div className={`min-w-0 flex-1 ${showRemoveRecent ? 'pr-14' : 'pr-7'}`}>
-        <div
-          className={`text-label leading-tight truncate ${
-            isActive
-              ? 'text-fg-primary font-semibold'
-              : 'text-fg-primary font-medium'
-          }`}
-        >
-          {model.name}
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span
+            className={`min-w-0 flex-1 truncate text-label leading-tight ${
+              isActive
+                ? 'text-fg-primary font-semibold'
+                : 'text-fg-primary font-medium'
+            }`}
+          >
+            {model.name}
+          </span>
+          <AgentModelImageInputIcon model={model} />
         </div>
         <div className="text-caption text-fg-muted truncate mt-0.5">
           {provider.id}
@@ -163,14 +170,14 @@ const ModelRow = memo(function ModelRow({
       >
         <AppIcon name="star" size={13} fill={isFav ? 'currentColor' : 'none'} />
       </button>
-      {isActive && !showRemoveRecent && (
-        <AppIcon name="check" size={16} className="absolute right-8 top-1/2 -translate-y-1/2 text-primary" />
-      )}
     </div>
   )
 })
 
-export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Element {
+export function AgentModelPicker({
+  onClose,
+  initialQuery = ''
+}: AgentModelPickerProps): JSX.Element {
   const storeApi = useAgentSessionApi()
   const snapshot = useAgentSessionStore((s) => s.snapshot)
   const isInitialLoading = useAgentSessionStore(
@@ -186,7 +193,7 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
   const fetchProviderQuotas = useAgentSessionStore((s) => s.fetchProviderQuotas)
   const openAgentSettings = useAgentSessionStore((s) => s.openAgentSettings)
 
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(initialQuery)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [collapsedProviders, setCollapsedProviders] = useState<Record<string, boolean>>({})
@@ -462,7 +469,7 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
                 else onClose()
               }
             }}
-            placeholder="搜索模型、厂商或上下文..."
+            placeholder="搜索模型、厂商、上下文或能力..."
             className="w-full bg-transparent text-body text-fg-primary placeholder:text-fg-muted/60 focus:outline-none"
           />
         </div>

@@ -14,6 +14,7 @@ import { AgentContextMeter } from './AgentContextMeter'
 import { AgentComposerEditor, type AgentComposerEditorHandle } from './AgentComposerEditor'
 import { AgentPopover } from './AgentPopover'
 import { AgentWorkspaceCapsule } from './AgentWorkspaceCapsule'
+import { findProviderModel, modelSupportsImageInput } from './agentModelCapabilityUtils'
 import { isFileMentioned } from './filePathUtils'
 import { resolveSkillIcon } from './skillIcons'
 import WorkbenchImageLightbox, { type LightboxImageItem } from '../WorkbenchImageLightbox'
@@ -97,7 +98,9 @@ export function AgentComposer(): JSX.Element {
     s.currentSessionId ? s.workspaceLeases[s.currentSessionId] ?? null : null
   )
   const activeModel = useAgentSessionStore((s) => s.activeModel)
+  const activeProvider = useAgentSessionStore((s) => s.activeProvider)
   const snapshotActive = useAgentSessionStore((s) => s.snapshot?.active)
+  const snapshotProviders = useAgentSessionStore((s) => s.snapshot?.providers)
   const sessionStatus = useAgentSessionStore((s) => s.sessionStatus)
   const skills = useAgentSessionStore((s) => s.skills)
   const fetchSkills = useAgentSessionStore((s) => s.fetchSkills)
@@ -107,11 +110,38 @@ export function AgentComposer(): JSX.Element {
   // 用户无从发现模型配置入口；点击后 picker 空态会引导连接供应商。
   const hasActiveModel = Boolean(active?.providerId && active.modelId)
   const modelLabel = hasActiveModel ? active?.modelName || activeModel || active?.modelId || '选择模型' : '选择模型'
+  const selectedProviderId = activeProvider || active?.providerId
+  const selectedModelId = activeModel || active?.modelId
+  const selectedModel = useMemo(
+    () => findProviderModel(snapshotProviders ?? [], selectedProviderId, selectedModelId),
+    [snapshotProviders, selectedProviderId, selectedModelId]
+  )
+  const supportsConfirmedImageInput = selectedModel
+    ? modelSupportsImageInput(selectedModel)
+    : false
+  const modelRejectsImages = selectedModel ? !supportsConfirmedImageInput : false
+  const hasContextImages = useMemo(
+    () => messages.some((message) => message.content.some((part) => part.type === 'image')),
+    [messages]
+  )
+  const pendingImagesBlocked = imageAttachments.length > 0 && modelRejectsImages
+  const imageCapabilityWarningKind: 'pending' | 'context' | null = pendingImagesBlocked
+    ? 'pending'
+    : imageAttachments.length === 0 && hasContextImages && modelRejectsImages
+      ? 'context'
+      : null
+  const hasImageCapabilityNotice =
+    imageAttachments.length > 0 || imageCapabilityWarningKind !== null
 
   const [accessMenuOpen, setAccessMenuOpen] = useState(false)
   const [modelPickerOpen, setModelPickerOpen] = useState(false)
+  const [modelPickerInitialQuery, setModelPickerInitialQuery] = useState('')
   const handleCloseAccessMenu = useCallback(() => setAccessMenuOpen(false), [])
   const handleCloseModelPicker = useCallback(() => setModelPickerOpen(false), [])
+  const openModelPicker = useCallback((initialQuery = '') => {
+    setModelPickerInitialQuery(initialQuery)
+    setModelPickerOpen(true)
+  }, [])
   const [lightboxIndex, setLightboxIndex] = useState(-1)
   const lastPickerReqRef = useRef(modelPickerOpenRequest)
   const filePickerOpenRef = useRef(false)
@@ -122,9 +152,9 @@ export function AgentComposer(): JSX.Element {
   useEffect(() => {
     if (modelPickerOpenRequest > lastPickerReqRef.current) {
       lastPickerReqRef.current = modelPickerOpenRequest
-      setModelPickerOpen(true)
+      openModelPicker()
     }
-  }, [modelPickerOpenRequest])
+  }, [modelPickerOpenRequest, openModelPicker])
 
   const composerLightboxItems = useMemo<LightboxImageItem[]>(
     () =>
@@ -327,6 +357,10 @@ export function AgentComposer(): JSX.Element {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       if (!isWorkspaceReady) return
+      if (pendingImagesBlocked) {
+        openModelPicker('图像输入')
+        return
+      }
       if (composerInput.trim() || attachments.length > 0 || imageAttachments.length > 0) {
         void prompt(composerInput)
       }
@@ -342,6 +376,10 @@ export function AgentComposer(): JSX.Element {
 
   const handleSendClick = (): void => {
     if (!isWorkspaceReady) return
+    if (pendingImagesBlocked) {
+      openModelPicker('图像输入')
+      return
+    }
     if (composerInput.trim() || attachments.length > 0 || imageAttachments.length > 0) {
       if (!hasActiveModel) {
         requestOpenModelPicker()
@@ -616,47 +654,77 @@ export function AgentComposer(): JSX.Element {
           </div>
         )}
 
-        {imageAttachments.length > 0 && (
+        {hasImageCapabilityNotice && (
           <div
-            data-agent-composer-images="true"
-            className="mx-3.5 pt-3 pb-2.5 pr-1.5 flex flex-wrap items-center gap-2 max-h-32 overflow-y-auto border-b border-border-subtle"
+            className={`mx-3.5 border-b border-border-subtle pt-3 pr-1.5 ${
+              imageAttachments.length > 0 ? 'pb-2.5' : 'pb-3'
+            }`}
           >
-            {imageAttachments.map((img, idx) => (
-              <span key={`img-${idx}`} className="relative inline-flex h-12 w-12 shrink-0">
+            {imageAttachments.length > 0 && (
+              <div
+                data-agent-composer-images="true"
+                className="flex max-h-32 flex-wrap items-center gap-2 overflow-y-auto"
+              >
+                {imageAttachments.map((img, idx) => (
+                  <span key={`img-${idx}`} className="relative inline-flex h-12 w-12 shrink-0">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setLightboxIndex(idx)
+                      }}
+                      className="h-full w-full cursor-zoom-in overflow-hidden rounded-lg border border-border-subtle bg-surface-subtle"
+                      title="点击查看大图"
+                    >
+                      <img
+                        src={img.dataUrl}
+                        alt=""
+                        draggable={false}
+                        className="h-full w-full object-cover"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        removeImageAttachment(idx)
+                      }}
+                      className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-border-subtle bg-surface-solid text-fg-muted shadow-sm transition-colors hover:bg-surface-hover hover:text-fg-primary"
+                      title="移除图片"
+                    >
+                      <AppIcon name="close" size={12} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            {imageCapabilityWarningKind && (
+              <div
+                data-agent-image-capability-warning={imageCapabilityWarningKind}
+                role="status"
+                className={`flex items-center gap-2 rounded-lg border border-warning/25 bg-warning-tint/10 px-2 py-1.5 text-caption text-warning ${
+                  imageAttachments.length > 0 ? 'mt-2' : ''
+                }`}
+              >
+                <span className="min-w-0 flex-1 leading-4">
+                  {imageCapabilityWarningKind === 'pending'
+                    ? '当前模型不支持图像输入'
+                    : '当前模型无法读取上下文中的图片'}
+                </span>
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setLightboxIndex(idx)
-                  }}
-                  className="h-full w-full cursor-zoom-in overflow-hidden rounded-lg border border-border-subtle bg-surface-subtle"
-                  title="点击查看大图"
+                  onClick={() => openModelPicker('图像输入')}
+                  className="shrink-0 rounded px-1 font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warning/30"
                 >
-                  <img
-                    src={img.dataUrl}
-                    alt=""
-                    draggable={false}
-                    className="h-full w-full object-cover"
-                  />
+                  换模型
                 </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    removeImageAttachment(idx)
-                  }}
-                  className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-border-subtle bg-surface-solid text-fg-muted shadow-sm transition-colors hover:bg-surface-hover hover:text-fg-primary"
-                  title="移除图片"
-                >
-                  <AppIcon name="close" size={12} />
-                </button>
-              </span>
-            ))}
+              </div>
+            )}
           </div>
         )}
 
         {/* Text Input Area：contenteditable 内联 chip 编辑器 */}
-        <div className={`px-3.5 pb-1 ${imageAttachments.length > 0 ? 'pt-2.5' : 'pt-3'}`}>
+        <div className={`px-3.5 pb-1 ${hasImageCapabilityNotice ? 'pt-2.5' : 'pt-3'}`}>
           <AgentComposerEditor
             ref={editorRef}
             value={composerInput}
@@ -671,8 +739,12 @@ export function AgentComposer(): JSX.Element {
               !isWorkspaceReady
                 ? '请先在工作台打开一个文件夹以启用 Agent'
                 : isRunning
-                ? '补充要求，可粘贴图片，Enter 排队执行，Shift+Enter 换行'
-                : '和 Agent 一起工作（Enter 发送，可粘贴图片，@ 引用文件）...'
+                ? supportsConfirmedImageInput
+                  ? '补充要求，可粘贴图片，Enter 排队执行，Shift+Enter 换行'
+                  : '补充要求，Enter 排队执行，Shift+Enter 换行'
+                : supportsConfirmedImageInput
+                  ? '和 Agent 一起工作（Enter 发送，可粘贴图片，@ 引用文件）...'
+                  : '和 Agent 一起工作（Enter 发送，@ 引用文件）...'
             }
           />
         </div>
@@ -792,7 +864,10 @@ export function AgentComposer(): JSX.Element {
             <div className="relative inline-flex items-center min-w-0">
               <button
                 type="button"
-                onClick={() => setModelPickerOpen((prev) => !prev)}
+                onClick={() => {
+                  if (modelPickerOpen) setModelPickerOpen(false)
+                  else openModelPicker()
+                }}
                 className={`flex items-center gap-1.5 text-fg-primary hover:bg-surface-hover text-label px-2 py-1 rounded-lg disabled:opacity-50 transition-colors min-w-0 ${
                   modelPickerOpen ? 'bg-surface-hover' : ''
                 }`}
@@ -832,7 +907,11 @@ export function AgentComposer(): JSX.Element {
                 align="right"
                 className="w-80 max-w-[calc(100vw-48px)]"
               >
-                <AgentModelPicker onClose={handleCloseModelPicker} />
+                <AgentModelPicker
+                  key={modelPickerInitialQuery}
+                  initialQuery={modelPickerInitialQuery}
+                  onClose={handleCloseModelPicker}
+                />
               </AgentPopover>
             </div>
 
@@ -844,6 +923,10 @@ export function AgentComposer(): JSX.Element {
               <button
                 type="button"
                 onClick={() => {
+                  if (pendingImagesBlocked) {
+                    openModelPicker('图像输入')
+                    return
+                  }
                   if (hasComposerDraft) {
                     if (hasActiveModel) handleSendClick()
                     else requestOpenModelPicker()
@@ -851,9 +934,16 @@ export function AgentComposer(): JSX.Element {
                     void abort()
                   }
                 }}
-                className="w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm shrink-0 bg-primary-fill hover:opacity-90 text-on-fill"
+                disabled={pendingImagesBlocked}
+                className={`w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm shrink-0 ${
+                  pendingImagesBlocked
+                    ? 'bg-surface-active text-fg-subtle cursor-not-allowed'
+                    : 'bg-primary-fill hover:opacity-90 text-on-fill'
+                }`}
                 title={
-                  hasComposerDraft
+                  pendingImagesBlocked
+                    ? '当前模型不支持图像输入'
+                    : hasComposerDraft
                     ? hasActiveModel
                       ? '发送并介入当前任务'
                       : '请先选择模型'
@@ -887,15 +977,21 @@ export function AgentComposer(): JSX.Element {
               <button
                 type="button"
                 onClick={handleSendClick}
-                disabled={!isWorkspaceReady || !hasComposerDraft}
+                disabled={!isWorkspaceReady || !hasComposerDraft || pendingImagesBlocked}
                 className={`w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm shrink-0 ${
-                  !isWorkspaceReady || !hasComposerDraft
+                  !isWorkspaceReady || !hasComposerDraft || pendingImagesBlocked
                     ? 'bg-surface-active text-fg-subtle cursor-not-allowed'
                     : hasActiveModel
                       ? 'bg-primary-fill hover:opacity-90 text-on-fill'
                       : 'bg-surface-active text-fg-muted hover:bg-surface-active'
                 }`}
-                title={hasActiveModel ? '发送消息' : '请先选择模型'}
+                title={
+                  pendingImagesBlocked
+                    ? '当前模型不支持图像输入'
+                    : hasActiveModel
+                      ? '发送消息'
+                      : '请先选择模型'
+                }
               >
                 <AppIcon name="arrow_upward" size={16} />
               </button>

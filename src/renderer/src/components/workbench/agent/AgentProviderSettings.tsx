@@ -10,6 +10,8 @@ import {
 import { AppIcon } from '../../icons/AppIcon'
 import { Button, WORKBENCH_INPUT_CLASS } from '../../ui/FormControls'
 import { AgentAuthDialog } from './AgentAuthDialog'
+import { AgentModelImageInputIcon } from './AgentModelCapabilities'
+import { getAgentModelCapabilitySearchText } from './agentModelCapabilityUtils'
 import { AgentGatewayEditorModal } from './AgentGatewayEditorModal'
 import {
   ConnectivitySummaryBar,
@@ -242,7 +244,10 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
       let models = providerHit
         ? provider.models
         : provider.models.filter(
-            (model) => model.name.toLowerCase().includes(q) || model.id.toLowerCase().includes(q)
+            (model) =>
+              model.name.toLowerCase().includes(q) ||
+              model.id.toLowerCase().includes(q) ||
+              getAgentModelCapabilitySearchText(model).includes(q)
           )
       if (connectivityFilter !== 'all') {
         models = models.filter(
@@ -597,7 +602,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                             <AppIcon name="edit" size={12} className="shrink-0 opacity-70" />
                           </button>
                           {hasCustomBaseOverride && !isCustom && (
-                            <span className="rounded bg-warning/10 px-1 py-0.5 text-tiny text-warning">
+                            <span className="rounded bg-warning-tint/10 px-1 py-0.5 text-tiny text-warning">
                               自定义端点
                             </span>
                           )}
@@ -958,11 +963,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                               {thinkingText}
                             </span>
                           )}
-                          {model.input.includes('image') && (
-                            <span className="shrink-0 rounded bg-surface-hover px-1.5 py-0.5 text-tiny text-fg-muted">
-                              图像
-                            </span>
-                          )}
+                          <AgentModelImageInputIcon model={model} />
                           <div className="ml-auto flex shrink-0 items-center gap-1.5">
                             <ModelConnectivityStatusBadge
                               result={connResult}
@@ -1111,7 +1112,7 @@ export function AgentProviderToolbar({ state }: { state: AgentProviderSettingsSt
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="搜索供应商或模型"
+          placeholder="搜索供应商、模型或能力"
           className={`w-full pl-9 pr-8 ${INPUT_CLASS}`}
         />
         {query && (
