@@ -2,6 +2,12 @@
 
 ## 2026-12-18
 
+### 19:05 | Codex
+
+- done: 重新构建 Windows NSIS 安装包并覆盖 dist/MultiDeck.Setup.1.3.9.exe，旧包备份为 .baseline.exe
+- context: lint、node/web 定向 tsc、themeTokens 单测与 pnpm run build:win:nsis 均通过；新包 148,547,538 字节，SHA256 F0C937DE7752A0D28FC6B35B95F9D08521A0155B3E7D8F07D157E4C541C0913F，与 latest.yml 的 size/sha512 一致，NotSigned
+- unresolved: 新包仅完成构建校验，尚未执行安装与运行验收
+
 ### 19:02 | Codex
 
 - done: 按主题拆分提交本轮改动：警告前景与浅底拆分 token、模型图像输入能力标记与拦截、Muse 网页 AI 平台接入、终端 OpenCode 启动器
