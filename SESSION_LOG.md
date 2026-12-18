@@ -2,6 +2,24 @@
 
 ## 2026-12-18
 
+### 16:36 | Codex
+
+- done: 提交 Agent 会话资产治理代码及其记忆记录，并基于 HEAD 重建 Windows NSIS 安装包
+- context: 本地提交 0c92fce4（会话资产与图片引用）和 57c9862c（记忆日志）；lint 与 tsconfig.node 定向类型检查通过；pnpm run build:win:nsis 退出码 0。产物 dist/MultiDeck.Setup.1.3.9.exe，148547537 字节，SHA256 01ef8121b81510e17c0a2491ed687c1dec651677222a9e841a852ade425276ea，Authenticode NotSigned；latest.yml 的 sha512/size 与产物一致。仅本地提交，未推送、未上传、未安装运行。
+- added:
+  - `patches/@earendil-works__pi-coding-agent@1.6.0.patch`
+  - `src/main/services/AgentSessionAssets.ts`
+- modified:
+  - `package.json`
+  - `pnpm-lock.yaml`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/browserUse/browserUseTools.ts`
+  - `src/main/services/browserUse/index.ts`
+  - `src/main/services/webFetchTool.ts`
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+  - `SESSION_LOG.md`
+
 ### 16:23 | Codex
 
 - done: 补充验证图片外置对真实存量会话的兼容性。解析开发版与安装版全部 104 个 Legacy JSONL 副本，并在 Windows 隔离实例抽取 5 个真实会话完成恢复、比对历史图字节、使用本机测试模型续聊以及落盘新回复。
