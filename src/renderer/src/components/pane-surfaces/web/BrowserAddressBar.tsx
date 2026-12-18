@@ -203,7 +203,7 @@ function BrowserAddressBarInner({
 
   return (
     <>
-      <div className="h-9 px-2.5 bg-surface-solid border-b border-border-subtle flex items-center gap-1.5 shrink-0">
+      <div className="py-2 px-2.5 bg-surface-browser-toolbar border-b border-border-subtle flex items-center gap-1.5 shrink-0">
         <button
           type="button"
           onClick={() => {

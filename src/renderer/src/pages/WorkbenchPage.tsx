@@ -444,7 +444,7 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
         {/* 中栏：编辑器区（侧栏折叠时对应角贴齐窗口边缘，不再圆角）。
             relative 定位是编辑区网页标签宿主的 absolute 覆层锚点（WorkbenchWebTabsHost） */}
         <div
-          className={`relative flex-1 h-full overflow-hidden flex flex-col bg-surface-solid border-l border-t border-r border-border-subtle ${isLeftCollapsed ? '' : 'rounded-tl-xl'} ${sidebarVisible ? 'rounded-tr-xl' : ''}`}
+          className={`relative flex-1 h-full overflow-hidden flex flex-col bg-surface-solid ${isLeftCollapsed ? '' : 'rounded-tl-xl'} ${sidebarVisible ? 'rounded-tr-xl' : ''}`}
           style={{ minWidth: WORKBENCH_MIN_EDITOR_WIDTH }}
         >
           <WorkbenchEditor isActive={isActive} />
@@ -472,7 +472,7 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
         {/* 右栏：主/副侧边栏容器（单容器 CSS 排序——面板实例池在宿主内绝对定位，
             整体收起时 display:none 保活，副栏折叠态容器缩为 主栏+dock） */}
         <div
-          className="h-full shrink-0 overflow-hidden rounded-tl-xl bg-surface-solid border-t border-border-subtle relative"
+          className="h-full shrink-0 overflow-hidden rounded-tl-xl bg-surface-solid relative"
           style={{
             width: sidebarVisible ? `${layout.effectiveRightWidth}px` : 0,
             maxWidth: sidebarVisible

@@ -660,7 +660,7 @@ function WebTabStripInner({
         style={{ minWidth: '88px', maxWidth: '176px' }}
         className={`group relative h-[28px] shrink-0 flex items-center gap-1.5 px-2 cursor-pointer text-label transition-all duration-150 select-none ${
           isActive
-            ? 'bg-surface-solid text-fg-primary font-medium rounded-t-md'
+            ? 'bg-surface-browser-toolbar text-fg-primary font-medium rounded-t-md'
             : 'text-fg-muted rounded-md hover:bg-surface-hover hover:text-fg-secondary'
         }`}
       >
