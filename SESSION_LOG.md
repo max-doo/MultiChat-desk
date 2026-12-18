@@ -2,6 +2,136 @@
 
 ## 2026-12-18
 
+### 19:02 | Codex
+
+- done: 按主题拆分提交本轮改动：警告前景与浅底拆分 token、模型图像输入能力标记与拦截、Muse 网页 AI 平台接入、终端 OpenCode 启动器
+- added:
+  - `src/renderer/src/components/workbench/agent/AgentModelCapabilities.tsx`
+  - `src/renderer/src/components/workbench/agent/agentModelCapabilityUtils.ts`
+  - `src/renderer/src/assets/agents/opencode.svg`
+  - `src/renderer/src/assets/logos/muse.png`
+  - `docs/prototypes/agent-model-capability.html`
+- modified:
+  - `src/renderer/src/styles/themeTokens.css`
+  - `src/renderer/src/styles/themeTokens.test.ts`
+  - `tailwind.config.js`
+  - `DESIGN.md`
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+  - `src/renderer/src/components/workbench/agent/AgentModelCapabilities.tsx`
+  - `src/renderer/src/components/workbench/agent/agentModelCapabilityUtils.ts`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentModelPicker.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentProviderSettings.tsx`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/shared/config/selectors.ts`
+  - `src/shared/utils/conversationUrl.ts`
+  - `src/shared/utils/webviewScripts.ts`
+  - `src/renderer/src/store/appStore.ts`
+  - `src/main/services/webAiTools.ts`
+  - `src/renderer/src/components/pane-surfaces/terminal/TerminalPaneContent.tsx`
+  - `src/renderer/src/assets/agents/index.ts`
+  - `docs/DOCS_INDEX.md`
+- lesson(promoted): AgentProviderSettings.tsx 同时含模型能力与警告色改动，按文件暂存会把无关改动带进提交；跨主题的共享文件要按 hunk 拆或整体归入主改动那一组
+
+### 18:33 | Codex
+
+- done: 把浅色警告色从棕色 #92400E 改为琥珀 #AE5009，并把警告浅底拆成独立的 warning-tint token（amber-500 低透明度），避免前景为兼做底色被压成棕色
+- decision: 警告前景与浅底必须分开取值：同一个 token 兼做文字与底色时，测试要求文字叠自身透明度底仍达 4.5:1，前景只能被压成棕色；拆出 warning-tint 后前景可提到真琥珀
+- modified:
+  - `src/renderer/src/styles/themeTokens.css`
+  - `tailwind.config.js`
+  - `src/renderer/src/styles/themeTokens.test.ts`
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+  - `src/renderer/src/components/workbench/markdown/annotations/annotations.css`
+  - `src/renderer/src/components/workbench/markdown/diff/diffProjection.css`
+  - `src/renderer/src/components/workbench/docx-edit/WorkbenchDocxDocument.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentMcpSettings.tsx`
+  - `DESIGN.md`
+- lesson(promoted): 把状态色同时当文字色和底色来源，会把文字可读性约束反向施加到色相上；拆分 tint token 比调单一色值更有效
+
+### 18:30 | Codex
+
+- done: 收敛 Agent 模型能力标记：移除图像输出/图像模型图标与相关目录元数据，仅保留灰色、无底色、无箭头的图像输入图标；模型选择器去掉选中勾选，供应商设置页与高保真原型同步。
+- context: 本机 Magpie /v1/models 只返回对话/Agent 模型，图像生成模型位于独立 Images 链路；完整构建与原型截图已复核。
+- decision: Agent 主模型只标记是否能读取图片；图像生成继续由独立 image_gen 工具承担，不作为可选 Agent 主模型。
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentModelCapabilities.tsx`
+  - `src/renderer/src/components/workbench/agent/agentModelCapabilityUtils.ts`
+  - `src/renderer/src/components/workbench/agent/AgentModelPicker.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentProviderSettings.tsx`
+  - `docs/prototypes/agent-model-capability.html`
+  - `docs/DOCS_INDEX.md`
+
+### 18:15 | Codex
+
+- done: 在网页 AI 面板接入 Muse 的消息注入与统一发送、最新回复采集、旁聊追问和图片下载，默认列表紧跟 Grok
+- context: 侧边浏览器已登录实测普通文本、原会话继续发送、生成图片并触发原生下载，也重载验证了 /thread/new。隔离 MultiDeck 实例使用实测 DOM 结构的本地测试页验证多行草稿、统一发送、生成中进度过滤、一字回复、Markdown、原会话地址、PNG 原生落盘、旧轮图片隔离和新对话重置。验证了默认顺序及旧配置插入顺序。
+- decision: 用空白旁聊作为新对话入口。按最新用户消息划定回复与图片范围。合并缺失的默认平台选择器以保留已保存的自定义设置。升级时首次插入 Muse 到 Grok 后面，保留其他平台的相对顺序。
+- added:
+  - `src/renderer/src/assets/logos/muse.png`
+- modified:
+  - `src/renderer/src/store/appStore.ts`
+  - `src/shared/config/selectors.ts`
+  - `src/shared/utils/conversationUrl.ts`
+  - `src/shared/utils/webviewScripts.ts`
+  - `src/main/services/webAiTools.ts`
+- unresolved: 真实账户登录态已在侧边浏览器验证，隔离 Electron 实例尚未登录真实 Muse 账户，已登录 Webview 的端到端链路待产品内复验。
+
+### 17:57 | Codex
+
+- done: 为 Agent 模型目录与选择器接入图像输入、图像输出和仅文本能力图标，并完成纯文本模型贴图时的保留附件、禁用发送、提示卡片与一键筛选换模型交互
+- context: pnpm run lint、node/web 定向 tsc 与 pnpm run build 均通过；隔离开发实例通过 CDP 验证模型选择器与供应商设置能力图标、能力搜索、纯文本模型粘贴图片拦截、换到视觉模型后自动恢复，以及历史图片的非阻塞提示；未向真实模型供应商发送请求
+- decision: 图像输出只采用显式目录声明，缺失保持未知；待发送图片被纯文本模型拦截时保留附件并引导换模型，上下文已有图片只提示影响而不阻止继续文本对话
+- added:
+  - `src/renderer/src/components/workbench/agent/AgentModelCapabilities.tsx`
+  - `src/renderer/src/components/workbench/agent/agentModelCapabilityUtils.ts`
+- modified:
+  - `src/shared/types/agentRuntime.ts`
+  - `src/main/services/customGatewayProvider.ts`
+  - `src/main/services/modelCatalogEnricher.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/agent/AgentModelPicker.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentProviderSettings.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+
+### 17:41 | Codex
+
+- done: 将不支持图像输入的单行提示改为带背景和描边的卡片
+- modified:
+  - `docs/prototypes/agent-model-capability.html`
+
+### 17:12 | Codex
+
+- done: 将模型能力原型改为纯图标表达，并简化不支持图像输入时的提示
+- modified:
+  - `docs/prototypes/agent-model-capability.html`
+  - `docs/DOCS_INDEX.md`
+
+### 17:05 | Codex
+
+- done: 为 Agent 模型能力与图片输入制作高保真交互原型：模型选择器/供应商设置的能力徽标、纯文本模型贴图后的暂存与拦截发送、切换视觉模型后的自动恢复
+- decision: 原型采用“保留附件 + 禁用发送 + 就地提示 + 一键换模型”的软拦截方案，不丢用户粘贴内容
+- added:
+  - `docs/prototypes/agent-model-capability.html`
+- modified:
+  - `docs/DOCS_INDEX.md`
+- lesson: 高保真原型可直接复用 themeTokens.css 的明暗变量与真实组件文案；截图验证用 Chrome headless 配合 hash 预设状态
+
+### 16:55 | Codex
+
+- done: 在终端的一键启动 Agent 选项中新增 OpenCode，复用通用命令探测链路并接入官方品牌图标
+- context: 终端菜单自动以 opencode 探测安装状态并生成启动标签；lint、渲染侧类型检查与完整构建均通过，未做桌面界面点击验收
+- decision: 沿用 AGENT_LAUNCHERS 与 AgentBrandIcon 现有扩展点，不改主进程和 IPC
+- added:
+  - `src/renderer/src/assets/agents/opencode.svg`
+- modified:
+  - `src/renderer/src/components/pane-surfaces/terminal/TerminalPaneContent.tsx`
+  - `src/renderer/src/assets/agents/index.ts`
+
 ### 16:36 | Codex
 
 - done: 提交 Agent 会话资产治理代码及其记忆记录，并基于 HEAD 重建 Windows NSIS 安装包

@@ -558,6 +558,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **`glass-panel` 描边是白色高光，明暗观感一致性要调 token 而不是加 `dark:` 分支**（2026-12-18 实证）：浅色 `rgba(255,255,255,0.8)` 叠在白底卡片上色差只有 2.4，肉眼等同无描边；深色 `rgba(214,228,255,0.08)` 叠在 `rgba(26,30,39,0.78)` 卡片上色差却有 17.5，于是设置页卡片在深色下凭空多出一圈可见发丝线。判断某处「深浅不一致」时，先把描边与填充分别按 alpha 合成到底色上算色差，再决定改哪个变量；深色描边压到 `0.025` 即与浅色观感对齐。同理，工作台文档模式中编辑区与主/副侧栏面板统一不画描边（`WorkbenchPage` 的右栏容器与编辑器容器只保留圆角与底色），不再逐边补 `border-*`。浏览器标签选中态用 `bg-surface-browser-toolbar` 与下方地址栏同色，地址栏容器用 `py-2` 留白、输入 pill 保持 `rounded-full`。
 
+- **状态色兼做文字色与底色会把可读性约束反推到色相上**（2026-12-18 实证）：浅色警告曾用单一 `--color-warning-rgb: 146 64 14`（amber-800，色相 23°）同时供 `text-warning` 与 `bg-warning/10` 使用，主题测试又要求文字叠自身 10% 透明度底仍达 4.5:1，结果前景被压成咖啡色，用户直接判定「不像警告色」。只调单一色值无解：沿琥珀色相找到的最亮合规值是 `#78561D`（色相 38°，饱和度掉到 76%），更偏橄榄褐。正确解法是把前景和浅底拆成两个 token——`--color-warning-rgb` 取 `#AE5009`（色相 26°，贴近用户认可的 Git `M` 徽标色相），新增 `--color-warning-tint-rgb` 取 amber-500 `245 158 11` 并暴露 `bg-warning-tint` 工具类，`bg-warning/<alpha>` 全部迁移到 `bg-warning-tint/<alpha>`。纯色语义（状态圆点 `bg-warning`、实心按钮 `bg-warning-fill`、描边 `border-warning`）仍走原 token，不要一起换。
+  暖色阅读画布必须单独覆盖：`#AE5009` 叠在 sepia、green 画布的 `surface-elevated` 上只有 4.03，两个画布块内各覆盖 `--color-warning-rgb: 162 74 8`（4.52 / 4.53）才过线；深色块 tint 直接取前景黄。改这类 token 后不要只信主题测试的通过结果，要把六种作用域（浅色应用、paper、sepia、green、深色应用、深色阅读）× 六种底色 × 四种透明度逐一复核最低值。
 - **`AppIcon` 块级化后要显式居中**：`AppIcon` 统一渲染为 SVG，赋予 `block` 类名后会脱离父级 inline 或 `text-center` 的影响，默认 `margin-left: 0` 靠左。空状态提示中要与居中文本对齐，必须配合 `mx-auto`，或把父容器设为 `flex flex-col items-center`。
 
 - **UI 组件尺寸向核心面板看齐**：组件尺寸应与 SettingsDrawer 等核心面板规范一致，避免局部页面为了紧凑过度使用 `text-xs` 或 `text-[10px]`，否则可读性和点击舒适度都会下降。
@@ -836,7 +838,7 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **本机直连 github.com:443 不通但 api.github.com 可达（2026-12 实证）**：DNS 解析正常但 TCP 连不上 github.com，`gh`（走 api.github.com）却工作正常——两者解析到不同 IP 段，封锁/路由按段生效。git smart-HTTP 推送必须经本地代理且用 `-c` 单次注入而不写仓库配置：`git -c http.proxy=http://127.0.0.1:7897 push`；`gh release upload` 大资产走 `HTTPS_PROXY` 环境变量，158MB 经家用代理约 15 分钟。先测 `Test-NetConnection github.com -Port 443` 与本地代理端口（7890/7897/10809）再决定链路，不要盲目重试。
 
-- **分组提交跨主题共享文件按 hunk 拆分（2026-12 实证）**：多个主题的改动落在同一文件时，可行路径是 node `execFileSync` 捕获 `git diff` 字节流（绝不经 PowerShell 管道——管道重编码会破坏 UTF-8 与换行，`Set-Content` 还会加 BOM），按 hunk header 声明的行数精确切分（不能依赖「下一个 @@」边界，hunk 内 context 行可能超限延续），按关键词过滤后用 `git apply --cached --recount` 部分暂存。关键姿势：先提交主题 A 的部分 hunk，再整体 `git add` 主题 B 的余量，第二份手工 patch 可完全省去；跨主题行（如同一 interface hunk 里两条声明）需手工剔除后 `--recount` 重算行数，应用前 `git apply --cached --check` 验证干净。
+- **分组提交跨主题共享文件按 hunk 拆分（2026-12 实证）**：多个主题的改动落在同一文件时，可行路径是 node `execFileSync` 捕获 `git diff` 字节流（绝不经 PowerShell 管道——管道重编码会破坏 UTF-8 与换行，`Set-Content` 还会加 BOM），按 hunk header 声明的行数精确切分（不能依赖「下一个 @@」边界，hunk 内 context 行可能超限延续），按关键词过滤后用 `git apply --cached --recount` 部分暂存。关键姿势：先提交主题 A 的部分 hunk，再整体 `git add` 主题 B 的余量，第二份手工 patch 可完全省去；跨主题行（如同一 interface hunk 里两条声明）需手工剔除后 `--recount` 重算行数，应用前 `git apply --cached --check` 验证干净。**共享文件的主次归属判据**：混合文件（如同时含模型能力与警告色改动的设置页组件）先判哪一类改动占主体，占主体的整份归入对应提交，另一类的少量行跟着走，不为此单独造 hunk；只有两侧改动体量相当才值得拆 hunk。整份 `git add` 共享文件后，用 `git diff -U0 --cached` 过滤新增行里的次要主题关键词做一次自查，发现串组立即 `git restore --staged` 重排。
 
 - **未跟踪大文件只提示、不自动处理**：用 `git status --porcelain=v2 -z --untracked-files=all` 后独立收集未跟踪路径并 `stat`，超过 50 MB 的记录到 `largeUntracked`；不要复用被 500 项上限截断的展示列表，否则大文件会漏报。主进程提交接口需用 `allowLargeFiles` 做兜底拒绝，避免只靠界面确认被绕过。未跟踪文件不阻止拉取（与远程同名时 Git 会拒绝），只有已跟踪改动阻止同步；`blockingChangeCount` 要独立计数，不能从截断列表推导。忽略必须由用户在设置里选择，不自动写 `.gitignore`、不自动 `git add`；GitHub 50 MiB 警告、100 MiB 拒绝，GitLab 与 Azure DevOps 限制不同，应用侧不自动启用 LFS。
 
