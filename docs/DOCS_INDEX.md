@@ -89,6 +89,7 @@ docs/
 - [workbench/workbench-markdown-source-fidelity-fix.md](workbench/workbench-markdown-source-fidelity-fix.md) — Markdown 源码保真修复
 - [workbench/workbench-git-gutter-design.md](workbench/workbench-git-gutter-design.md) / [workbench/workbench-git-sync.md](workbench/workbench-git-sync.md) — Git 变更标记与版本同步策略
 - [workbench/workbench-mindmap-file-binding-design.md](workbench/workbench-mindmap-file-binding-design.md) — 导图文件化与绑定
+- [无限画布开发实施计划](workbench/infinite-canvas-implementation-plan.md) — [V2 交互原型](prototypes/infinite-canvas-v2.html) 的节点操作、代码复用、文件存储、API 与网页 AI 调用、分期验收。
 - [workbench/workbench-html-visual-edit-plan.md](workbench/workbench-html-visual-edit-plan.md) — HTML 可视化编辑
 - [workbench/workbench-office-preview-plan.md](workbench/workbench-office-preview-plan.md) — Office 预览
 - [workbench/workbench-office-editing-plan.md](workbench/workbench-office-editing-plan.md) — Office 预览与划词 AI（已落地；编辑调研附录为历史存档，现行编辑方案见 impl-plan）
@@ -131,6 +132,9 @@ docs/
 ### prototypes/ / design/ — UI 原型
 
 交互与视觉原型 HTML 及验收截图，按文件名对应到设计稿。`design/` 包含设置页原型和桌面应用设计方案。
+
+- [工作台无限画布 V2](prototypes/infinite-canvas-v2.html) — 从节点拖线创建 AI 文字或生图节点，在节点内切换 API 与网页 AI，编辑引用和指令，体验停止、重试、继续生成和版本切换。AI 操作为本地模拟。
+- [工作台无限画布 V1](prototypes/infinite-canvas.html) — 拖入文档和图片，选择 AI 观点生成导图，查看、导入和导出 `.canvas` JSON。AI 操作为本地模拟。
 
 ### research/ — 调研报告
 
