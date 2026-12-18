@@ -2,6 +2,42 @@
 
 ## 2026-12-18
 
+### 16:23 | Codex
+
+- done: 补充验证图片外置对真实存量会话的兼容性。解析开发版与安装版全部 104 个 Legacy JSONL 副本，并在 Windows 隔离实例抽取 5 个真实会话完成恢复、比对历史图字节、使用本机测试模型续聊以及落盘新回复。
+- context: 5 个样本覆盖开发版纯文本、用户图片、工具图片，以及安装版纯文本、工具图片。所有测试均使用隔离副本和 localhost 测试模型，原会话保持原路径与内容。
+- modified:
+  - `scratch/agent-assets-desktop/image-probe.mjs`
+
+### 16:17 | Codex
+
+- done: 完成 Agent 会话图片治理第二阶段。新会话及派生会话按内容保存一份图片，JSONL 写入附件引用，恢复时还原 pi 图片块，兼容旧版内嵌图片会话。
+- context: 主进程 TypeScript、全仓 lint、生产构建、两阶段定向探针均通过。Windows 隔离实例实际发送图片、捕获 Chromium 截图并重启，验证新旧历史的渲染层图片数据和续聊请求；重复附件复用原文件。
+- decision: 在当前 pi 1.6.0 的 JSONL 读写边界加可选编解码器。新浏览器截图在 pi 归一化后保存，模型与界面收到完整图片。已存在的会话沿用原格式。
+- added:
+  - `patches/@earendil-works__pi-coding-agent@1.6.0.patch`
+- modified:
+  - `package.json`
+  - `pnpm-lock.yaml`
+  - `src/main/services/AgentSessionAssets.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/browserUse/browserUseTools.ts`
+  - `src/main/services/browserUse/index.ts`
+- lesson(promoted): 图片附件外置应发生在会话持久化边界，内存中保留 pi 图片块。截图应在模型尺寸归一化后只保存一次，恢复历史时必须在会话树和模型上下文构建前还原图片。
+
+### 16:01 | Codex
+
+- done: 落实 Agent 工具资产治理第一阶段，将浏览器截图和 Web Fetch 全文按会话落盘，记录结构化相对引用，并接入分支复制、会话删除和写入暂存清理。
+- context: 主进程 TypeScript、全仓 lint、生产构建和定向夹具通过。Windows 隔离开发实例验证真实 Chromium JPEG、会话恢复、分支和删除。真实 Web Fetch 触发现有 SSRF 防护，因为本机 DNS 给公开域名返回保留地址。全文成功落盘和失败回退通过夹具验证。
+- decision: 现有 pi 图片消息与旧会话格式继续兼容。分支只复制所选历史引用的附件并更新其本机路径。自动过期清理限于本功能创建且超过 24 小时的未提交暂存文件。
+- added:
+  - `src/main/services/AgentSessionAssets.ts`
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/browserUse/browserUseTools.ts`
+  - `src/main/services/webFetchTool.ts`
+- lesson(promoted): 会话附件的相对引用应以会话目录为根。派生会话只复制选中分支实际引用的附件，并同步重定向历史中的受托管绝对路径。临时写入放在备份范围以外，失败或过期时仅回收本机制生成的暂存文件。
+
 ### 13:00 | Codex
 
 - done: 提交当前工作区修改：无限画布原型与实施计划、开发刷新快捷键、选区发送到 Agent、主题配色与浏览器工具栏视觉调整；并重建 Windows NSIS 安装包
