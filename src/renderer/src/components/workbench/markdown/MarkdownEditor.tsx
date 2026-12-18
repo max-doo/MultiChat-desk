@@ -73,6 +73,7 @@ import {
 import { useAnnotationStore } from '../../../store/annotationStore'
 import { WORKBENCH_AI_SELECTION_ACTIONS } from '../WorkbenchSelectionMenu'
 import { freeCompanionHost } from '../../free-workbench/companion/freeCompanionHost'
+import { sendSelectionToWorkbenchAgent } from '../agentSelection'
 import type { CompanionMode } from '../shared/companion'
 import type { WorkbenchAiAction } from '../../../store/workbenchStore'
 import { useAppearanceStore } from '../../../store/appearanceStore'
@@ -429,7 +430,8 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter, findOpe
           state.routeKbPanel('mindmap')
           return
         }
-        state.askAi(text, action as WorkbenchAiAction)
+        if (action === 'send_to_agent') sendSelectionToWorkbenchAgent(text)
+        else state.askAi(text, action as WorkbenchAiAction)
       },
       // 自由工作台伴读注入接线（与选区右键菜单同一契约：只注入输入框/草稿，绝不自动发送）。
       // 目标选择内嵌块菜单二级菜单——≥2 目标时 hover AI 行展开；单/零目标点击直接执行
@@ -439,12 +441,19 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter, findOpe
         ? {
             getTargets: () => freeCompanionHost.getTargets(),
             resolveAction: (action, text) => {
+              if (action === 'send_to_agent') return freeCompanionHost.sendToAgent(text).success
               const mode = companionModeOf(action)
               const targets = freeCompanionHost.getTargets()
               if (targets.length >= 2) return false
               return freeCompanionHost.runQuickAction(text, mode) !== 'ambiguous'
             },
             injectTo: (paneId, action, text) => {
+              if (action === 'send_to_agent') {
+                void freeCompanionHost.injectIntoPane(paneId, text, 'raw').then((result) => {
+                  if (!result.success) console.warn('[block-menu-ai] Agent 注入失败:', result.error)
+                })
+                return
+              }
               void freeCompanionHost.injectIntoPane(paneId, text, companionModeOf(action)).then((result) => {
                 if (!result.success) console.warn('[block-menu-ai] 注入失败:', result.error)
               })

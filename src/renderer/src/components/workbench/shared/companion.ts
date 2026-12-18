@@ -43,6 +43,10 @@ export interface CompanionHost {
   useTargets: () => CompanionTarget[]
   /** 注入到指定 AI / Agent 面板输入框并聚焦（绝不自动发送） */
   injectIntoPane: (paneId: string, text: string, mode?: CompanionMode) => Promise<CompanionInjectResult>
+  /** 当前聚焦 Agent 或唯一 Agent；多目标且没有聚焦 Agent 时返回 null */
+  getPreferredAgentTargetId: () => string | null
+  /** 发送到现有 Agent；没有 Agent 时创建 Agent 并注入草稿 */
+  sendToAgent: (text: string) => CompanionInjectResult
   /** 填入底部统一发送栏：自动展开折叠/关闭态并高亮边框，草稿追加不覆盖 */
   injectIntoUnifiedBar: (text: string, mode?: CompanionMode) => void
   /** 面板短暂高亮闪烁（约 1s） */

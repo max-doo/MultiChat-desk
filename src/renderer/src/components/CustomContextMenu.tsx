@@ -15,7 +15,7 @@ import { formatCompanionQuote } from './workbench/shared/companion'
 import { freeCompanionHost } from './free-workbench/companion/freeCompanionHost'
 import { AppIcon } from './icons/AppIcon'
 import { requestAskWebview, requestSendImageToAi } from './workbench/workbenchAiEvents'
-import { kbAgentKeyOfPanel } from './workbench/kbPanelKeys'
+import { sendSelectionToWorkbenchAgent } from './workbench/agentSelection'
 import {
   copyHtmlImageToClipboard,
   copyImageElementToClipboard
@@ -108,6 +108,13 @@ function appendWorkbenchAiItems(
 ): void {
   const askAi = useWorkbenchStore.getState().askAi
   items.push(
+    {
+      key: 'send_to_agent',
+      label: '发送到Agent',
+      icon: 'smart_toy',
+      color: 'text-primary',
+      action: () => sendSelectionToWorkbenchAgent(selectedText)
+    },
     {
       key: 'ask_ai',
       label: '向 AI 提问',
@@ -259,29 +266,16 @@ export default function CustomContextMenu(): JSX.Element | null {
       // 渲染层注入而非主进程条目——路由/草稿/聚焦全部是渲染层 store 语义，
       // 且其他产品模式（快捷窗口/任务/辩论）没有 Agent 面板不该出现该入口。
       const selectionPayload = data.selectionText?.trim()
-      if (selectionPayload && useAppStore.getState().productMode === 'workbench') {
+      const alreadyHasAgentAction = items.some(
+        (entry) => 'key' in entry && (entry.key === 'send_to_agent' || entry.key === 'agent_append')
+      )
+      if (selectionPayload && useAppStore.getState().productMode === 'workbench' && !alreadyHasAgentAction) {
         const agentItem: ExtendedMenuItem = {
           key: 'agent_append',
-          label: '发送到 Agent',
+          label: '发送到Agent',
           icon: 'smart_toy',
           action: () => {
-            const workbench = useWorkbenchStore.getState()
-            const panelId = workbench.routeKbPanel('agent')
-            if (!panelId) return
-            const panel = useWorkbenchStore.getState().kbPanels[panelId]
-            if (!panel) return
-            // 引号包装与自由伴读注入同一格式，标识这是引用内容而非用户指令
-            getAgentSessionStore(kbAgentKeyOfPanel(panel) as AgentInstanceKey)
-              .getState()
-              .appendPromptText(formatCompanionQuote(selectionPayload))
-            window.requestAnimationFrame(() => {
-              const host = document.querySelector(`[data-kb-panel="${panelId}"]`)
-              const textarea = host?.querySelector('textarea')
-              if (textarea instanceof HTMLTextAreaElement) {
-                textarea.focus()
-                textarea.setSelectionRange(textarea.value.length, textarea.value.length)
-              }
-            })
+            sendSelectionToWorkbenchAgent(selectionPayload)
           }
         }
         const askIndex = items.findIndex((entry) => 'key' in entry && entry.key === 'sidebar_ask')

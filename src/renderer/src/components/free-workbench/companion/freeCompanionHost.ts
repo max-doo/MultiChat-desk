@@ -120,6 +120,76 @@ export async function injectIntoPane(
   return { success: true }
 }
 
+/** 创建 Agent 面板并注入引用草稿；优先复用空槽位，满载时不替换现有面板。 */
+export function addAgentPaneAndInject(text: string): CompanionInjectResult {
+  const cleanText = text.trim()
+  if (!cleanText) return { success: false, error: '没有可发送的选中内容' }
+
+  const initial = useFreeWorkbenchStore.getState()
+  const ordered = selectOrderedPanes(initial)
+  const emptyPane = ordered.find((pane) => pane.type === 'empty')
+  let paneId: string | null = null
+
+  if (emptyPane) {
+    initial.initPaneType(emptyPane.id, 'agent')
+    initial.setFocusedPane(emptyPane.id)
+    paneId = emptyPane.id
+  } else if (ordered.length < FREE_MAX_PANES) {
+    const previousIds = new Set(ordered.map((pane) => pane.id))
+    initial.addPane('agent')
+    const created = selectOrderedPanes(useFreeWorkbenchStore.getState()).find(
+      (pane) => !previousIds.has(pane.id) && pane.type === 'agent'
+    )
+    paneId = created?.id ?? null
+  }
+
+  if (!paneId) return { success: false, error: '布局已满，无法新建 Agent 面板' }
+  const pane = useFreeWorkbenchStore.getState().panes[paneId]
+  if (!pane || pane.type !== 'agent') return { success: false, error: 'Agent 面板创建失败' }
+
+  getAgentSessionStore(paneId).getState().appendPromptText(formatCompanionQuote(cleanText))
+  flashTargetPane(paneId)
+
+  const focusComposer = (attempt: number): void => {
+    window.requestAnimationFrame(() => {
+      const host = document.querySelector(`[data-free-pane="${paneId}"]`)
+      const textarea = host?.querySelector('textarea')
+      if (textarea instanceof HTMLTextAreaElement) {
+        textarea.focus()
+        textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+      } else if (attempt < 8) {
+        window.setTimeout(() => focusComposer(attempt + 1), 50)
+      }
+    })
+  }
+  focusComposer(0)
+  return { success: true }
+}
+
+/** 优先使用当前聚焦的 Agent，否则使用布局中的第一个 Agent。 */
+export function sendToAgent(text: string): CompanionInjectResult {
+  const state = useFreeWorkbenchStore.getState()
+  const targets = collectCompanionTargets(state.panes).filter((target) => target.kind === 'agent')
+  const targetId = getPreferredAgentTargetId()
+  if (targets.length > 1 && !targetId) {
+    return { success: false, error: '请选择一个 Agent 面板' }
+  }
+  const target = targets.find((item) => item.paneId === targetId)
+  if (target) {
+    void injectIntoPane(target.paneId, text, 'raw')
+    return { success: true }
+  }
+  return addAgentPaneAndInject(text)
+}
+
+export function getPreferredAgentTargetId(): string | null {
+  const state = useFreeWorkbenchStore.getState()
+  const targets = collectCompanionTargets(state.panes).filter((target) => target.kind === 'agent')
+  const focused = targets.find((target) => target.paneId === state.activeFocusedPaneId)
+  if (focused) return focused.paneId
+  return targets.length === 1 ? targets[0].paneId : null
+}
+
 /** 填入底部统一发送栏：自动展开折叠/关闭态并高亮边框，草稿追加不覆盖 */
 export function injectIntoUnifiedBar(text: string, mode: CompanionMode = 'raw'): void {
   const payload = formatCompanionQuote(text, mode)
@@ -212,6 +282,8 @@ export const freeCompanionHost: CompanionHost = {
   getTargets: () => collectCompanionTargets(useFreeWorkbenchStore.getState().panes),
   useTargets: useCompanionTargets,
   injectIntoPane,
+  getPreferredAgentTargetId,
+  sendToAgent,
   injectIntoUnifiedBar,
   flashTargetPane,
   setHoveredPane: (paneId) => useFreeWorkbenchStore.getState().setHoveredPane(paneId),

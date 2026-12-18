@@ -5,13 +5,14 @@ import { AppIcon } from '../icons/AppIcon'
 import { readerScopeAttributes, useReaderCanvasScope } from './markdown/darkCanvasContext'
 
 export interface SelectionMenuActionItem {
-  action: WorkbenchAiAction | 'mindmap'
+  action: WorkbenchAiAction | 'mindmap' | 'send_to_agent'
   label: string
   icon: string
   color: string
 }
 
 export const WORKBENCH_AI_SELECTION_ACTIONS: SelectionMenuActionItem[] = [
+  { action: 'send_to_agent', label: '发送到Agent', icon: 'smart_toy', color: 'text-primary' },
   { action: 'ask', label: '向 AI 提问', icon: 'chat', color: 'text-primary' },
   { action: 'explain', label: '解释此内容', icon: 'psychology', color: 'text-accent-purple' },
   { action: 'polish', label: '语言润色', icon: 'auto_fix_high', color: 'text-success' },
@@ -23,7 +24,7 @@ interface WorkbenchSelectionMenuProps {
   x: number
   y: number
   items: SelectionMenuActionItem[]
-  onSelectAction: (action: WorkbenchAiAction | 'mindmap') => void
+  onSelectAction: (action: WorkbenchAiAction | 'mindmap' | 'send_to_agent') => void
   onCopy: () => void
   /** 复制 markdown 原文切片（仅 markdown 编辑器等有能力提取原文的入口提供） */
   onCopyMarkdown?: () => void

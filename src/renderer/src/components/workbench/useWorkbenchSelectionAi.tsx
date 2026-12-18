@@ -3,6 +3,7 @@ import type { ReactNode, RefObject } from 'react'
 import { useWorkbenchStore, type WorkbenchAiAction } from '../../store/workbenchStore'
 import { useFilePaneId } from '../../store/workbenchPaneContext'
 import { freeCompanionHost } from '../free-workbench/companion/freeCompanionHost'
+import { sendSelectionToWorkbenchAgent } from './agentSelection'
 import CompanionMenu from './shared/CompanionMenu'
 import WorkbenchSelectionMenu, {
   WORKBENCH_AI_SELECTION_ACTIONS,
@@ -210,10 +211,24 @@ export function useWorkbenchSelectionAi(options: UseWorkbenchSelectionAiOptions)
     window.getSelection()?.removeAllRanges()
   }, [])
 
-  const runAction = (capture: Capture, action: WorkbenchAiAction): void => {
+  const runAction = (capture: Capture, action: WorkbenchAiAction | 'send_to_agent'): void => {
     if (!capture.aiText) return
     if (filePaneId) {
+      if (action === 'send_to_agent') {
+        freeCompanionHost.sendToAgent(capture.aiText)
+        window.getSelection()?.removeAllRanges()
+        lastCaptureRef.current = null
+        setMenu(null)
+        return
+      }
       runFreeCompanionAction(capture, action)
+      return
+    }
+    if (action === 'send_to_agent') {
+      sendSelectionToWorkbenchAgent(capture.aiText)
+      window.getSelection()?.removeAllRanges()
+      lastCaptureRef.current = null
+      setMenu(null)
       return
     }
     askAi(capture.aiText, action)

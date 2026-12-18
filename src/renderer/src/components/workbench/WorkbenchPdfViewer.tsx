@@ -10,6 +10,7 @@ import WorkbenchSelectionMenu, { WORKBENCH_AI_SELECTION_ACTIONS } from './Workbe
 import CompanionMenu from './shared/CompanionMenu'
 import { freeCompanionHost } from '../free-workbench/companion/freeCompanionHost'
 import { useFilePaneId } from '../../store/workbenchPaneContext'
+import { sendSelectionToWorkbenchAgent } from './agentSelection'
 
 // worker 走 pdfjs 运行时资源的原始字节直出路径（dev 中间件 / 打包时 out/renderer/pdfjs），
 // 不能经 vite 模块管线——import 分析注入会破坏 worker 内 emscripten glue 的 wasm 实例化链路
@@ -724,8 +725,11 @@ export default function WorkbenchPdfViewer({
     }
   }, [menu])
 
-  const runAction = (action: WorkbenchAiAction): void => {
-    if (menu?.selectedText) askAi(menu.selectedText, action)
+  const runAction = (action: WorkbenchAiAction | 'send_to_agent'): void => {
+    if (menu?.selectedText) {
+      if (action === 'send_to_agent') sendSelectionToWorkbenchAgent(menu.selectedText)
+      else askAi(menu.selectedText, action)
+    }
     setMenu(null)
   }
 

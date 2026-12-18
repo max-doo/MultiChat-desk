@@ -32,6 +32,7 @@ import WorkbenchSelectionMenu from '../WorkbenchSelectionMenu'
 import WorkbenchSendToAiButton from '../WorkbenchSendToAiButton'
 import { WORKBENCH_SELECTION_AI_ACTIONS } from '../useWorkbenchSelectionAi'
 import CompanionMenu from '../shared/CompanionMenu'
+import { sendSelectionToWorkbenchAgent } from '../agentSelection'
 import { ReaderCanvasProvider } from '../markdown/darkCanvasContext'
 import EpubSidebar, { type EpubSidebarTab, tocOverrideKey } from './EpubSidebar'
 import EpubSourceEditor, { validateXhtmlSnippet } from './EpubSourceEditor'
@@ -1125,14 +1126,20 @@ export default function WorkbenchEpubDocument({ isActive }: WorkbenchEpubDocumen
 
   // 划词动作
   const handleSelectionAction = useCallback(
-    (action: WorkbenchAiAction | 'mindmap') => {
+    (action: WorkbenchAiAction | 'send_to_agent' | 'mindmap') => {
       if (!selectionMenu || action === 'mindmap') return
       if (filePaneId) {
+        if (action === 'send_to_agent') {
+          freeCompanionHost.sendToAgent(selectionMenu.text)
+          setSelectionMenu(null)
+          return
+        }
         const mode = action === 'explain' ? 'explain' : action === 'summarize' ? 'summarize' : 'raw'
         const outcome = freeCompanionHost.runQuickAction(selectionMenu.text, mode)
         if (outcome === 'ambiguous') return
       } else {
-        askAi(selectionMenu.text, action)
+        if (action === 'send_to_agent') sendSelectionToWorkbenchAgent(selectionMenu.text)
+        else askAi(selectionMenu.text, action)
       }
       setSelectionMenu(null)
     },

@@ -715,7 +715,10 @@ function BlockActionMenu({
           {aiEntries.map((item) => {
             // 自由工作台多目标：hover 展开二级目标菜单（点击不直接执行，避免目标歧义）；
             // 单/零目标或 legacy：点击直走 onSelectAi。判定在事件时实时取数（布局可变）。
-            const multiTarget = companion ? companion.getTargets().length >= 2 : false
+            const actionTargets = companion?.getTargets().filter(
+              (target) => item.action !== 'send_to_agent' || target.kind === 'agent'
+            ) ?? []
+            const multiTarget = actionTargets.length >= 2
             return (
               <button
                 key={item.action}
@@ -724,7 +727,9 @@ function BlockActionMenu({
                 className={`${rowClass} ${aiSubmenu?.action === item.action ? 'bg-surface-hover' : ''}`}
                 onMouseEnter={(event) => {
                   if (!companion) return
-                  const targets = companion.getTargets()
+                  const targets = companion.getTargets().filter(
+                    (target) => item.action !== 'send_to_agent' || target.kind === 'agent'
+                  )
                   if (targets.length >= 2) {
                     const rowRect = event.currentTarget.getBoundingClientRect()
                     setAiSubmenu({ action: item.action, top: rowRect.top, targets })
@@ -742,7 +747,10 @@ function BlockActionMenu({
                   if (!text) { onClose(); return }
                   // 多目标：点击等同 hover（展开/保持二级菜单），真正注入在二级菜单行；
                   // 单/零目标：直接注入（零目标=新建面板并注入）
-                  if (companion.getTargets().length >= 2) return
+                  const actionTargets = companion.getTargets().filter(
+                    (target) => item.action !== 'send_to_agent' || target.kind === 'agent'
+                  )
+                  if (actionTargets.length >= 2) return
                   if (companion.resolveAction(item.action, text)) onClose()
                 }}
               >

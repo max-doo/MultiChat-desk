@@ -26,6 +26,7 @@ import CompanionMenu from '../../shared/CompanionMenu'
 import { freeCompanionHost } from '../../../free-workbench/companion/freeCompanionHost'
 import { useFilePaneId, useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
 import { createBlockElementResolver } from './domResolver'
+import { sendSelectionToWorkbenchAgent } from '../../agentSelection'
 
 interface MenuPosition {
   x: number
@@ -65,10 +66,14 @@ export default function SelectionMenuBridge({ editor, facade }: Props): JSX.Elem
   useEffect(() => () => resolver.dispose(), [resolver])
 
   const handleAction = useCallback(
-    (action: WorkbenchAiAction) => {
+    (action: WorkbenchAiAction | 'send_to_agent') => {
       const text = menuPosition?.selectedMarkdown ?? menuPosition?.selectedText
       if (text) {
-        askAi(text, action)
+        if (action === 'send_to_agent') {
+          sendSelectionToWorkbenchAgent(text)
+        } else {
+          askAi(text, action)
+        }
       }
       setMenuPosition(null)
     },
@@ -196,7 +201,7 @@ export default function SelectionMenuBridge({ editor, facade }: Props): JSX.Elem
 
   const isCodeFile = wbStoreApi.getState().activeFileCategory === 'code'
   const items = isCodeFile
-    ? WORKBENCH_AI_SELECTION_ACTIONS.filter((item) => item.action === 'mindmap')
+    ? WORKBENCH_AI_SELECTION_ACTIONS.filter((item) => item.action === 'mindmap' || item.action === 'send_to_agent')
     : WORKBENCH_AI_SELECTION_ACTIONS
 
   return (

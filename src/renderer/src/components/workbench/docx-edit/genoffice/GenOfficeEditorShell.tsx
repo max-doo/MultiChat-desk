@@ -774,6 +774,7 @@ import type { CtxRow } from '../../../../../vendor/genoffice-docs/components/con
 // legacy 工作台走 useWorkbenchStore.askAi（与 md 编辑器 SelectionMenuBridge 同一语义层）
 import { useFilePaneId, useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
 import { freeCompanionHost } from '../../../free-workbench/companion/freeCompanionHost'
+import { sendSelectionToWorkbenchAgent } from '../../agentSelection'
 import type { WorkbenchAiAction } from '../../../../store/workbenchStore'
 // [multichat-adaptation] redact（对 AI 隐藏）链路宿主侧不接线：本应用无读取文档的模型，
 // 该功能只剩误导性 UI。vendor 层 redaction mark/schema/docx 往返保留以保真既有文档。
@@ -8989,16 +8990,21 @@ function GenOfficeEditorShellInner(props, ref) {
   // 文字统一经 vendor extraRows 注入同一个菜单——避免与原生菜单两套 UI「打架」。
   // 文本来源：编辑态取 PM 选区；只读预览态 PM 不追踪 DOM 选区，回退 window.getSelection()。
   const runSelectionAiAction = useCallback(
-    (text: string, action: WorkbenchAiAction) => {
+    (text: string, action: WorkbenchAiAction | 'send_to_agent') => {
       const payload = text.trim()
       if (!payload) return
       if (filePaneId) {
+        if (action === 'send_to_agent') {
+          freeCompanionHost.sendToAgent(payload)
+          return
+        }
         // free 文件面板：伴读注入（不自动发送；多目标歧义时注入首个目标，见条目说明）
         const mode = action === 'explain' ? 'explain' : action === 'summarize' ? 'summarize' : 'raw'
         freeCompanionHost.runQuickAction(payload, mode)
         return
       }
-      wbPaneStoreApi.getState().askAi(payload, action)
+      if (action === 'send_to_agent') sendSelectionToWorkbenchAgent(payload)
+      else wbPaneStoreApi.getState().askAi(payload, action)
     },
     [filePaneId, wbPaneStoreApi],
   )
@@ -9010,7 +9016,8 @@ function GenOfficeEditorShellInner(props, ref) {
     if (!sel.empty) text = editor.state.doc.textBetween(sel.from, sel.to, '\n', ' ').trim()
     if (!text) text = window.getSelection()?.toString().trim() ?? ''
     if (!text) return undefined
-    const actions: Array<{ action: WorkbenchAiAction; label: string }> = [
+    const actions: Array<{ action: WorkbenchAiAction | 'send_to_agent'; label: string }> = [
+      { action: 'send_to_agent', label: '发送到Agent' },
       { action: 'ask', label: '向 AI 提问' },
       { action: 'explain', label: '解释此内容' },
       { action: 'polish', label: '语言润色' },

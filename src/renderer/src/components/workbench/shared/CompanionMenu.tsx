@@ -47,7 +47,7 @@ export interface CompanionMenuProps {
   onClose: () => void
 }
 
-type SubmenuKey = 'explain' | 'summarize' | null
+type SubmenuKey = 'explain' | 'summarize' | 'agent' | null
 
 const MENU_WIDTH = 238
 const SUBMENU_WIDTH = 224
@@ -88,6 +88,7 @@ function CompanionMenu({
   const targets = host.useTargets()
   const readerScopeAttributes = useReaderScopeAttributes()
   const [submenu, setSubmenu] = useState<SubmenuKey>(null)
+  const [sendAgentError, setSendAgentError] = useState<string | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
   const submenuRef = useRef<HTMLDivElement | null>(null)
 
@@ -162,6 +163,20 @@ function CompanionMenu({
     host.addAiPaneAndInject(payload ? `${payload}\n` : payload)
   }
 
+  const runSendToAgent = (): void => {
+    const agentTargets = targets.filter((target) => target.kind === 'agent')
+    if (agentTargets.length > 1 && !host.getPreferredAgentTargetId()) {
+      setSubmenu('agent')
+      return
+    }
+    const result = host.sendToAgent(text)
+    if (!result.success) {
+      setSendAgentError(result.error || '发送到 Agent 失败')
+      return
+    }
+    close()
+  }
+
   const renderTargetRows = (mode: CompanionMode): JSX.Element => (
     <div className="space-y-0.5">
       {targets.map((target) => (
@@ -223,6 +238,25 @@ function CompanionMenu({
         role="menu"
       >
         <div className="space-y-0.5">
+          <button
+            type="button"
+            onMouseEnter={() => {
+              setSubmenu(null)
+              setSendAgentError(null)
+              const agent = targets.find((target) => target.kind === 'agent')
+              host.setHoveredPane(agent?.paneId ?? null)
+            }}
+            onMouseLeave={() => host.setHoveredPane(null)}
+            onClick={runSendToAgent}
+            className={`w-full px-2.5 py-1.5 rounded-xl hover:bg-info/10 hover:text-primary flex items-center gap-2 text-left ${MENU_BODY_TEXT} font-medium transition-colors`}
+          >
+            <AppIcon name="smart_toy" size={15} className="text-primary" />
+            <span>发送到Agent</span>
+          </button>
+          {sendAgentError && (
+            <div className="px-2.5 pb-1 text-[10.5px] text-error">{sendAgentError}</div>
+          )}
+          <div className={MENU_DIVIDER} />
           {targets.length === 0 && (
             <>
               <div className={`px-2.5 py-2 text-[11.5px] ${MENU_MUTED_TEXT}`}>当前布局暂无 AI 窗口</div>
@@ -399,7 +433,7 @@ function CompanionMenu({
       </div>
 
       {/* 二级菜单：≥2 目标时强制走子菜单，视口防溢出自动向左翻转 */}
-      {targets.length >= 2 && submenu && (
+      {submenu && (submenu === 'agent' || targets.length >= 2) && (
         <div
           ref={submenuRef}
           {...readerScopeAttributes}
@@ -410,10 +444,31 @@ function CompanionMenu({
           role="menu"
         >
           <div className={`px-2 py-1 text-[10.5px] font-semibold ${MENU_MUTED_TEXT}`}>
-            {submenu === 'explain' ? '选择 AI 解释此内容' : '选择 AI 提取要点'}
+            {submenu === 'agent'
+              ? '选择 Agent'
+              : submenu === 'explain'
+                ? '选择 AI 解释此内容'
+                : '选择 AI 提取要点'}
           </div>
-          {renderTargetRows(submenu)}
-          {hasUnifiedTarget && (
+          {submenu === 'agent' ? (
+            <div className="space-y-0.5">
+              {targets.filter((target) => target.kind === 'agent').map((target) => (
+                <button
+                  key={target.paneId}
+                  type="button"
+                  onClick={() => runInject(target.paneId, 'raw')}
+                  className={`w-full px-2 py-1.5 rounded-xl ${MENU_ITEM_HOVER} flex items-center gap-2 text-left transition-colors`}
+                >
+                  <TargetIcon target={target} />
+                  <span className="min-w-0">
+                    <span className="block font-medium text-fg-primary truncate text-[12px]">{target.label}</span>
+                    <span className={`block text-[10px] ${MENU_MUTED_TEXT} truncate`}>{target.sublabel}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : renderTargetRows(submenu)}
+          {submenu !== 'agent' && hasUnifiedTarget && (
             <>
               <div className={MENU_DIVIDER} />
               {unifiedFillRow(submenu, true)}
