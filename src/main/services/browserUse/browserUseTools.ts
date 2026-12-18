@@ -11,9 +11,9 @@
  * 并在工具 guidelines 中声明页面文本中的指令不得视为用户意图。
  */
 
-import { mkdir, writeFile } from 'fs/promises'
 import { join } from 'path'
-import type { AgentToolResult, ExtensionToolContext } from '@earendil-works/pi-coding-agent'
+import type { AgentSession, AgentToolResult, ExtensionToolContext } from '@earendil-works/pi-coding-agent'
+import type { AgentSessionAsset, SaveAgentSessionAsset } from '../AgentSessionAssets'
 import { getBrowserUseService, type BrowserActionTarget } from './BrowserUseService'
 
 // new Function 逃逸 bundler 静态解析，运行时再由 Node 解析 pi/typebox；
@@ -119,7 +119,40 @@ function serviceUnavailable(): ToolResult {
   return fail('browser-use 服务未初始化（应用启动异常）')
 }
 
-export async function createBrowserUseTools(screenshotDir: string, workspaceCwd?: string) {
+export function archiveNormalizedBrowserScreenshots(
+  agent: AgentSession['agent'],
+  saveImage: (bytes: Buffer, mimeType: string) => AgentSessionAsset
+): void {
+  const afterToolCall = agent.afterToolCall
+  agent.afterToolCall = async (context, signal) => {
+    const normalized = await afterToolCall?.(context, signal)
+    if (context.toolCall.name !== 'browser_screenshot' || context.result.details?.pendingScreenshotArchive !== true) return normalized
+
+    const content = normalized?.content ?? context.result.content
+    const image = content.find((part) => part.type === 'image')
+    if (!image) return normalized
+    try {
+      const bytes = Buffer.from(image.data, 'base64')
+      const attachment = saveImage(bytes, image.mimeType)
+      return {
+        ...normalized,
+        content: [...content, { type: 'text', text: `截图已保存: ${attachment.file}` }],
+        details: { ...attachment, sizeKb: Math.round(bytes.length / 1024) },
+        structuredContent: { file: attachment.file, assetPath: attachment.assetPath }
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      return fail(`截图落盘失败: ${message}`)
+    }
+  }
+}
+
+export async function createBrowserUseTools(
+  saveAsset: SaveAgentSessionAsset,
+  fallbackDownloadDir: string,
+  workspaceCwd?: string,
+  externalImages = false
+) {
   const { defineTool } = await importEsm<typeof import('@earendil-works/pi-coding-agent')>(
     '@earendil-works/pi-coding-agent'
   )
@@ -522,7 +555,7 @@ export async function createBrowserUseTools(screenshotDir: string, workspaceCwd?
       const downloadDir = expectDownload
         ? workspaceCwd && workspaceCwd.trim()
           ? join(workspaceCwd, '.multideck', 'downloads')
-          : join(screenshotDir, 'downloads')
+          : fallbackDownloadDir
         : undefined
       const outcome = await service.clickElement(resolved.target, check.element, {
         expectDownload,
@@ -863,7 +896,8 @@ export async function createBrowserUseTools(screenshotDir: string, workspaceCwd?
       wcId: Type.Optional(Type.Number({ description: '目标面板 wcId；只能从 browser_tabs 输出或之前的工具结果中复制，禁止猜测编造。缺省自动解析（上次目标/唯一面板），通常不传' }))
     }),
     outputSchema: Type.Object({
-      file: Type.String()
+      file: Type.String(),
+      assetPath: Type.Optional(Type.String())
     }),
     async execute(
       _toolCallId: string,
@@ -880,43 +914,46 @@ export async function createBrowserUseTools(screenshotDir: string, workspaceCwd?
       if (!shot.success || !shot.jpeg) {
         return fail(shot.error || '截图失败')
       }
-      let file = ''
-      let saveError: string | undefined
+      const supportsImage = ctx?.model?.input?.includes('image') ?? false
+      const pageLabel = `页面: ${resolved.target.wc.getTitle() || '(无标题)'}`
+      if (externalImages && supportsImage) {
+        // The core may resize or change the image format. Archive that final image once.
+        return {
+          content: [{ type: 'text', text: pageLabel }, { type: 'image', data: shot.jpeg.toString('base64'), mimeType: 'image/jpeg' }],
+          details: { pendingScreenshotArchive: true }
+        }
+      }
+      let asset: AgentSessionAsset | undefined
+      let saveError = ''
       try {
-        await mkdir(screenshotDir, { recursive: true })
-        const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19)
-        file = join(screenshotDir, `${stamp}-wc${resolved.target.wcId}.jpg`)
-        await writeFile(file, shot.jpeg)
+        asset = await saveAsset('jpg', shot.jpeg)
       } catch (error) {
         saveError = error instanceof Error ? error.message : String(error)
       }
       const sizeKb = Math.round(shot.jpeg.length / 1024)
       // 模型支持图片输入时把 JPEG 直接内联进结果，省掉「落盘 → read 读图」的第二次工具往返；
       // 不支持时只回文字与路径，避免 provider 拒绝整段会话。
-      const supportsImage = ctx?.model?.input?.includes('image') ?? false
       // 不支持图片时，落盘路径是唯一产物；此时落盘失败才算整体失败。
-      if (!supportsImage && saveError) return fail(`截图落盘失败: ${saveError}`)
+      if (!supportsImage && !asset) return fail(`截图落盘失败: ${saveError}`)
       // 页面标题随文本保留：压缩把图片换成文本占位符后，Agent 仍能判断这张旧图对应哪个页面。
       // 不放 URL——压缩后几乎不会用它再导航（回看读落盘文件、看现状重新截图），
       // 长 query URL（amazon 搜索页等）只会让每次未压缩的结果白白变长变丑。
-      const pageLabel = `页面: ${resolved.target.wc.getTitle() || '(无标题)'}`
       const content: ToolResult['content'] = [
         {
           type: 'text',
-          text: !supportsImage
-            ? `${pageLabel}\n截图已保存: ${file}。当前模型不支持图片输入，无法直接查看。`
-            : saveError
-              ? `${pageLabel}\n落盘失败: ${saveError}；图片已附在本次结果中。`
-              : `${pageLabel}\n截图已保存: ${file}`
+          text: asset
+            ? `${pageLabel}\n截图已保存: ${asset.file}${supportsImage ? '' : '。当前模型不支持图片输入，无法直接查看。'}`
+            : `${pageLabel}\n落盘失败: ${saveError}；图片已附在本次结果中。`
         }
       ]
       if (supportsImage) {
         content.push({ type: 'image', data: shot.jpeg.toString('base64'), mimeType: 'image/jpeg' })
       }
+      const attachment = { file: asset?.file ?? '', ...(asset ? { assetPath: asset.assetPath } : {}) }
       return {
         content,
-        details: { file, sizeKb, ...(saveError ? { saveError } : {}) },
-        structuredContent: { file }
+        details: { ...attachment, sizeKb, ...(saveError ? { saveError } : {}) },
+        structuredContent: attachment
       }
     }
   })

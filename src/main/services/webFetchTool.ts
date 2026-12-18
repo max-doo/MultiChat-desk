@@ -1,7 +1,6 @@
-import { mkdir, writeFile } from 'fs/promises'
-import { join } from 'path'
 import type { AgentToolResult } from '@earendil-works/pi-coding-agent'
-import { captureWebPage, sha1Short, slugifyUrl } from './webClipCapture'
+import type { AgentSessionAsset, SaveAgentSessionAsset } from './AgentSessionAssets'
+import { captureWebPage } from './webClipCapture'
 
 interface WebFetchParams {
   url: string
@@ -17,11 +16,9 @@ const importEsm = new Function('s', 'return import(s)') as <T>(s: string) => Pro
 const DEFAULT_MAX_CHARS = 12000
 const MAX_CHARS_CAP = 40000
 
-// archiveDir：抓取存档目录。按"中间产物不落工作区"的项目惯例（见 AgentTaskService 的
-// task-results 迁移记录），由调用方传应用数据目录下的路径，避免污染用户工作区 git status。
 // 抓取/正文提取内核与 webClipCapture 共用（web_fetch 工具与浏览器面板
 // 「发送到 AI / 保存笔记」同源引擎），本工具负责分页、存档落盘与消息格式。
-export async function createWebFetchTool(archiveDir: string) {
+export async function createWebFetchTool(saveAsset: SaveAgentSessionAsset) {
   const { defineTool } = await importEsm<typeof import('@earendil-works/pi-coding-agent')>(
     '@earendil-works/pi-coding-agent'
   )
@@ -61,7 +58,8 @@ export async function createWebFetchTool(archiveDir: string) {
       totalChars: Type.Number(),
       truncated: Type.Boolean(),
       warning: Type.Optional(Type.String()),
-      archiveFile: Type.Optional(Type.String())
+      archiveFile: Type.Optional(Type.String()),
+      assetPath: Type.Optional(Type.String())
     }),
     async execute(_toolCallId: string, params: WebFetchParams, signal: AbortSignal | undefined): Promise<AgentToolResult<Record<string, unknown>>> {
       const fail = (msg: string, extra?: Record<string, unknown>): AgentToolResult<Record<string, unknown>> => ({
@@ -89,25 +87,19 @@ export async function createWebFetchTool(archiveDir: string) {
       const slice = markdown.slice(offset, offset + maxChars)
       const truncated = offset + slice.length < totalChars
 
-      // 全文落盘：与 web_search 的 replyFile 同一模式——上下文里只放截断版，
-      // 精读用 read 工具翻存档文件。存档在应用数据目录而非工作区（抓取产物是中间产物，
-      // 不是用户索取的交付物，落工作区会污染 git status）。
-      let archiveFile: string | undefined
+      // 上下文只带正文片段，完整快照随会话保留，仍可用 read 工具查看。
+      let asset: AgentSessionAsset | undefined
       if (markdown.length > 0) {
         try {
-          await mkdir(archiveDir, { recursive: true })
-          const hash = sha1Short(finalUrl)
-          const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19)
-          archiveFile = join(archiveDir, `${stamp}-${slugifyUrl(finalUrl)}-${hash}.md`)
           const headerLines = [
             `source: ${finalUrl}`,
             `fetched: ${new Date().toISOString()}`,
             title ? `title: ${title}` : '',
             `extractor: ${extractor}`
           ].filter((line) => line !== '')
-          await writeFile(archiveFile, headerLines.join('\n') + '\n\n' + markdown, 'utf-8')
+          asset = await saveAsset('md', headerLines.join('\n') + '\n\n' + markdown)
         } catch {
-          archiveFile = undefined
+          warnings.push('未能保存网页全文，可通过 offset 继续读取。')
         }
       }
 
@@ -121,9 +113,10 @@ export async function createWebFetchTool(archiveDir: string) {
       for (const warning of warnings) {
         lines.push(`\n⚠️ ${warning}`)
       }
-      if (archiveFile) {
-        lines.push(`\n[完整内容已存档: ${archiveFile}]`)
+      if (asset) {
+        lines.push(`\n[完整内容已存档: ${asset.file}]`)
       }
+      const archive: Record<string, string> = asset ? { archiveFile: asset.file, assetPath: asset.assetPath } : {}
 
       return {
         content: [{ type: 'text', text: lines.join('\n') }],
@@ -138,7 +131,7 @@ export async function createWebFetchTool(archiveDir: string) {
           returnedChars: slice.length,
           truncated,
           ...(warnings.length ? { warning: warnings.join('；') } : {}),
-          ...(archiveFile ? { archiveFile } : {})
+          ...archive
         },
         structuredContent: {
           url: params.url,
@@ -147,7 +140,7 @@ export async function createWebFetchTool(archiveDir: string) {
           totalChars,
           truncated,
           ...(warnings.length ? { warning: warnings.join('；') } : {}),
-          ...(archiveFile ? { archiveFile } : {})
+          ...archive
         }
       }
     }

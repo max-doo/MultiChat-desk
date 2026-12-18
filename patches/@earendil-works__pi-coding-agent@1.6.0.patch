@@ -1,0 +1,138 @@
+diff --git a/dist/core/session-manager.d.ts b/dist/core/session-manager.d.ts
+index c042aaf3f7aff9aa8dca36a83a6d96cdbbfc949e..ff61167783625380ba77ae342396160ba6a865c7 100644
+--- a/dist/core/session-manager.d.ts
++++ b/dist/core/session-manager.d.ts
+@@ -128,6 +128,11 @@ export interface ContextEditEntry extends SessionEntryBase {
+ export type SessionEntry = SessionMessageEntry | ThinkingLevelChangeEntry | ModelChangeEntry | UsageEntry | CompactionEntry | BranchSummaryEntry | CustomEntry | CustomMessageEntry | ContextEditEntry | LabelEntry | SessionInfoEntry;
+ /** Raw file entry (includes header) */
+ export type FileEntry = SessionHeader | SessionEntry;
++/** Host-owned serialization of session JSONL, independent of the in-memory entry tree. */
++export interface SessionFileCodec {
++    encode(entry: FileEntry, header: SessionHeader): unknown;
++    decode(entry: FileEntry, header: SessionHeader): FileEntry;
++}
+ /** Tree node for getTree() - defensive copy of session structure */
+ export interface SessionTreeNode {
+     entry: SessionEntry;
+@@ -375,14 +380,14 @@ export declare class SessionManager {
+      * @param cwd Working directory (stored in session header)
+      * @param sessionDir Optional session directory. If omitted, uses default (~/.pi/agent/sessions/<encoded-cwd>/).
+      */
+-    static create(cwd: string, sessionDir?: string, options?: NewSessionOptions): SessionManager;
++    static create(cwd: string, sessionDir?: string, options?: NewSessionOptions, fileCodec?: SessionFileCodec): SessionManager;
+     /**
+      * Open a specific session file.
+      * @param path Path to session file
+      * @param sessionDir Optional session directory for /new or /branch. If omitted, derives from file's parent.
+      * @param cwdOverride Optional cwd override instead of the session header cwd.
+      */
+-    static open(path: string, sessionDir?: string, cwdOverride?: string): SessionManager;
++    static open(path: string, sessionDir?: string, cwdOverride?: string, fileCodec?: SessionFileCodec): SessionManager;
+     /**
+      * Continue the most recent session, or create new if none.
+      * @param cwd Working directory
+diff --git a/dist/core/session-manager.js b/dist/core/session-manager.js
+index 92cc26e10130f0b1f61344dd95d8ae4841438bcb..c3e7dd731c6b6453eab699de3a3155864a693343 100644
+--- a/dist/core/session-manager.js
++++ b/dist/core/session-manager.js
+@@ -651,10 +651,11 @@ export class SessionManager {
+     labelsById = new Map();
+     labelTimestampsById = new Map();
+     leafId = null;
+-    constructor(cwd, sessionDir, sessionFile, persist, newSessionOptions, preloadedFileEntries) {
++    constructor(cwd, sessionDir, sessionFile, persist, newSessionOptions, preloadedFileEntries, fileCodec) {
+         this.cwd = resolvePath(cwd);
+         this.sessionDir = normalizePath(sessionDir);
+         this.persist = persist;
++        this.fileCodec = fileCodec;
+         if (persist && this.sessionDir && !existsSync(this.sessionDir)) {
+             mkdirSync(this.sessionDir, { recursive: true });
+         }
+@@ -727,8 +728,8 @@ export class SessionManager {
+     _loadEntries(entries, options) {
+         const header = entries.find((e) => e.type === "session");
+         if (header) {
+-            this.fileEntries = entries;
+             this.sessionId = header.id;
++            this.fileEntries = this.fileCodec ? entries.map((entry) => this.fileCodec.decode(entry, header)) : entries;
+             if (migrateToCurrentVersion(this.fileEntries)) {
+                 this._rewriteFile();
+             }
+@@ -764,16 +765,22 @@ export class SessionManager {
+     _rewriteFile() {
+         if (!this.persist || !this.sessionFile)
+             return;
++        const entries = this.fileCodec ? this.fileEntries.map((entry) => this._serializeFileEntry(entry)) : this.fileEntries;
+         const fd = openSync(this.sessionFile, "w");
+         try {
+-            for (const entry of this.fileEntries) {
+-                writeFileSync(fd, `${JSON.stringify(entry)}\n`);
++            for (const entry of entries) {
++                writeFileSync(fd, typeof entry === "string" ? entry : `${JSON.stringify(entry)}\n`);
+             }
+         }
+         finally {
+             closeSync(fd);
+         }
+     }
++    _serializeFileEntry(entry) {
++        const header = this.fileEntries[0];
++        const value = this.fileCodec && header?.type === "session" ? this.fileCodec.encode(entry, header) : entry;
++        return `${JSON.stringify(value)}\n`;
++    }
+     isPersisted() {
+         return this.persist;
+     }
+@@ -807,10 +814,11 @@ export class SessionManager {
+         if (!this.flushed) {
+             if (!this._hasConversation())
+                 return;
++            const entries = this.fileCodec ? this.fileEntries.map((entry) => this._serializeFileEntry(entry)) : this.fileEntries;
+             const fd = openSync(this.sessionFile, "wx");
+             try {
+-                for (const e of this.fileEntries) {
+-                    writeFileSync(fd, `${JSON.stringify(e)}\n`);
++                for (const entry of entries) {
++                    writeFileSync(fd, typeof entry === "string" ? entry : `${JSON.stringify(entry)}\n`);
+                 }
+             }
+             finally {
+@@ -819,7 +827,7 @@ export class SessionManager {
+             this.flushed = true;
+         }
+         else {
+-            appendFileSync(this.sessionFile, `${JSON.stringify(entry)}\n`);
++            appendFileSync(this.sessionFile, this._serializeFileEntry(entry));
+         }
+     }
+     _appendEntry(entry) {
+@@ -1334,9 +1342,9 @@ export class SessionManager {
+      * @param cwd Working directory (stored in session header)
+      * @param sessionDir Optional session directory. If omitted, uses default (~/.pi/agent/sessions/<encoded-cwd>/).
+      */
+-    static create(cwd, sessionDir, options) {
++    static create(cwd, sessionDir, options, fileCodec) {
+         const dir = sessionDir ? normalizePath(sessionDir) : getDefaultSessionDir(cwd);
+-        return new SessionManager(cwd, dir, undefined, true, options);
++        return new SessionManager(cwd, dir, undefined, true, options, undefined, fileCodec);
+     }
+     /**
+      * Open a specific session file.
+@@ -1344,7 +1352,7 @@ export class SessionManager {
+      * @param sessionDir Optional session directory for /new or /branch. If omitted, derives from file's parent.
+      * @param cwdOverride Optional cwd override instead of the session header cwd.
+      */
+-    static open(path, sessionDir, cwdOverride) {
++    static open(path, sessionDir, cwdOverride, fileCodec) {
+         const resolvedPath = resolvePath(path);
+         let header = null;
+         let preloadedFileEntries;
+@@ -1365,7 +1373,7 @@ export class SessionManager {
+         const cwd = cwdOverride ?? (header ? getSessionHeaderCwd(header) : undefined) ?? process.cwd();
+         // If no sessionDir provided, derive from file's parent directory
+         const dir = sessionDir ? normalizePath(sessionDir) : resolve(resolvedPath, "..");
+-        return new SessionManager(cwd, dir, resolvedPath, true, undefined, preloadedFileEntries);
++        return new SessionManager(cwd, dir, resolvedPath, true, undefined, preloadedFileEntries, fileCodec);
+     }
+     /**
+      * Continue the most recent session, or create new if none.

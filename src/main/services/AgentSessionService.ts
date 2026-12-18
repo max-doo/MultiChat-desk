@@ -23,6 +23,7 @@ import type { AnyModel, Model, Api, ThinkingLevel, OAuthCredentials } from '@ear
 import { PermissionEngine, type PermissionMode, type ApprovalRequest, type ApprovalAttribution, type ApprovalSettledEvent } from './PermissionEngine'
 import { parseMode, registerMcpToolResolver } from './permissionPolicy'
 import { AgentResourceLoader } from './AgentResourceLoader'
+import { AgentSessionAssets } from './AgentSessionAssets'
 import { getBundledSkillsRoot } from './bundledSkills'
 import { getBundledNodeHostExe, getCliBundlePath } from './agentRuntimeEnv'
 import { excludedShellTools, shellEnvironmentPrompt, shellToolForPlatform, shellToolModifiers } from './shell'
@@ -30,7 +31,7 @@ import { createWebSearchTool } from './webSearchTool'
 import { createWebFetchTool } from './webFetchTool'
 import { createImageGenTool } from './imageGenTool'
 import { createWebAiTools } from './webAiTools'
-import { createBrowserUseTools } from './browserUse'
+import { archiveNormalizedBrowserScreenshots, createBrowserUseTools } from './browserUse'
 import { ShellTool } from './ShellTool'
 import { CustomGatewayProvider, MAGPIE_PROVIDER, classifyGatewayFetchError } from './customGatewayProvider'
 import {
@@ -543,6 +544,7 @@ export type CustomGatewaySpec = AgentCustomGatewaySpec
 
 export class AgentSessionService {
   private sessionsDir: string
+  private readonly sessionAssets: AgentSessionAssets
   private agentDir: string
   private skillDirCandidates: string[]
   private permissionEngine: PermissionEngine
@@ -685,8 +687,9 @@ export class AgentSessionService {
     const { SessionManager, createAgentSession } = await this.getPi()
 
     const cwd = params.cwd
-    const sessionManager = SessionManager.create(cwd, this.sessionsDir)
+    const sessionManager = SessionManager.create(cwd, this.sessionsDir, undefined, this.sessionAssets.imageCodec(() => true))
     const workerSessionId = sessionManager.getSessionId()
+    const saveAsset = this.sessionAssets.forSession(workerSessionId, true)
 
     await this.resolveShellConfigForPrompt()
     const shellTool = shellToolForPlatform()
@@ -723,10 +726,10 @@ export class AgentSessionService {
     const shellToolDef = await this.shellCustomTool(cwd)
     const factoryTools = [
       await createWebSearchTool(),
-      await createWebFetchTool(join(this.agentDir, 'web-fetch')),
+      await createWebFetchTool(saveAsset),
       await createImageGenTool(cwd),
       shellToolDef as unknown,
-      ...(await createBrowserUseTools(join(this.agentDir, 'browser-shots'), cwd)) as unknown[],
+      ...(await createBrowserUseTools(saveAsset, join(this.agentDir, 'browser-shots', 'downloads'), cwd, true)) as unknown[],
       ...(await createWebAiTools(cwd)) as unknown[]
     ]
     const allCustom = [...factoryTools, ...(params.childToolDefinitions as unknown[])]
@@ -1018,7 +1021,7 @@ export class AgentSessionService {
       throw new Error(`Worker ${workerId} 的过程记录不可用（会话未落盘或已清理）`)
     }
     const { SessionManager } = await this.getPi()
-    const manager = SessionManager.open(outputFile, this.sessionsDir)
+    const manager = SessionManager.open(outputFile, this.sessionsDir, undefined, this.sessionAssets.imageCodec())
     const entries = manager.buildContextEntries()
     // 只取 message 条目。磁盘 custom_message（worker 通报/预算警告等）不重建——
     // 渲染层 convertPiMessages 硬过滤非 user/assistant 角色，role:'custom' 永远
@@ -1306,6 +1309,7 @@ export class AgentSessionService {
     const isDev = basename(store.path).includes('-dev')
     const baseDir = join(dirname(store.path), 'history', ...(isDev ? ['dev'] : []))
     this.sessionsDir = join(baseDir, 'agent-sessions')
+    this.sessionAssets = new AgentSessionAssets(this.sessionsDir)
     // Agent config lives in the app's own data directory (multideck/agent/),
     // not pi's default ~/.pi/agent — keeps credentials, models, settings and
     // global skills self-contained. `agentDir/skills`
@@ -1735,6 +1739,7 @@ export class AgentSessionService {
 
   public async init(): Promise<void> {
     await mkdir(this.sessionsDir, { recursive: true })
+    void this.sessionAssets.purgeStaleStaging().catch(() => undefined)
 
     this.seedDefaultDisabledProviders()
 
@@ -3106,7 +3111,7 @@ export class AgentSessionService {
   }
 
   /**
-   * 串行化 file-changes 记录的所有读改写（revert/reapply/rewind）。
+   * 串行化会话文件操作，包括 file-changes 读改写以及分支复制和删除附件。
    * 两个侧栏实例可能共享同一记录，row-level busy 无法跨实例协调；
    * 无锁时并发 revert 会各自读到旧 meta，后写者静默覆盖前写者。
    * promise 链保证后者看到前者的写入，更新可组合。
@@ -3876,6 +3881,7 @@ export class AgentSessionService {
     permissionMode: PermissionMode = 'auto',
     worker?: WorkerWireContext
   ): ActiveSessionEntry {
+    archiveNormalizedBrowserScreenshots(session.agent, (bytes, mimeType) => this.sessionAssets.saveImage(sessionId, bytes, mimeType))
     // Worker 会话的审批按父会话路由（渲染层按父会话实例呈现归因头），
     // 归因字段让审批卡片能标明"来自 Worker xxx"；父会话的审批无归因字段。
     const approvalSessionId = worker?.parentSessionId ?? sessionId
@@ -4265,8 +4271,9 @@ export class AgentSessionService {
     const { SessionManager, createAgentSession } = await this.getPi()
 
     const resolvedCwd = cwd && cwd.trim() ? cwd.trim() : process.cwd()
-    const sessionManager = SessionManager.create(resolvedCwd, this.sessionsDir)
+    const sessionManager = SessionManager.create(resolvedCwd, this.sessionsDir, undefined, this.sessionAssets.imageCodec(() => true))
     const sessionId = sessionManager.getSessionId()
+    const saveAsset = this.sessionAssets.forSession(sessionId, true)
     const modelObj = this.getActiveModelObject(sessionId, options?.ownerId)
     if (!modelObj) throw new Error(AGENT_NO_AVAILABLE_MODEL_MESSAGE)
 
@@ -4296,8 +4303,8 @@ export class AgentSessionService {
       settingsManager: (await this.getPi()).SettingsManager.create(resolvedCwd, this.agentDir),
       excludeTools: excludedShellTools(),
       tools: shellToolModifiers(),
-      customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(resolvedCwd), await createMemoryTool(resolvedCwd, this.agentDir), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
-        .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots'), resolvedCwd))
+      customTools: [await createWebSearchTool(), await createWebFetchTool(saveAsset), await createImageGenTool(resolvedCwd), await createMemoryTool(resolvedCwd, this.agentDir), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
+        .concat(await createBrowserUseTools(saveAsset, join(this.agentDir, 'browser-shots', 'downloads'), resolvedCwd, true))
         .concat(await createWebAiTools(resolvedCwd) as never[])
         .concat(await this.createParentWorkerToolSet(sessionId) as never[])
     })
@@ -4383,8 +4390,10 @@ export class AgentSessionService {
       throw new Error(`Session ${sessionId} not found on disk`)
     }
 
-    const sessionManager = SessionManager.open(sessionFile, this.sessionsDir)
+    const sessionManager = SessionManager.open(sessionFile, this.sessionsDir, undefined, this.sessionAssets.imageCodec())
     const cwd = sessionManager.getCwd() || process.cwd()
+    const externalImages = this.sessionAssets.usesImageReferences(sessionManager.getHeader())
+    const saveAsset = this.sessionAssets.forSession(sessionId, externalImages)
 
     // 同上防线的磁盘分支：经会话文件路径迂回恢复 worker 会话时，
     // wireSession 没有 worker 上下文，会装上父侧派发工具形成嵌套派发。
@@ -4422,8 +4431,8 @@ export class AgentSessionService {
       settingsManager: (await this.getPi()).SettingsManager.create(cwd, this.agentDir),
       excludeTools: excludedShellTools(),
       tools: shellToolModifiers(),
-      customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(cwd), await createMemoryTool(cwd, this.agentDir), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
-        .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots'), cwd))
+      customTools: [await createWebSearchTool(), await createWebFetchTool(saveAsset), await createImageGenTool(cwd), await createMemoryTool(cwd, this.agentDir), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
+        .concat(await createBrowserUseTools(saveAsset, join(this.agentDir, 'browser-shots', 'downloads'), cwd, externalImages))
         .concat(await createWebAiTools(cwd) as never[])
         .concat(await this.createParentWorkerToolSet(sessionId) as never[])
     })
@@ -5554,32 +5563,50 @@ export class AgentSessionService {
     const { SessionManager, createAgentSession } = await this.getPi()
     const cwd = active.cwd
 
-    const liveManager = active.session.sessionManager
-    const sourceFile = liveManager.getSessionFile()
-    let scratchManager = liveManager
-    if (liveManager.isPersisted()) {
-      if (!sourceFile || !existsSync(sourceFile)) {
-        throw new Error('原会话尚未保存到磁盘，无法创建分支')
+    const { forkedManager, targetLeafId } = await this.withFileOpsLock(sessionId, async () => {
+      const liveManager = active.session.sessionManager
+      const sourceFile = liveManager.getSessionFile()
+      const forkImagePaths = new Map<string, string>()
+      let scratchManager = liveManager
+      if (liveManager.isPersisted()) {
+        if (!sourceFile || !existsSync(sourceFile)) {
+          throw new Error('原会话尚未保存到磁盘，无法创建分支')
+        }
+        const codec = this.sessionAssets.imageCodec((id) => id !== sessionId, forkImagePaths)
+        scratchManager = SessionManager.open(sourceFile, this.sessionsDir, undefined, codec)
       }
-      scratchManager = SessionManager.open(sourceFile, this.sessionsDir)
-    }
 
-    let forkedManager: SessionManagerType
-    const targetLeafId = leafId ?? scratchManager.getLeafId()
-    if (targetLeafId) {
-      const forkedPath = scratchManager.createBranchedSession(targetLeafId)
-      if (!forkedPath) {
-        throw new Error('创建分支会话失败')
+      const targetLeafId = leafId ?? scratchManager.getLeafId()
+      if (!targetLeafId) {
+        const forkedManager = SessionManager.create(cwd, this.sessionsDir, undefined, this.sessionAssets.imageCodec(() => true))
+        forkedManager.newSession(sourceFile ? { parentSession: sourceFile } : undefined)
+        return { forkedManager, targetLeafId }
       }
-      forkedManager = SessionManager.open(forkedPath, this.sessionsDir)
-    } else {
-      // Empty branch point: create a fresh session that still records its
-      // lineage via parentSession.
-      forkedManager = SessionManager.create(cwd, this.sessionsDir)
-      forkedManager.newSession(sourceFile ? { parentSession: sourceFile } : undefined)
-    }
+
+      try {
+        const forkedPath = scratchManager.createBranchedSession(targetLeafId)
+        if (!forkedPath) throw new Error('创建分支会话失败')
+        const forkId = scratchManager.getSessionId()
+        await this.sessionAssets.copyForFork(sessionId, forkId, forkedPath, scratchManager.getEntries(), forkImagePaths)
+        // Reopen so the live branch sees the rebased paths as well.
+        return { forkedManager: SessionManager.open(forkedPath, this.sessionsDir, undefined, this.sessionAssets.imageCodec()), targetLeafId }
+      } catch (error) {
+        const forkedPath = scratchManager.getSessionFile()
+        const forkId = scratchManager.getSessionId()
+        if (forkedPath && forkedPath !== sourceFile && forkId !== sessionId) {
+          try {
+            await rm(forkedPath, { force: true })
+            await this.sessionAssets.removeSessionAssets(forkId)
+          } catch {
+            // Keep assets if the partial fork file could not be removed.
+          }
+        }
+        throw error
+      }
+    })
 
     const newSessionId = forkedManager.getSessionId()
+    const saveAsset = this.sessionAssets.forSession(newSessionId, true)
 
     await this.resolveShellConfigForPrompt()
     const shellTool = shellToolForPlatform()
@@ -5609,8 +5636,8 @@ export class AgentSessionService {
       settingsManager: (await this.getPi()).SettingsManager.create(cwd, this.agentDir),
       excludeTools: excludedShellTools(),
       tools: shellToolModifiers(),
-      customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(cwd), await createMemoryTool(cwd, this.agentDir), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
-        .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots'), cwd))
+      customTools: [await createWebSearchTool(), await createWebFetchTool(saveAsset), await createImageGenTool(cwd), await createMemoryTool(cwd, this.agentDir), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
+        .concat(await createBrowserUseTools(saveAsset, join(this.agentDir, 'browser-shots', 'downloads'), cwd, true))
         .concat(await createWebAiTools(cwd) as never[])
         .concat(await this.createParentWorkerToolSet(newSessionId) as never[])
     })
@@ -5735,12 +5762,16 @@ export class AgentSessionService {
       this.activeSessions.delete(sessionId)
     }
 
-    const sessionFile = await this.findSessionFile(sessionId)
-    if (sessionFile) {
-      this.sessionMetaCache.delete(sessionFile)
-      await rm(sessionFile, { force: true }).catch(() => undefined)
-    }
-    this.sessionFilePathCache.delete(sessionId)
+    const sessionFile = await this.withFileOpsLock(sessionId, async () => {
+      const file = await this.findSessionFile(sessionId)
+      if (file) {
+        this.sessionMetaCache.delete(file)
+        const removed = await rm(file, { force: true }).then(() => true, () => false)
+        if (removed) await this.sessionAssets.removeSessionAssets(sessionId).catch(() => undefined)
+      }
+      this.sessionFilePathCache.delete(sessionId)
+      return file
+    })
 
     // worker 会话文件级联删除（best-effort，找不到/占用不阻塞父会话删除）。
     for (const workerFile of workerFiles) {
