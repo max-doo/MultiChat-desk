@@ -6,7 +6,7 @@
  */
 
 .mc-annotation {
-    background: rgb(var(--color-warning-rgb) / 0.15);
+    background: rgb(var(--color-warning-tint-rgb) / 0.15);
     border-bottom: 1px dashed rgb(var(--color-warning-rgb) / 0.6);
     color: inherit;
     padding-bottom: 1px;
@@ -15,5 +15,5 @@
 
 .mc-annotation[data-overlap='true'] {
     border-bottom-style: dotted;
-    background: rgb(var(--color-warning-rgb) / 0.28);
+    background: rgb(var(--color-warning-tint-rgb) / 0.28);
 }

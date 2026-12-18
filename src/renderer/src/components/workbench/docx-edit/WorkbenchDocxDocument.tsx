@@ -325,7 +325,7 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
         // 加密 OOXML（密码保护的 docx）是 CFB 容器而非 zip，解析/回写双向都走不通——
         // 不进入编辑（上游语义：不静默落成无路径空白文档让编辑内容丢失）
         <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-3 bg-surface-solid select-none">
-          <div className="w-14 h-14 rounded-2xl bg-warning/10 flex items-center justify-center text-warning">
+          <div className="w-14 h-14 rounded-2xl bg-warning-tint/10 flex items-center justify-center text-warning">
             <FileTypeIcon
               node={{
                 id: activeFilePath || 'document.docx',

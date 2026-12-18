@@ -77,9 +77,12 @@
 
   /* 状态角色只定义可读前景与状态色；浅背景由组件通过透明度组合 */
   --color-danger-rgb: 225 29 72;
-  --color-warning-rgb: 146 64 14;
+  --color-warning-rgb: 174 80 9;
   --color-success-rgb: 22 101 52;
   --color-info-rgb: 30 64 175;
+  /* 警告浅底与文字分开取值：前景按文字对比度取深琥珀，浅底用亮琥珀，
+     避免前景为了自洽被压成棕色。组件用 bg-warning-tint，不用 bg-warning/<透明度>。 */
+  --color-warning-tint-rgb: 245 158 11;
   /* 轻量信息操作保留原蓝色动作层级，与状态提示和主按钮分开。 */
   --color-info-action-rgb: 29 78 216;
   --color-info-action-surface-rgb: 239 246 255;
@@ -276,6 +279,8 @@ html[data-app-theme='dark'],
 
   --color-danger-rgb: 251 113 133;
   --color-warning-rgb: 252 211 77;
+  /* 暗色下琥珀底直接取前景黄，低透明度叠在深色表面即可。 */
+  --color-warning-tint-rgb: 252 211 77;
   --color-success-rgb: 134 239 172;
   --color-info-rgb: 147 197 253;
   --color-info-action-rgb: 147 197 253;
@@ -434,6 +439,8 @@ html[data-app-theme='dark'][data-grad-enabled='false'] {
   --text-secondary: #706452;
   --app-bg: #f7f1e3;
   --sidebar-bg: #f2e9d5;
+  /* 暖色画布自身偏暗，琥珀前景要深一档才能保住 4.5:1。 */
+  --color-warning-rgb: 162 74 8;
 }
 
 [data-reader-scope][data-reader-canvas='green'] {
@@ -473,6 +480,8 @@ html[data-app-theme='dark'][data-grad-enabled='false'] {
   --text-secondary: #566c5b;
   --app-bg: #eaf3ec;
   --sidebar-bg: #e0eee3;
+  /* 暖色画布自身偏暗，琥珀前景要深一档才能保住 4.5:1。 */
+  --color-warning-rgb: 162 74 8;
 }
 
 [data-reader-scope][data-reader-canvas='dark'] {

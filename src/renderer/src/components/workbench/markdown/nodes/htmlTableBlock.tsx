@@ -177,7 +177,7 @@ function renderHtmlNode(node: ChildNode, key: string): ReactNode {
   }
   if (tag === 'mark') {
     return (
-      <mark key={key} className="rounded bg-warning/25 px-0.5 text-inherit">
+      <mark key={key} className="rounded bg-warning-tint/25 px-0.5 text-inherit">
         {children}
       </mark>
     )

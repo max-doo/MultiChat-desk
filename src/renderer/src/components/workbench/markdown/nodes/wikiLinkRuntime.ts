@@ -106,7 +106,7 @@ const CHIP_BASE_CLASSES =
 const CHIP_RESOLVED_COLOR_CLASSES =
   'text-primary hover:bg-primary-fill/10 cursor-pointer'
 const CHIP_MISSING_COLOR_CLASSES =
-  'text-warning hover:bg-warning/10 cursor-default'
+  'text-warning hover:bg-warning-tint/10 cursor-default'
 
 export interface WikiLinkRenderResolution {
   /** 解析到的目标相对路径；null 为缺失 */

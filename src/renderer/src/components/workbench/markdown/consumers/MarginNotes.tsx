@@ -675,7 +675,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
       <button
         type="button"
         onClick={compactMode ? handleOpenCompactNote : handleToggleMarginNotes}
-        className="h-7 px-1.5 rounded-md text-warning hover:bg-warning/10 flex items-center gap-1 transition-colors"
+        className="h-7 px-1.5 rounded-md text-warning hover:bg-warning-tint/10 flex items-center gap-1 transition-colors"
         title={`${compactMode ? '打开' : '展开'}标注 (${totalCount})${unresolvedCount ? `，未解决 ${unresolvedCount}` : ''}`}
         aria-label={`${compactMode ? '打开' : '展开'}标注，共 ${totalCount} 条，未解决 ${unresolvedCount} 条`}
       >
@@ -822,7 +822,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
             return (
               <div
                 key={item.id}
-                className="rounded-md bg-warning/10 p-1.5 text-caption"
+                className="rounded-md bg-warning-tint/10 p-1.5 text-caption"
               >
                 <div className="line-through decoration-warning/60 break-words text-fg-muted/70">
                   {item.originalQuote || item.quote}
@@ -941,7 +941,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
               <button
                 type="button"
                 onClick={handleToggleMarginNotes}
-                className="h-7 px-1.5 rounded-md text-warning hover:bg-warning/10 flex items-center gap-1 transition-colors"
+                className="h-7 px-1.5 rounded-md text-warning hover:bg-warning-tint/10 flex items-center gap-1 transition-colors"
                 title="收起标注"
                 aria-label="收起标注"
               >
@@ -1016,7 +1016,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
       )}
 
       {documentAnnotationCount >= ANNOTATION_CLEANUP_THRESHOLD && (
-        <div className="mb-2 rounded-lg border border-warning/30 bg-warning/10 p-2 text-caption text-warning">
+        <div className="mb-2 rounded-lg border border-warning/30 bg-warning-tint/10 p-2 text-caption text-warning">
           当前文档标注 {documentAnnotationCount} 条，建议清理未解决标注
         </div>
       )}

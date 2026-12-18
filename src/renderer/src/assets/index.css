@@ -594,7 +594,7 @@ webview[tabindex="-1"] {
 }
 
 ::highlight(multichat-local-note-focus) {
-  background: rgb(var(--color-warning-rgb));
+  background: rgb(var(--color-warning-tint-rgb));
   color: rgb(var(--color-on-highlight-rgb));
 }
 
@@ -744,7 +744,7 @@ webview[tabindex="-1"] {
 }
 [data-footnote-missing='true'] .workbench-footnote-ref-pill {
   color: rgb(var(--color-warning-rgb));
-  background-color: rgb(var(--color-warning-rgb) / 0.14);
+  background-color: rgb(var(--color-warning-tint-rgb) / 0.14);
   border: 1px dashed rgb(var(--color-warning-rgb) / 0.55);
 }
 .PlaygroundEditorTheme__footnoteDef {
@@ -822,7 +822,7 @@ webview[tabindex="-1"] {
   border-radius: 2px;
 }
 .PlaygroundEditorTheme__mark {
-    background: rgb(var(--color-warning-rgb) / 0.15);
+    background: rgb(var(--color-warning-tint-rgb) / 0.15);
     border-bottom: 1px dashed rgb(var(--color-warning-rgb) / 0.6);
     color: inherit;
     padding-bottom: 1px;

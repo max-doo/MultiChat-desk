@@ -107,7 +107,7 @@ MultiChat Desk 是一个 Electron 多模型聊天工作台，UI 属于 **Operate
 | 表面 | 画布、面板、工具条、浮层、输入框、代码底和交互状态 | `bg-surface`、`bg-surface-chrome`、`bg-surface-browser-toolbar`、`bg-surface-panel`、`bg-surface-elevated`、`bg-surface-input`、`bg-surface-code`、`bg-surface-hover`、`bg-surface-panel-hover` |
 | 边框 | 容器轮廓与分隔线 | `border-border`、`border-border-subtle`、`border-border-strong` |
 | 文字 | 正文、次要信息、辅助信息和禁用内容 | `text-fg-primary`、`text-fg-secondary`、`text-fg-muted`、`text-fg-subtle`、`text-fg-disabled` |
-| 状态 | 错误、警告、成功与提示信息 | `text-danger`、`text-warning`、`text-success`、`text-info`，底色使用同角色的透明度组合 |
+| 状态 | 错误、警告、成功与提示信息 | `text-danger`、`text-warning`、`text-success`、`text-info`，底色使用同角色的透明度组合；警告例外，底色用 `bg-warning-tint` |
 | 图标色阶 | 状态与文件类型图标；与状态文字分开取值，图标不追随文字的对比度加深 | `text-accent-amber`、`text-accent-amber-emphasis`、`text-accent-blue`、`text-icon-success`、`text-icon-danger`、`text-icon-error`、`text-icon-mindmap`、`text-icon-drawio` |
 | 信息操作 | 浅底信息型按钮及其悬停、描边和前景 | `text-info-action`、`bg-info-action-surface`、`border-info-action-border` |
 | 版本活动 | 未提交改动、未推送提交及提交图的对应状态 | `text-git-change`、`text-git-change-emphasis`、`bg-git-change` |
@@ -230,7 +230,9 @@ JavaScript 可以调用 `resolveReaderTheme` 决定要用哪个语义边界，�
 
 ### Badge / 状态标签
 
-`rounded-full` + `text-tiny font-semibold` + 状态色低透明底与对应前景，如 `bg-warning/10 text-warning`、`bg-danger/10 text-danger`。实心状态标签使用 `bg-*-fill text-on-fill`。
+`rounded-full` + `text-tiny font-semibold` + 状态色低透明底与对应前景，如 `bg-warning-tint/10 text-warning`、`bg-danger/10 text-danger`。实心状态标签使用 `bg-*-fill text-on-fill`。
+
+警告的前景和浅底分开取值：`text-warning` 按文字对比度取深琥珀，浅底用 `bg-warning-tint` 的亮琥珀透明度组合。如果让前景自己兼做底色，为了文字自洽，前景只能被压成棕色。
 
 ### 输入框
 

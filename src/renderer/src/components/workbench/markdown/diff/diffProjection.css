@@ -107,8 +107,8 @@
 }
 .mc-diff-block-format:not(.node-codeBlock) {
   position: relative;
-  background: rgb(var(--color-warning-rgb) / 0.1);
-  box-shadow: inset 2px 0 0 rgb(var(--color-warning-rgb) / 0.55);
+  background: rgb(var(--color-warning-tint-rgb) / 0.1);
+  box-shadow: inset 2px 0 0 rgb(var(--color-warning-tint-rgb) / 0.55);
 }
 
 
@@ -145,11 +145,11 @@
   background-color: rgb(var(--color-success-rgb) / 0.12);
 }
 .mc-codeblock:has(.mc-diff-block-format) {
-  border-color: rgb(var(--color-warning-rgb) / 0.45);
-  border-left: 3px solid rgb(var(--color-warning-rgb) / 0.75);
+  border-color: rgb(var(--color-warning-tint-rgb) / 0.45);
+  border-left: 3px solid rgb(var(--color-warning-tint-rgb) / 0.75);
 }
 .mc-codeblock:has(.mc-diff-block-format) .mc-codeblock-header {
-  background-color: rgb(var(--color-warning-rgb) / 0.12);
+  background-color: rgb(var(--color-warning-tint-rgb) / 0.12);
 }
 
 
@@ -354,8 +354,8 @@
   margin: 4px 0 2px;
   padding: 4px 8px;
   border-radius: 6px;
-  background: rgb(var(--color-warning-rgb) / 0.1);
-  border-left: 3px solid rgb(var(--color-warning-rgb) / 0.55);
+  background: rgb(var(--color-warning-tint-rgb) / 0.1);
+  border-left: 3px solid rgb(var(--color-warning-tint-rgb) / 0.55);
 }
 .mc-diff-fm-badge {
   font-size: 11px;

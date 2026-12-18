@@ -60,10 +60,12 @@ describe('theme color contract', () => {
       const base = rgb(roles, floor)
       for (const role of ['warning', 'success', 'danger', 'info']) {
         const ink = rgb(roles, role)
+        // warning 的浅底取亮琥珀（tint），其余角色仍是自身透明度组合。
+        const tint = role === 'warning' ? rgb(roles, 'warning-tint') : ink
         // Includes independently-used tint/elevation and the equation error surface.
         for (const alpha of [0, .1, .14, .15]) {
           const minimum = role === 'danger' ? 3 : 4.5
-          expect(contrast(ink, mix(ink, base, alpha)), `${role} on ${floor} at ${alpha}`).toBeGreaterThanOrEqual(minimum)
+          expect(contrast(ink, mix(tint, base, alpha)), `${role} on ${floor} at ${alpha}`).toBeGreaterThanOrEqual(minimum)
         }
       }
       const fill = rgb(roles, 'primary-fill')
@@ -146,6 +148,10 @@ describe('theme color contract', () => {
     expect(rgb(light, 'danger')).toEqual([225, 29, 72])
     expect(rgb(light, 'danger-fill')).toEqual([220, 38, 38])
     expect(rgb(dark, 'danger')).toEqual([251, 113, 133])
+    expect(rgb(light, 'warning')).toEqual([174, 80, 9])
+    expect(rgb(light, 'warning-tint')).toEqual([245, 158, 11])
+    expect(rgb(dark, 'warning')).toEqual([252, 211, 77])
+    expect(rgb(dark, 'warning-tint')).toEqual([252, 211, 77])
     expect(rgb(light, 'info-action')).toEqual([29, 78, 216])
     expect(rgb(dark, 'info-action')).toEqual([147, 197, 253])
     expect(light['--color-info-action-surface-rgb']).toBe('239 246 255')

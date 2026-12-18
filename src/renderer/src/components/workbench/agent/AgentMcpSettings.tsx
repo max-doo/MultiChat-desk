@@ -530,7 +530,7 @@ export function AgentMcpSettings({ renderHeader }: AgentMcpSettingsProps): JSX.E
   return (
     <div className="space-y-3 text-label">
       {bridgeError && (
-        <div className="flex items-start gap-1.5 rounded-lg border border-warning/30 bg-warning/[0.08] px-3 py-2 text-caption text-warning">
+        <div className="flex items-start gap-1.5 rounded-lg border border-warning/30 bg-warning-tint/10 px-3 py-2 text-caption text-warning">
           <AppIcon name="warning" size={13} className="mt-px shrink-0" />
           <span>MCP 内核加载失败：{bridgeError}</span>
         </div>
@@ -589,7 +589,7 @@ export function AgentMcpSettings({ renderHeader }: AgentMcpSettingsProps): JSX.E
                       {server.exposureAdjusted && (
                         <span
                           title="配置中的 codemode 档位在当前版本不可用，已按 deferred 生效"
-                          className="shrink-0 rounded bg-warning/10 px-1.5 py-0.5 text-tiny text-warning"
+                          className="shrink-0 rounded bg-warning-tint/10 px-1.5 py-0.5 text-tiny text-warning"
                         >
                           已调整
                         </span>
@@ -608,7 +608,7 @@ export function AgentMcpSettings({ renderHeader }: AgentMcpSettingsProps): JSX.E
                     title={server.trusted ? '取消信任' : '标记信任'}
                     className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40 ${
                       server.trusted
-                        ? 'text-warning hover:bg-warning/10'
+                        ? 'text-warning hover:bg-warning-tint/10'
                         : 'text-fg-muted/60 hover:bg-surface-hover hover:text-fg-muted'
                     }`}
                   >

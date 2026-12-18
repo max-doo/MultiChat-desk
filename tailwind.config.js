@@ -43,6 +43,7 @@ module.exports = {
         },
         danger: 'rgb(var(--color-danger-rgb) / <alpha-value>)',
         warning: 'rgb(var(--color-warning-rgb) / <alpha-value>)',
+        'warning-tint': 'rgb(var(--color-warning-tint-rgb) / <alpha-value>)',
         success: 'rgb(var(--color-success-rgb) / <alpha-value>)',
         info: 'rgb(var(--color-info-rgb) / <alpha-value>)',
         icon: {

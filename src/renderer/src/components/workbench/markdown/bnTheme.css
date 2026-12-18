@@ -388,6 +388,8 @@
  */
 .mc-callout {
   --mc-callout-rgb: var(--color-info-rgb);
+  /* 底色走亮琥珀，正文仍是编辑器常规字色，不与类型色绑定。 */
+  --mc-callout-tint-rgb: var(--mc-callout-rgb);
   --mc-callout-alpha: 0.09;
   /* .bn-block-content 是 flex 容器：不显式声明 flex 增长会被收缩到内容宽度，
    * 卡片必须占满整行（飞书高亮块通栏形态） */
@@ -398,8 +400,8 @@
   gap: 8px;
   padding: 12px 16px;
   border-radius: 8px;
-  border: 1px solid rgb(var(--mc-callout-rgb) / 0.24);
-  background: rgb(var(--mc-callout-rgb) / var(--mc-callout-alpha));
+  border: 1px solid rgb(var(--mc-callout-tint-rgb) / 0.24);
+  background: rgb(var(--mc-callout-tint-rgb) / var(--mc-callout-alpha));
 }
 .mc-callout[data-alert-type="note"] {
   --mc-callout-rgb: var(--color-info-rgb);
@@ -412,6 +414,7 @@
 }
 .mc-callout[data-alert-type="warning"] {
   --mc-callout-rgb: var(--color-warning-rgb);
+  --mc-callout-tint-rgb: var(--color-warning-tint-rgb);
 }
 .mc-callout[data-alert-type="caution"] {
   --mc-callout-rgb: var(--color-danger-rgb);
