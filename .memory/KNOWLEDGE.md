@@ -546,6 +546,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **同一业务图标只能保留一个语义名，不同业务不要共用语义名**：标注图标统一用 `annotation` 映射，当前图形为 `MessageSquareText`（message-square-text），不要再保留 `add_comment`、`sticky_note_2` 等多个名字指向同一或相近图形；Agent 新建会话必须使用独立的 `new_session` 语义名映射 `MessageSquarePlus`。修改单个业务图标前先检查 `AppIcon name` 是否被别处复用，被复用时先拆分语义名再改映射；右键菜单传入的 `icon` 字符串也要与 `APP_ICON_MAP` 使用同一个名字。
 
+- **渐变开关的关闭态底色必须与渐变同源成对定义**（2026-12-18 实证）：`themeTokens.css` 中渐变开关由 `html[data-grad-enabled='false']` 覆盖 `--app-bg` 实现，关闭态曾直接复用渐变最末端的 `#ebf4ff`（线性渐变 100% 处，整条渐变里最暗、最饱和的蓝），而渐变生效时屏幕上实际看到的是中段偏亮的 `#f5f9ff` 一带，于是「关掉渐变」的观感是背景突然变深变蓝。修法是在亮/暗两个主题块里各定义 `--app-bg-flat`（取渐变中段代表色：浅色 `#f5f9ff`、深色 `#10141c`），关闭态统一写 `--app-bg: var(--app-bg-flat)`，让平涂底色和渐变观感同源。新增或调整渐变方案时，端点色只属于渐变本身，不要拿来当关闭态底色。
+
 - **portal 菜单会被 document 捕获阶段监听器误杀**：React 事件冒泡沿 virtual tree 穿行 portal，组件内 `stopPropagation` 能挡住 React 监听器，但挡不住 `document.addEventListener('mousedown', fn, true)` 捕获阶段原生监听器——它在事件到达目标前就触发。挂 `menuRef` 的 contains 判定对 portal 菜单失效（ref 未挂或 portal 根不在检查链）时，菜单项 onClick 尚未执行菜单已被销毁。可靠逃逸口：菜单根加 `data-*` 属性（如 `data-free-companion`），宿主文档级监听器里 `target.closest('[data-free-companion]')` 命中即放行；菜单自身用全屏透明遮罩负责点外关闭。多实例 HTML 预览的全局广播事件（如标注捕获 `WORKBENCH_HTML_ANNOTATION_EVENT`）会让所有 iframe 并行响应，正确路由是用事件 detail 携带右键光标坐标，实例按 `iframe.getBoundingClientRect()` 命中过滤——比 frameURL 匹配稳（iframe 内导航后 URL 已变，且 buildAnnotationUrl 带 cache-busting query 不可能全等）。
 
 - **position:fixed 浮层禁止按"侧栏=视口最左列"的 legacy 布局假设硬编码视口相对坐标**：`WorkbenchFooterPopover` 曾硬编码 `left: 4px`（贴视口左缘），在单栏工作台成立，但自由工作台多文件面板并存时所有面板的底部弹层（vault 切换/Git/工作区设置共用基座）全部错投到第一个面板——用户感知像"状态串台"，实为纯定位 bug。定位基准必须沿触发器 DOM 链取实际容器边缘：容器加稳定钩子（`data-filetree-footer`），`anchorRef.current.closest('[data-filetree-footer]').getBoundingClientRect().left` 计算 left。修一处基座时审计共享它的全部弹层；同时先排查状态层（pane store 隔离）排除真泄漏再定性，避免误改隔离架构。
@@ -553,6 +555,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **文件类型图标收敛时保留 Markdown/TXT 与图片原图标**：Material Symbols/Lucide 是通用操作图标体系，vscode-material-icon-theme 是按扩展名显示语言或文件品牌的另一体系，不能把后者当作 Lucide 迁移残留。工作台的 PDF、Word、Excel、PPT、代码与压缩包可以统一走 `FileTypeIcon` 本地 SVG；`.md`、`.markdown`、`.txt` 继续沿用原来的 `description` AppIcon，位图继续用 `image`，`.svg` 用 `draw`，不纳入这次 SVG 统一范围。
 
 - **临时构造 `FileTypeIcon` 节点要补齐 `WorkbenchFileNode` 必填字段**：`FileTypeIcon` 接收完整的 `WorkbenchFileNode`，其中 `fullPath` 是必填绝对路径。预览类组件按 `activeFilePath` 临时拼节点时，`path` 和 `fullPath` 都要赋值；只补 `path` 会触发 TS2741。
+
+- **`glass-panel` 描边是白色高光，明暗观感一致性要调 token 而不是加 `dark:` 分支**（2026-12-18 实证）：浅色 `rgba(255,255,255,0.8)` 叠在白底卡片上色差只有 2.4，肉眼等同无描边；深色 `rgba(214,228,255,0.08)` 叠在 `rgba(26,30,39,0.78)` 卡片上色差却有 17.5，于是设置页卡片在深色下凭空多出一圈可见发丝线。判断某处「深浅不一致」时，先把描边与填充分别按 alpha 合成到底色上算色差，再决定改哪个变量；深色描边压到 `0.025` 即与浅色观感对齐。同理，工作台文档模式中编辑区与主/副侧栏面板统一不画描边（`WorkbenchPage` 的右栏容器与编辑器容器只保留圆角与底色），不再逐边补 `border-*`。浏览器标签选中态用 `bg-surface-browser-toolbar` 与下方地址栏同色，地址栏容器用 `py-2` 留白、输入 pill 保持 `rounded-full`。
 
 - **`AppIcon` 块级化后要显式居中**：`AppIcon` 统一渲染为 SVG，赋予 `block` 类名后会脱离父级 inline 或 `text-center` 的影响，默认 `margin-left: 0` 靠左。空状态提示中要与居中文本对齐，必须配合 `mx-auto`，或把父容器设为 `flex flex-col items-center`。
 
@@ -667,6 +671,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **图片右键「发送到 AI」复用既有上传管线，`workbench-file://` 要专用 resolve IPC**：右键菜单通过 `WORKBENCH_SEND_IMAGE_EVENT` 把 `srcURL` 交给 AI 侧边栏，上传走既有 `FileUploadData`/`uploadFilesToCurrentModel` 管线。`workbench-file://` 的真实路径只有主进程能在授权白名单内解析（`resolveWorkbenchFileRequest`），渲染层不自行解码 URL，需 `workbench:resolve-file-url` IPC 把真实路径交还后直接按磁盘文件上传，不复制临时文件；`blob:`/`data:`/`http(s):` 则 `fetch` 取字节经 `create-temp-upload-file` 落临时目录，上传完 `cleanupUploadTemp` 清理。
 
 - **组件级右键菜单只需 `preventDefault` 即可与全局 `CustomContextMenu` 共存，但接管前必须盘点存量菜单项**：Layout 里的全局 DOM 右键处理器先检查 `e.defaultPrevented` 退让，组件自建菜单（如图片预览画布、公式节点）不需要 `stopPropagation` 或额外标记；反过来如果忘了 `preventDefault`，自绘菜单之外还会叠加全局复制/粘贴菜单。**接管一个已走全局菜单的区域时，新建菜单会顶掉全部存量项**——`<img>` 上原本有「发送到 AI 侧边栏 / 复制图片 / 图片另存为」三件套（复制优先主进程 `copyImageAt` 保原编码，渲染层 `copyImageElementToClipboard` 兜底），曾因此造成用户可感知回归；接入前先按全局菜单的构造逻辑逐项迁移或明确裁剪。二级 hover 菜单（级联子菜单）与主菜单必须保持 DOM 嵌套（`position: fixed` 定位不影响 `contains` 命中），否则主菜单的 `mouseleave` 与外部点击关闭会在移向子菜单时误触发。
+
+- **选区右键菜单的 Agent 注入需按宿主和目标类型路由**：常规工作台通过 `routeKbPanel('agent')` 激活最近使用的 Agent，没有实例时在副侧边栏创建；自由工作台优先当前聚焦 Agent，其次唯一 Agent，多 Agent 且无明确焦点时只列 Agent 目标供选择；无 Agent 时优先复用空面板，再新建，满载时不替换现有内容。统一选区菜单、伴读菜单、GenOffice 原生菜单、Markdown 块菜单和 Webview 菜单都应传递选区文本到这条草稿注入路径。注入使用引用格式、追加到既有草稿并聚焦，不自动发送；自由工作台的多目标子菜单须按动作过滤目标类型，避免“发送到Agent”误投网页 AI。
 
 - **模态层（`z-modal`=100）内的右键不能依赖全局 `CustomContextMenu`**：全局菜单浮层是 `z-50`，即使 contextmenu 事件链正常走完，菜单也会被模态遮罩盖住而不可见，表现为“右键完全无反应”（图片 Lightbox 曾因此失效）。正确做法是在模态组件内自建接管式右键菜单，层级按 DESIGN.md 特例用 `z-[110+]` 并在注释说明；菜单 Esc 关闭要防模态 capture 阶段的快捷键监听先一步吞掉事件（Lightbox 是 Esc 先关菜单、无菜单才关查看器），切换内容（翻页/换文档）时应联动收菜单避免陈旧上下文。
 

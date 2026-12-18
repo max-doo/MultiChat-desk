@@ -8,7 +8,7 @@
 
 | id | 触发词或文件路径 | KNOWLEDGE 章节 | 适用说明 |
 |---|---|---|---|
-| `theme-surfaces` | surface-chrome、surface-elevated、深色工具栏、标签栏、分段控件 | ### 工作台 UI 与图标 | 深色壳层的表面层级与工具栏/标签槽位对齐 |
+| `theme-surfaces` | surface-chrome、surface-elevated、深色工具栏、标签栏、分段控件、glass-panel、卡片描边、色差、地址栏、surface-browser-toolbar | ### 工作台 UI 与图标 | 深色壳层的表面层级与工具栏/标签槽位对齐，明暗描边观感对齐 |
 | `workbench-epub` | EPUB、epubService、WorkbenchEpubDocument、编辑脏状态、XHTML 自闭合标签、OCF 重打包、mimetype STORE | ### 工作台文件与上传 | EPUB 浏览器渲染兼容、OCF 重打包与编辑脏状态边界 |
 | `workbench-media` | WorkbenchMediaPreview、媒体预览、MEDIA_MIME_TYPES、VIDEO_EXTENSIONS、AUDIO_EXTENSIONS、workbench-file Range、206、416、AC-3、webkitAudioDecodedByteCount | ### 工作台文件与上传 | 原生音视频预览的分类、流式 Range 协议、CSP 与播放生命周期；StrictMode 与时序陷阱也在此核对 |
 | `webview-capture` | selectors.ts、webviewScripts.ts、webview 点击不冒泡、透明捕获层、菜单失焦、宿主失焦、contenteditable、Slate、CodeMirror、回复采集、整段对话、快照、虚拟代码框 | ### Webview 采集与平台自动化 | 先确认当前 DOM 与调用链；采集结果要区分未完成和解析失败 |
