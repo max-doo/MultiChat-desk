@@ -22,15 +22,15 @@ export function workerStatusVisual(worker: Pick<WorkerRecord, 'status' | 'turnBu
     case 'queued':
       return { icon: 'schedule', className: 'text-fg-muted', spin: false, label: '排队中' }
     case 'completed':
-      return { icon: 'check', className: 'text-success', spin: false, label: '已完成' }
+      return { icon: 'check', className: 'text-icon-success', spin: false, label: '已完成' }
     case 'error':
-      return { icon: 'error', className: 'text-danger', spin: false, label: '出错' }
+      return { icon: 'error', className: 'text-icon-error', spin: false, label: '出错' }
     case 'stopped':
       return { icon: 'stop', className: 'text-fg-muted', spin: false, label: '已停止' }
     case 'aborted':
       return exhausted
-        ? { icon: 'warning', className: 'text-warning', spin: false, label: '已达 turn 上限' }
-        : { icon: 'close', className: 'text-danger', spin: false, label: '已中止' }
+        ? { icon: 'warning', className: 'text-accent-amber', spin: false, label: '已达 turn 上限' }
+        : { icon: 'close', className: 'text-icon-error', spin: false, label: '已中止' }
     default:
       return { icon: 'help', className: 'text-fg-muted', spin: false, label: '未知' }
   }
@@ -44,7 +44,7 @@ export function WorkerTypeBadge({ type }: { type: WorkerType }): JSX.Element {
   const readOnly = isReadOnlyWorkerType(type)
   const cls = readOnly
     ? 'border border-border-strong text-fg-muted bg-transparent'
-    : 'border border-transparent bg-info/10 text-info'
+    : 'border border-transparent bg-info/10 text-info-action'
   return (
     <span className={`px-1.5 py-px rounded text-tiny leading-4 font-medium shrink-0 select-none ${cls}`}>
       {type}

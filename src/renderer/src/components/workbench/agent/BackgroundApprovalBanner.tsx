@@ -43,7 +43,7 @@ export const BackgroundApprovalBanner = memo(function BackgroundApprovalBanner({
       <div className="px-5 pb-1.5 select-none">
         <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface-solid shadow-sm text-label">
           <div className="flex items-center gap-2.5 px-3 py-2">
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-warning/10 text-warning">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-warning/10 text-accent-amber-emphasis">
               <AppIcon name="shield_alert" size={14} />
             </span>
             <div className="min-w-0 flex-1">
@@ -89,7 +89,7 @@ export const BackgroundApprovalBanner = memo(function BackgroundApprovalBanner({
           aria-expanded={expanded}
           className="w-full flex items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-surface-subtle focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/50"
         >
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-warning/10 text-warning">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-warning/10 text-accent-amber-emphasis">
             <AppIcon name="shield_alert" size={14} />
           </span>
           <span className="shrink-0 text-label font-medium text-fg-primary">

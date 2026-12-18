@@ -24,7 +24,7 @@ export function FileChipIcon({
   const imgClassName = isEm ? 'w-[1em] h-[1em]' : 'w-3.5 h-3.5'
   // .mindmap.md 优先于 markdown：后缀 ext 是 .md，但语义是导图
   if (name.toLowerCase().endsWith('.mindmap.md')) {
-    return <AppIcon name="diagram_flow_horizontal" size={size} className={`shrink-0 text-accent-indigo ${className}`} />
+    return <AppIcon name="diagram_flow_horizontal" size={size} className={`shrink-0 text-icon-mindmap ${className}`} />
   }
   if (BITMAP_EXTENSIONS.has(ext)) {
     return <AppIcon name="image" size={size} className={`shrink-0 text-accent-purple ${className}`} />
@@ -33,10 +33,10 @@ export function FileChipIcon({
     return <AppIcon name="draw" size={size} className={`shrink-0 text-accent-purple ${className}`} />
   }
   if (MARKDOWN_EXTENSIONS.has(ext)) {
-    return <AppIcon name="description" size={size} className={`shrink-0 text-info ${className}`} />
+    return <AppIcon name="description" size={size} className={`shrink-0 text-accent-blue ${className}`} />
   }
   if (ext === '.drawio' || ext === '.dio') {
-    return <AppIcon name="diagram_flow_vertical" size={size} className={`shrink-0 text-accent-orange ${className}`} />
+    return <AppIcon name="diagram_flow_vertical" size={size} className={`shrink-0 text-icon-drawio ${className}`} />
   }
   return (
     <FileTypeIcon

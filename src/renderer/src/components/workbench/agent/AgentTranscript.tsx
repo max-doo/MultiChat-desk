@@ -544,7 +544,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-body text-warning"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <AppIcon name="progress_activity" size={14} className="shrink-0 animate-spin text-warning" />
+            <AppIcon name="progress_activity" size={14} className="shrink-0 animate-spin text-accent-amber-emphasis" />
             <span className="truncate">
               限流或网络异常，正在自动重试（第 {retryState.attempt}/{retryState.maxAttempts} 次，约{' '}
               {Math.max(1, Math.ceil(retryState.delayMs / 1000))}s 后重发）

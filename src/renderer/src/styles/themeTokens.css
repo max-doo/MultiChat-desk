@@ -20,6 +20,7 @@
   --color-app-rgb: 252 252 252;
   --color-sidebar-rgb: 255 255 255;
   --app-bg: radial-gradient(ellipse at bottom, #fffef5 0%, #fff2f5 30%, #f5f9ff 65%, #ebf4ff 100%);
+  --app-bg-flat: #f5f9ff;
   --sidebar-bg: rgba(255, 255, 255, 0.8);
   --app-noise-opacity: 0;
   --web-start-bg-color: #fafafa;
@@ -33,6 +34,7 @@
   --color-surface-rgb: 255 255 255;
   --color-surface-solid-rgb: 255 255 255;
   --color-surface-chrome-rgb: 248 250 252;
+  --color-surface-browser-toolbar-rgb: 255 255 255;
   --color-surface-panel-rgb: 255 255 255;
   --color-surface-panel-hover-rgb: 238 242 249;
   --color-surface-panel-alpha: 0.72;
@@ -123,6 +125,23 @@
   --color-accent-amber-rgb: 245 158 11;
   --color-accent-amber-emphasis-rgb: 217 119 6;
 
+  /* 图标色阶：图标沿用重构前的浅色取值，暗色保持现状；文字与徽章继续用状态角色。
+     琥珀与蓝的浅色值已由 accent-amber / accent-amber-emphasis / accent-blue 覆盖，不重复定义。 */
+  --color-icon-success-rgb: 5 150 105;
+  --color-icon-danger-rgb: 244 63 94;
+  --color-icon-error-rgb: 239 68 68;
+  --color-icon-mindmap-rgb: 99 102 241;
+  --color-icon-drawio-rgb: 240 135 5;
+
+  /* 思考强度滑块表达固定的低到高色阶，明暗外观共用同一套视觉。 */
+  --thinking-slider-track: rgba(148, 163, 184, 0.24);
+  --thinking-slider-fill: linear-gradient(90deg, #3b82f6 0%, #d2e8ff 35%, #ffc8da 65%, #fff5d6 100%);
+  --thinking-slider-dot-passed: rgba(51, 65, 85, 0.35);
+  --thinking-slider-dot-idle: rgba(148, 163, 184, 0.6);
+  --thinking-slider-thumb-bg: #fff;
+  --thinking-slider-thumb-border: rgba(226, 232, 240, 0.8);
+  --thinking-slider-thumb-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
+
   /* 共享浮层、阴影与滚动条 */
   --glass-panel-bg: rgba(255, 255, 255, 0.7);
   --glass-panel-border: rgba(255, 255, 255, 0.8);
@@ -206,6 +225,7 @@ html[data-app-theme='dark'],
   --color-sidebar-rgb: 19 21 27;
   --sidebar-bg: rgba(19, 21, 27, 0.84);
   --app-bg: radial-gradient(ellipse at bottom, #131924 0%, #10141c 42%, #0e1015 76%, #0c0e12 100%);
+  --app-bg-flat: #10141c;
   --app-noise-opacity: 0;
   --web-start-bg-color: #111318;
   --web-start-bg-image:
@@ -217,6 +237,7 @@ html[data-app-theme='dark'],
   --color-surface-rgb: 22 24 30;
   --color-surface-solid-rgb: 22 24 30;
   --color-surface-chrome-rgb: 19 21 27;
+  --color-surface-browser-toolbar-rgb: 29 33 42;
   --color-surface-panel-rgb: 29 33 42;
   --color-surface-panel-hover-rgb: 37 42 54;
   --color-surface-panel-alpha: 0.82;
@@ -286,8 +307,14 @@ html[data-app-theme='dark'],
   --color-accent-amber-rgb: 245 158 11;
   --color-accent-amber-emphasis-rgb: 251 191 36;
 
+  --color-icon-success-rgb: 134 239 172;
+  --color-icon-danger-rgb: 251 113 133;
+  --color-icon-error-rgb: 251 113 133;
+  --color-icon-mindmap-rgb: 129 140 248;
+  --color-icon-drawio-rgb: 251 146 60;
+
   --glass-panel-bg: rgba(26, 30, 39, 0.78);
-  --glass-panel-border: rgba(214, 228, 255, 0.08);
+  --glass-panel-border: rgba(214, 228, 255, 0.025);
   --glass-panel-heavy-bg: rgba(26, 30, 39, 0.92);
   --glass-panel-heavy-border: rgba(214, 228, 255, 0.11);
   --glass-menu-bg:
@@ -347,11 +374,11 @@ html[data-app-theme='dark'] {
 }
 
 html[data-grad-enabled='false'] {
-  --app-bg: #ebf4ff;
+  --app-bg: var(--app-bg-flat);
 }
 
 html[data-app-theme='dark'][data-grad-enabled='false'] {
-  --app-bg: #0e1015;
+  --app-bg: var(--app-bg-flat);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -379,6 +406,7 @@ html[data-app-theme='dark'][data-grad-enabled='false'] {
   --color-surface-rgb: 247 241 227;
   --color-surface-solid-rgb: 247 241 227;
   --color-surface-chrome-rgb: 242 233 213;
+  --color-surface-browser-toolbar-rgb: 247 241 227;
   --color-surface-panel-rgb: 247 241 227;
   --color-surface-panel-hover-rgb: 235 225 204;
   --color-surface-elevated-rgb: 242 233 213;
@@ -417,6 +445,7 @@ html[data-app-theme='dark'][data-grad-enabled='false'] {
   --color-surface-rgb: 234 243 236;
   --color-surface-solid-rgb: 234 243 236;
   --color-surface-chrome-rgb: 224 238 227;
+  --color-surface-browser-toolbar-rgb: 234 243 236;
   --color-surface-panel-rgb: 234 243 236;
   --color-surface-panel-hover-rgb: 218 233 222;
   --color-surface-elevated-rgb: 224 238 227;
@@ -455,6 +484,7 @@ html[data-app-theme='dark'][data-grad-enabled='false'] {
   --color-surface-rgb: 22 24 30;
   --color-surface-solid-rgb: 22 24 30;
   --color-surface-chrome-rgb: 19 21 27;
+  --color-surface-browser-toolbar-rgb: 29 33 42;
   --app-bg: #16181e;
   --sidebar-bg: #13151b;
 }

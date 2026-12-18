@@ -495,7 +495,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                               <AppIcon
                                 name="shield_alert"
                                 size={16}
-                                className="shrink-0 mt-0.5 text-warning"
+                                className="shrink-0 mt-0.5 text-accent-amber-emphasis"
                               />
                             ) : (
                               <AppIcon
@@ -695,7 +695,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                                         <AppIcon
                                           name="shield_alert"
                                           size={14}
-                                          className="shrink-0 mt-0.5 text-warning"
+                                          className="shrink-0 mt-0.5 text-accent-amber-emphasis"
                                         />
                                         <div className="min-w-0 flex-1">
                                           <div className="flex items-center gap-1.5 min-w-0">

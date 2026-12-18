@@ -320,7 +320,7 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
     if (toolName === 'write_memory') {
       return (
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <AppIcon name="bookmark" size={14} className="text-warning shrink-0" />
+          <AppIcon name="bookmark" size={14} className="text-accent-amber-emphasis shrink-0" />
           <span className="text-body text-fg-primary font-medium shrink-0">写入记忆</span>
           {memoryArg && (
             <span className="font-mono text-body text-fg-secondary truncate">{memoryArg}</span>
@@ -368,7 +368,7 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
     if (toolName === 'read' || toolName === 'read_file') {
       return (
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <AppIcon name="description" size={14} className="text-warning shrink-0" />
+          <AppIcon name="description" size={14} className="text-accent-amber-emphasis shrink-0" />
           <span className="text-body text-fg-primary font-medium">已读取</span>
           <button
             type="button"
@@ -400,7 +400,7 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
       >
         <div className={`flex items-center gap-2 min-w-0 flex-1 ${isPartRunning ? 'text-shimmer' : ''}`}>
           {isError ? (
-            <AppIcon name="error" size={14} className="text-danger shrink-0" />
+            <AppIcon name="error" size={14} className="text-icon-danger shrink-0" />
           ) : null}
 
           {renderItemHeader()}
@@ -433,7 +433,7 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
               className="flex items-center gap-1 text-caption text-fg-muted hover:text-fg-primary px-1.5 py-0.5 rounded hover:bg-surface-active transition-colors"
               title="复制全部"
             >
-              {copied ? <AppIcon name="check" size={12} className="text-success" /> : <AppIcon name="content_copy" size={12} />}
+              {copied ? <AppIcon name="check" size={12} className="text-icon-success" /> : <AppIcon name="content_copy" size={12} />}
               <span>{copied ? '已复制' : '复制'}</span>
             </button>
           </div>
@@ -614,7 +614,7 @@ export function ToolGroup({ parts, isRunning = false, cwd }: ToolGroupProps): JS
           className="flex items-center gap-2 py-1 px-1.5 rounded-md hover:bg-surface-hover transition-colors text-left cursor-pointer group text-body text-fg-secondary"
         >
           {hasError ? (
-            <AppIcon name="error" size={16} className="text-danger shrink-0" />
+            <AppIcon name="error" size={16} className="text-icon-danger shrink-0" />
           ) : (
             <AppIcon name={mainIconName} size={16} className="text-fg-secondary group-hover:text-fg-primary transition-colors shrink-0" />
           )}

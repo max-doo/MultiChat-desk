@@ -599,7 +599,7 @@ export function AgentComposer(): JSX.Element {
                   <AppIcon
                     name="folder"
                     size={14}
-                    className={`shrink-0 text-warning ${node.gitIgnored ? 'opacity-65' : ''}`}
+                    className={`shrink-0 text-accent-amber ${node.gitIgnored ? 'opacity-65' : ''}`}
                   />
                 ) : (
                   <FileTypeIcon

@@ -21,6 +21,7 @@ module.exports = {
           chrome: 'rgb(var(--color-surface-chrome-rgb) / <alpha-value>)',
           panel: 'rgb(var(--color-surface-panel-rgb) / var(--color-surface-panel-alpha))',
           'panel-hover': 'rgb(var(--color-surface-panel-hover-rgb) / <alpha-value>)',
+          'browser-toolbar': 'rgb(var(--color-surface-browser-toolbar-rgb) / <alpha-value>)',
           elevated: 'rgb(var(--color-surface-elevated-rgb) / <alpha-value>)',
           subtle: 'rgb(var(--color-surface-subtle-rgb) / var(--color-surface-subtle-alpha))',
           hover: 'rgb(var(--color-surface-hover-rgb) / var(--color-surface-hover-alpha))',
@@ -44,6 +45,13 @@ module.exports = {
         warning: 'rgb(var(--color-warning-rgb) / <alpha-value>)',
         success: 'rgb(var(--color-success-rgb) / <alpha-value>)',
         info: 'rgb(var(--color-info-rgb) / <alpha-value>)',
+        icon: {
+          success: 'rgb(var(--color-icon-success-rgb) / <alpha-value>)',
+          danger: 'rgb(var(--color-icon-danger-rgb) / <alpha-value>)',
+          error: 'rgb(var(--color-icon-error-rgb) / <alpha-value>)',
+          mindmap: 'rgb(var(--color-icon-mindmap-rgb) / <alpha-value>)',
+          drawio: 'rgb(var(--color-icon-drawio-rgb) / <alpha-value>)'
+        },
         'info-action': 'rgb(var(--color-info-action-rgb) / <alpha-value>)',
         'info-action-surface': 'rgb(var(--color-info-action-surface-rgb) / var(--color-info-action-surface-alpha))',
         'info-action-surface-hover': 'rgb(var(--color-info-action-surface-hover-rgb) / var(--color-info-action-surface-hover-alpha))',

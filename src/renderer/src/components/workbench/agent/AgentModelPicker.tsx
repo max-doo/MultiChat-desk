@@ -653,14 +653,16 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
             </div>
 
             <div>
-              <div className="relative h-6 rounded-full bg-surface-active overflow-hidden select-none">
-                {/* 渐变激活填充条：消费语义色角色，随最近主题边界解析。 */}
+              <div
+                className="relative h-6 rounded-full overflow-hidden select-none"
+                style={{ background: 'var(--thinking-slider-track)' }}
+              >
+                {/* 强度色阶是固定的控件语义，明暗外观保持同一套渐变。 */}
                 <div
                   className="absolute inset-0 transition-all duration-150"
                   style={{
                     clipPath: `inset(0 calc((100% - 24px) * ${1 - thinkingRatio}) 0 0 round 9999px)`,
-                    background:
-                      'linear-gradient(90deg, rgb(var(--color-primary-fill-rgb)) 0%, rgb(var(--color-accent-sky-rgb)) 35%, rgb(var(--color-accent-pink-rgb)) 65%, rgb(var(--color-highlight-rgb)) 100%)'
+                    background: 'var(--thinking-slider-fill)'
                   }}
                 />
                 {thinkingLevels.map((lvl, idx) => {
@@ -670,18 +672,24 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
                   return (
                     <span
                       key={lvl}
-                      className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full pointer-events-none transition-colors ${
-                        isPassed
-                          ? 'bg-fg-primary/75'
-                          : 'bg-fg-muted/40'
-                      }`}
-                      style={{ left: `calc(12px + (100% - 24px) * ${ratio})` }}
+                      className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full pointer-events-none transition-colors"
+                      style={{
+                        left: `calc(12px + (100% - 24px) * ${ratio})`,
+                        background: isPassed
+                          ? 'var(--thinking-slider-dot-passed)'
+                          : 'var(--thinking-slider-dot-idle)'
+                      }}
                     />
                   )
                 })}
                 <div
-                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-surface-elevated shadow-md border border-border-subtle pointer-events-none transition-all duration-150"
-                  style={{ left: `calc(12px + (100% - 24px) * ${thinkingRatio})` }}
+                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-5 h-5 rounded-full pointer-events-none transition-all duration-150"
+                  style={{
+                    left: `calc(12px + (100% - 24px) * ${thinkingRatio})`,
+                    background: 'var(--thinking-slider-thumb-bg)',
+                    border: '1px solid var(--thinking-slider-thumb-border)',
+                    boxShadow: 'var(--thinking-slider-thumb-shadow)'
+                  }}
                 />
                 <input
                   type="range"

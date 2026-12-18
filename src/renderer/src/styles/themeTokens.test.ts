@@ -55,7 +55,7 @@ const scopes: [string, Roles][] = [
 describe('theme color contract', () => {
   it.each(scopes)('%s keeps status, menu and solid action text legible', (_, roles) => {
     const textOnFill = rgb(roles, 'on-fill')
-    const floors = ['app', 'surface-solid', 'surface-panel', 'surface-elevated', 'surface-chrome'] as const
+    const floors = ['app', 'surface-solid', 'surface-panel', 'surface-elevated', 'surface-chrome', 'surface-browser-toolbar'] as const
     for (const floor of floors) {
       const base = rgb(roles, floor)
       for (const role of ['warning', 'success', 'danger', 'info']) {
@@ -88,6 +88,7 @@ describe('theme color contract', () => {
     expect(rules['.bg-overlay-control-strong']).toBe('var(--overlay-control-bg-strong)')
     expect(rules['.bg-drawer-scrim']).toBe('var(--drawer-scrim)')
     expect(rules['.bg-surface-chrome']).toContain('--color-surface-chrome-rgb')
+    expect(rules['.bg-surface-browser-toolbar']).toContain('--color-surface-browser-toolbar-rgb')
     expect(rules['.hover\\:bg-surface-panel-hover:hover']).toContain('--color-surface-panel-hover-rgb')
     expect(light['--overlay-control-bg-strong']).toBe('rgba(0, 0, 0, 0.95)')
     expect(light['--drawer-scrim']).toBe('rgba(0, 0, 0, 0.50)')
@@ -98,6 +99,11 @@ describe('theme color contract', () => {
     expect(rules['.text-accent-amber']).toContain('--color-accent-amber-rgb')
     expect(rules['.text-accent-amber-emphasis']).toContain('--color-accent-amber-emphasis-rgb')
     expect(rules['.text-accent-blue']).toContain('--color-accent-blue-rgb')
+    expect(rules['.text-icon-success']).toContain('--color-icon-success-rgb')
+    expect(rules['.text-icon-danger']).toContain('--color-icon-danger-rgb')
+    expect(rules['.text-icon-error']).toContain('--color-icon-error-rgb')
+    expect(rules['.text-icon-mindmap']).toContain('--color-icon-mindmap-rgb')
+    expect(rules['.text-icon-drawio']).toContain('--color-icon-drawio-rgb')
     expect(rules['.text-info-action']).toContain('--color-info-action-rgb')
     expect(rules['.bg-info-action-surface']).toContain('--color-info-action-surface-rgb')
     expect(rules['.border-info-action-border']).toContain('--color-info-action-border-rgb')
@@ -123,6 +129,18 @@ describe('theme color contract', () => {
     expect(rgb(dark, 'accent-amber-emphasis')).toEqual([251, 191, 36])
     expect(rgb(light, 'accent-blue')).toEqual([59, 130, 246])
     expect(rgb(dark, 'accent-blue')).toEqual([96, 165, 250])
+    expect(rgb(light, 'surface-browser-toolbar')).toEqual([255, 255, 255])
+    expect(rgb(dark, 'surface-browser-toolbar')).toEqual([29, 33, 42])
+    expect(rgb(light, 'icon-success')).toEqual([5, 150, 105])
+    expect(rgb(light, 'icon-danger')).toEqual([244, 63, 94])
+    expect(rgb(light, 'icon-error')).toEqual([239, 68, 68])
+    expect(rgb(light, 'icon-mindmap')).toEqual([99, 102, 241])
+    expect(rgb(light, 'icon-drawio')).toEqual([240, 135, 5])
+    expect(rgb(dark, 'icon-success')).toEqual([134, 239, 172])
+    expect(rgb(dark, 'icon-danger')).toEqual([251, 113, 133])
+    expect(rgb(dark, 'icon-error')).toEqual([251, 113, 133])
+    expect(rgb(dark, 'icon-mindmap')).toEqual([129, 140, 248])
+    expect(rgb(dark, 'icon-drawio')).toEqual([251, 146, 60])
     expect(rgb(light, 'primary-fill')).toEqual([59, 130, 246])
     expect(rgb(dark, 'primary-fill')).toEqual([59, 130, 246])
     expect(rgb(light, 'danger')).toEqual([225, 29, 72])

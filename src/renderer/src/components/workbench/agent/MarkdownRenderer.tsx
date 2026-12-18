@@ -60,7 +60,7 @@ function CodeBlock({ language, code }: CodeBlockProps): JSX.Element {
         >
           {copied ? (
             <>
-              <AppIcon name="check" size={12} className="text-success" />
+              <AppIcon name="check" size={12} className="text-icon-success" />
               <span className="text-success font-medium">已复制</span>
             </>
           ) : (
