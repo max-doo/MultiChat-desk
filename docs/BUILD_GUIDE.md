@@ -81,6 +81,8 @@ pnpm run build
 pnpm run preview
 ```
 
+开发模式下可按 `Ctrl+Alt+R` 手动刷新主窗口；`Ctrl+R` 留给浏览器面板刷新当前页面。
+
 ### 并行开发实例
 
 多条工作线（多个 AI session、多个分支）同时需要 `pnpm run dev` 时，用实例 ID 区分：

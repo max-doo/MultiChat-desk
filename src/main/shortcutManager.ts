@@ -1,4 +1,5 @@
-import { globalShortcut, BrowserWindow } from 'electron'
+import { globalShortcut } from 'electron'
+import { is } from '@electron-toolkit/utils'
 import { clearClipboard, readClipboardText, writeClipboardText } from './utils/clipboardCompat'
 import { writeFileSync } from 'fs'
 import { rm } from 'fs/promises'
@@ -6,7 +7,7 @@ import { join } from 'path'
 import { tmpdir } from 'os'
 import { execFile } from 'child_process'
 import type Store from 'electron-store'
-import { getQuickWindow, showAndFocusWindow } from './webviewManager'
+import { getMainWindow, getQuickWindow, showAndFocusWindow } from './webviewManager'
 import { readPlatformSelection } from './platform/selectionReader'
 
 export interface ShortcutConfig {
@@ -37,15 +38,22 @@ export function initShortcutManager(store: Store): void {
 export function registerAllShortcuts(): void {
   globalShortcut.unregisterAll()
 
-  const refreshShortcuts = ['CommandOrControl+R', 'F5']
-  refreshShortcuts.forEach((shortcut) => {
-    globalShortcut.register(shortcut, () => {
-      const focusedWindow = BrowserWindow.getFocusedWindow()
-      if (focusedWindow) {
-        focusedWindow.webContents.reload()
+  if (is.dev) {
+    const devReloadShortcut = 'CommandOrControl+Alt+R'
+    const ok = globalShortcut.register(devReloadShortcut, () => {
+      const mainWindow = getMainWindow()
+      if (
+        !mainWindow ||
+        mainWindow.isDestroyed() ||
+        mainWindow.webContents.isDestroyed() ||
+        !mainWindow.isFocused()
+      ) {
+        return
       }
+      mainWindow.webContents.reload()
     })
-  })
+    if (!ok) console.warn(`[ShortcutManager] 开发刷新快捷键注册失败: ${devReloadShortcut}`)
+  }
 
   const config = getShortcuts()
 
