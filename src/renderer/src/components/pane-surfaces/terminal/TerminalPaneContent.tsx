@@ -72,7 +72,8 @@ const AGENT_LAUNCHERS: Array<{ id: string; label: string; candidates: string[] }
   { id: 'codex', label: 'Codex', candidates: ['codex'] },
   { id: 'claude', label: 'Claude Code', candidates: ['claude'] },
   { id: 'pi', label: 'Pi', candidates: ['pi'] },
-  { id: 'antigravity', label: 'Antigravity', candidates: ['agy', 'antigravity'] }
+  { id: 'antigravity', label: 'Antigravity', candidates: ['agy', 'antigravity'] },
+  { id: 'opencode', label: 'OpenCode', candidates: ['opencode'] }
 ]
 
 function agentLauncherForTab(tab: FreeTerminalTab): (typeof AGENT_LAUNCHERS)[number] | undefined {

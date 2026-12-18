@@ -7,17 +7,21 @@
  * - antigravity.svg：Google Antigravity 官方全彩图标
  *   （https://antigravity.google/assets/image/brand/antigravity-icon__full-color.svg，
  *   仅收紧 viewBox 留白）
+ * - opencode.svg：OpenCode 官方标志（anomalyco/opencode `packages/identity/mark.svg`，
+ *   收紧 viewBox 留白以适配终端菜单的 15px 图标）
  */
 import codex from './codex.svg?raw'
 import claudeCode from './claude-code.svg?raw'
 import pi from './pi.svg?raw'
 import antigravity from './antigravity.svg?raw'
+import opencode from './opencode.svg?raw'
 
 const AGENT_BRAND_ICON_SVGS: Record<string, string> = {
   codex,
   claude: claudeCode,
   pi,
-  antigravity
+  antigravity,
+  opencode
 }
 
 export function agentBrandIconSvg(agentId: string): string | undefined {
