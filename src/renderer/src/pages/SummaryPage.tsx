@@ -309,7 +309,7 @@ function SummaryPage({ onNavigateBack, initialHistoryItem, isActive }: SummaryPa
         </button>
 
         {snapshotModelIds.length > 0 && (
-          <div className="flex items-center gap-2 px-4 py-2 bg-warning/10 border-b border-warning/30 text-warning text-sm mb-4 shrink-0">
+          <div className="flex items-center gap-2 px-4 py-2 bg-warning-tint/10 border-b border-warning/30 text-warning text-sm mb-4 shrink-0">
             <AppIcon name="history" size={18} />
             <span>
               本次总结包含 {snapshotModelIds.length} 个模型的本地历史快照（实时页面不可用）

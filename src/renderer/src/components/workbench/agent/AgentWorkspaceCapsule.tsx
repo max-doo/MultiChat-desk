@@ -264,7 +264,7 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
               </span>
               {snapshot.isDirty && activeDocContextEnabled && (
                 <span
-                  className="agent-capsule-dirty-badge inline-flex h-4 shrink-0 items-center rounded-full bg-warning/15 px-1.5 text-caption font-medium leading-none text-warning"
+                  className="agent-capsule-dirty-badge inline-flex h-4 shrink-0 items-center rounded-full bg-warning-tint/15 px-1.5 text-caption font-medium leading-none text-warning"
                   title="当前文档有未保存修改"
                 >
                   未保存

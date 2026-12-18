@@ -553,7 +553,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                               )}
                             </div>
                             {isWaitingApproval ? (
-                              <span className="shrink-0 mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-warning/15 text-warning text-tiny font-semibold">
+                              <span className="shrink-0 mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-warning-tint/15 text-warning text-tiny font-semibold">
                                 <AppIcon name="shield_alert" size={12} />
                                 <span>{rowPendingCount > 1 ? `待确认·${rowPendingCount}` : '待确认'}</span>
                               </span>
@@ -657,7 +657,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                         <>
                           <div className="max-h-[380px] overflow-y-auto py-1">
                             {waitingSessions.length > 0 && (
-                              <div className="mb-1 border-b border-warning/25 bg-warning/10">
+                              <div className="mb-1 border-b border-warning/25 bg-warning-tint/10">
                                 <div className="px-3.5 py-1.5 flex items-center gap-1.5 text-caption font-semibold text-warning">
                                   <AppIcon name="shield_alert" size={12} className="shrink-0" />
                                   <span>等待你确认 ({waitingSessions.length})</span>
@@ -688,8 +688,8 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                                         }}
                                         className={`w-full px-3.5 py-2 text-left flex items-start gap-2 transition-colors ${
                                           isCurrent
-                                            ? 'bg-warning/10'
-                                            : 'hover:bg-warning/10'
+                                            ? 'bg-warning-tint/10'
+                                            : 'hover:bg-warning-tint/10'
                                         }`}
                                       >
                                         <AppIcon
@@ -715,7 +715,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                                             {headline}
                                           </div>
                                         </div>
-                                        <span className="shrink-0 mt-0.5 px-1.5 py-0.5 rounded-full bg-warning/10 text-warning text-tiny font-semibold">
+                                        <span className="shrink-0 mt-0.5 px-1.5 py-0.5 rounded-full bg-warning-tint/10 text-warning text-tiny font-semibold">
                                           {count > 1 ? `待确认·${count}` : '待确认'}
                                         </span>
                                       </button>

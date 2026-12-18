@@ -254,12 +254,12 @@ export function AgentSessionNamingSettings(): JSX.Element {
         </div>
       )}
       {!testResult && config?.lastFailure && (
-        <div className="mt-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-label text-warning">
+        <div className="mt-2 rounded-lg border border-warning/30 bg-warning-tint/10 px-3 py-2 text-label text-warning">
           最近一次自动命名失败：{config.lastFailure.reason}
         </div>
       )}
       {selectedMissing && (
-        <div className="mt-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-label text-warning">
+        <div className="mt-2 rounded-lg border border-warning/30 bg-warning-tint/10 px-3 py-2 text-label text-warning">
           所选模型当前不可用（供应商已停用或凭据失效），会话名称将一直采用首条消息。
         </div>
       )}

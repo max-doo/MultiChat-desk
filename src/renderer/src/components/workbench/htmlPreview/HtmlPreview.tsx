@@ -212,7 +212,7 @@ export const HtmlPreview = memo(function HtmlPreview({
         : `${Math.max(1, Math.round(rawBytes / 1024))} KB`
     return (
       <div className="p-3 select-none">
-        <div className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2.5 text-caption text-warning">
+        <div className="rounded-lg border border-warning/30 bg-warning-tint/10 px-3 py-2.5 text-caption text-warning">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 font-medium">
               <AppIcon name="warning" size={14} className="shrink-0" />
@@ -222,7 +222,7 @@ export const HtmlPreview = memo(function HtmlPreview({
               <button
                 type="button"
                 onClick={() => setForceRenderLarge(true)}
-                className="px-2 py-0.5 rounded bg-warning/15 hover:bg-warning/25 text-warning text-caption font-medium transition-colors"
+                className="px-2 py-0.5 rounded bg-warning-tint/15 hover:bg-warning-tint/25 text-warning text-caption font-medium transition-colors"
               >
                 仍然渲染
               </button>

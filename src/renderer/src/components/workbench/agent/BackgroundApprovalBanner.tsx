@@ -43,7 +43,7 @@ export const BackgroundApprovalBanner = memo(function BackgroundApprovalBanner({
       <div className="px-5 pb-1.5 select-none">
         <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface-solid shadow-sm text-label">
           <div className="flex items-center gap-2.5 px-3 py-2">
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-warning/10 text-accent-amber-emphasis">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-warning-tint/10 text-accent-amber-emphasis">
               <AppIcon name="shield_alert" size={14} />
             </span>
             <div className="min-w-0 flex-1">
@@ -67,7 +67,7 @@ export const BackgroundApprovalBanner = memo(function BackgroundApprovalBanner({
             <button
               type="button"
               onClick={() => onGoToSession(group.sessionId)}
-              className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-warning/30 bg-warning/10 hover:bg-warning/15 text-warning text-caption font-medium transition-colors"
+              className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-warning/30 bg-warning-tint/10 hover:bg-warning-tint/15 text-warning text-caption font-medium transition-colors"
             >
               <span>去处理</span>
               <AppIcon name="arrow_forward" size={12} />
@@ -89,7 +89,7 @@ export const BackgroundApprovalBanner = memo(function BackgroundApprovalBanner({
           aria-expanded={expanded}
           className="w-full flex items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-surface-subtle focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/50"
         >
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-warning/10 text-accent-amber-emphasis">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-warning-tint/10 text-accent-amber-emphasis">
             <AppIcon name="shield_alert" size={14} />
           </span>
           <span className="shrink-0 text-label font-medium text-fg-primary">
@@ -121,7 +121,7 @@ export const BackgroundApprovalBanner = memo(function BackgroundApprovalBanner({
                         {group.sessionTitle}
                       </span>
                       {count > 1 && (
-                        <span className="shrink-0 px-1.5 py-0.5 rounded-full border border-warning/30 bg-warning/10 text-warning text-tiny font-semibold">
+                        <span className="shrink-0 px-1.5 py-0.5 rounded-full border border-warning/30 bg-warning-tint/10 text-warning text-tiny font-semibold">
                           {count} 项
                         </span>
                       )}
@@ -139,7 +139,7 @@ export const BackgroundApprovalBanner = memo(function BackgroundApprovalBanner({
                   <button
                     type="button"
                     onClick={() => onGoToSession(group.sessionId)}
-                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-warning/30 bg-warning/10 hover:bg-warning/15 text-warning text-caption font-medium transition-colors"
+                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-warning/30 bg-warning-tint/10 hover:bg-warning-tint/15 text-warning text-caption font-medium transition-colors"
                   >
                     <span>去处理</span>
                     <AppIcon name="arrow_forward" size={12} />

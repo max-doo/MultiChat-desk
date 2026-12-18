@@ -94,7 +94,7 @@ export function ModelConnectivityStatusBadge({
         title={tooltip}
         className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-mono text-tiny font-medium ${
           slow
-            ? 'bg-warning/10 text-warning'
+            ? 'bg-warning-tint/10 text-warning'
             : 'bg-success/10 text-success'
         }`}
       >

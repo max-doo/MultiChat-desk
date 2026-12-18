@@ -144,7 +144,7 @@ function FreeMindmapPaneContent({ pane, onPaneStatePatch, onDragPointerDown }: F
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       {hint ? (
-        <div className="px-3 py-1 border-b border-warning bg-warning/10 text-caption text-warning shrink-0">
+        <div className="px-3 py-1 border-b border-warning bg-warning-tint/10 text-caption text-warning shrink-0">
           {hint}
         </div>
       ) : null}

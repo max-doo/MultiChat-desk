@@ -620,7 +620,7 @@ export default function WorkbenchWorkspaceSettings({
         >
           <span>存储与维护</span>
           {migrationPendingCount + migrationBlockedCount > 0 && (
-            <span className="rounded-full bg-warning/10 px-1.5 py-0.5 text-tiny font-semibold text-warning">
+            <span className="rounded-full bg-warning-tint/10 px-1.5 py-0.5 text-tiny font-semibold text-warning">
               {migrationPendingCount + migrationBlockedCount}
             </span>
           )}
@@ -641,7 +641,7 @@ export default function WorkbenchWorkspaceSettings({
           {activeTab === 'sync' ? (
             <>
               {largeUntracked.length > 0 && (
-                <div className="rounded-lg border border-warning/30 bg-warning/10 p-2.5 text-label text-warning">
+                <div className="rounded-lg border border-warning/30 bg-warning-tint/10 p-2.5 text-label text-warning">
                   <div className="flex items-center justify-between font-medium">
                     <span className="flex items-center gap-1.5">
                       <AppIcon name="warning" size={14} className="text-warning" />
@@ -667,7 +667,7 @@ export default function WorkbenchWorkspaceSettings({
                           addPatterns([ext.startsWith('*.') ? ext : `*.${ext}`])
                           setSaved(false)
                         }}
-                        className="rounded bg-warning/10 px-2 py-0.5 text-caption font-medium text-warning hover:bg-warning/15"
+                        className="rounded bg-warning-tint/10 px-2 py-0.5 text-caption font-medium text-warning hover:bg-warning-tint/15"
                       >
                         + 忽略 {ext.startsWith('*.') ? ext : `*.${ext}`}
                       </button>
@@ -904,7 +904,7 @@ export default function WorkbenchWorkspaceSettings({
                                 >
                                   {group.documentPath}
                                 </span>
-                                <span className="shrink-0 rounded border border-warning/30 bg-warning/10 px-1 py-px text-tiny text-warning">
+                                <span className="shrink-0 rounded border border-warning/30 bg-warning-tint/10 px-1 py-px text-tiny text-warning">
                                   文档已删
                                 </span>
                                 <span className="shrink-0 font-mono text-caption text-fg-muted">
@@ -1010,7 +1010,7 @@ export default function WorkbenchWorkspaceSettings({
                     <div className="flex items-center gap-1.5">
                       <h3 className="text-label font-semibold text-fg-primary">旧笔记迁移</h3>
                       {migrationPending?.pendingConversations ? (
-                        <span className="rounded-full bg-warning/10 px-1.5 py-0.5 text-tiny font-semibold text-warning">
+                        <span className="rounded-full bg-warning-tint/10 px-1.5 py-0.5 text-tiny font-semibold text-warning">
                           {migrationPending.pendingConversations} 条待迁移
                         </span>
                       ) : migrationPending?.blockedConversations ? (

@@ -195,7 +195,7 @@ function DownloadItemRow({
             {statusText(item)}
           </span>
           {isDuplicate && (
-            <span className="shrink-0 rounded-full px-1.5 py-0.5 text-tiny font-semibold bg-warning/15 text-warning leading-none">
+            <span className="shrink-0 rounded-full px-1.5 py-0.5 text-tiny font-semibold bg-warning-tint/15 text-warning leading-none">
               重复下载 · 已编号
             </span>
           )}

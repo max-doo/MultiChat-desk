@@ -1,7 +1,7 @@
 /**
  * webai_* Agent 工具集（5 个 defineTool，exposure: 'deferred'，tool_search("webai") 一次激活）。
  *
- * 面向 MultiDeck 内置 13 个已适配 Web AI 平台的高层专用工具：
+ * 面向 MultiDeck 内置 Web AI 平台的高层专用工具：
  * - webai_platforms  查询平台列表、登录态与能力
  * - webai_list_panes 列出当前工作台已打开的前台 AI 面板（含 wcId）
  * - webai_open       在当前工作台打开/多开指定平台的前台 AI 面板
@@ -31,6 +31,7 @@ const WEBAI_PLATFORM_IDS = [
   'claude',
   'deepseek',
   'grok',
+  'muse',
   'qwen',
   'kimi',
   'doubao',

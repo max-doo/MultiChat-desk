@@ -130,7 +130,7 @@ export function AgentContextMeter(): JSX.Element | null {
                     : percentRounded! > 90
                     ? 'bg-danger/10 text-danger'
                     : percentRounded! > 70
-                    ? 'bg-warning/10 text-warning'
+                    ? 'bg-warning-tint/10 text-warning'
                     : 'bg-primary-fill/10 text-primary'
                 }`}
               >
@@ -172,7 +172,7 @@ export function AgentContextMeter(): JSX.Element | null {
                   onClick={() => void compact()}
                   className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-label font-medium disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
                     compaction.manualPending
-                      ? 'text-warning hover:bg-warning/10'
+                      ? 'text-warning hover:bg-warning-tint/10'
                       : 'text-primary hover:bg-primary-fill/10'
                   }`}
                   title={

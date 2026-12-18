@@ -1164,7 +1164,7 @@ export default function MindmapWorkspace({
 
         {/* 候选条 */}
         {candidate && activeMap && (
-          <div className="flex items-center gap-2 px-3 py-1.5 border-t border-warning/30 bg-warning/10 text-label">
+          <div className="flex items-center gap-2 px-3 py-1.5 border-t border-warning/30 bg-warning-tint/10 text-label">
             <AppIcon name="rate_review" size={15} className="text-warning shrink-0" />
             <span className="flex-1 min-w-0 truncate text-warning">
               {candidatePreview?.conflict || '有一份待确认的修改候选'}
@@ -1203,7 +1203,7 @@ export default function MindmapWorkspace({
           </div>
         )}
         {hint && !error && (
-          <div className="px-3 py-1 border-t border-warning/60 bg-warning/10 text-caption text-warning">{hint}</div>
+          <div className="px-3 py-1 border-t border-warning/60 bg-warning-tint/10 text-caption text-warning">{hint}</div>
         )}
 
         {/* 生成/调整输入条 */}

@@ -853,7 +853,7 @@ export default function WorkbenchGitPanel({
                 {activeTab === 'changes' ? (
                   <>
                     {status.merging && (
-                      <div className="mx-3 mt-3 rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-2 text-label text-warning">
+                      <div className="mx-3 mt-3 rounded-lg border border-warning/30 bg-warning-tint/10 px-2.5 py-2 text-label text-warning">
                         <div className="flex items-center gap-1.5 font-medium">
                           <AppIcon name="warning" size={14} />
                           <span>合并尚未完成</span>
@@ -875,7 +875,7 @@ export default function WorkbenchGitPanel({
                     )}
 
                     {hasLargeUntracked && (
-                      <div className="mx-3 mt-3 rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-2 text-label leading-relaxed text-warning">
+                      <div className="mx-3 mt-3 rounded-lg border border-warning/30 bg-warning-tint/10 px-2.5 py-2 text-label leading-relaxed text-warning">
                         <div className="flex items-center gap-1.5 font-medium">
                           <AppIcon name="warning" size={14} />
                           <span>{status.largeUntracked.length} 个未跟踪文件超过 50 MB</span>
@@ -1238,7 +1238,7 @@ export default function WorkbenchGitPanel({
               className={`mx-2.5 mb-2.5 flex items-start gap-2 rounded-lg border px-2.5 py-2 text-label leading-relaxed ${
                 gitNotice.tone === 'error'
                   ? 'border-danger/30 bg-danger/10 text-danger'
-                  : 'border-warning/30 bg-warning/10 text-warning'
+                  : 'border-warning/30 bg-warning-tint/10 text-warning'
               }`}
             >
               <AppIcon

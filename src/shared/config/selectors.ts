@@ -1,3 +1,17 @@
+export const MUSE_NEW_CONVERSATION_URL = 'https://muse.ai/thread/new'
+
+const museMessage = '[data-message-item][data-message-role]:not([data-message-accessibility-surrogate])'
+const museAssistantMessage = '#hatch-chat-scroll ' + museMessage + '[data-message-role="assistant"]'
+const museUserMessage = museMessage + '[data-message-role="user"]'
+const museLatestAssistantMessage = museAssistantMessage + ':not(:has(~ ' + museUserMessage + '))'
+const museReplyBody = '[data-hatch-assistant-message-body]'
+const museGeneratedImage = museLatestAssistantMessage +
+  ' button[data-hatch-thread-media][data-pel-click="chat_media_click"]' +
+  ':is([aria-label^="打开生成的图片"],[aria-label^="Open generated image" i]):has(img)'
+const museImageOptions = '[role="dialog"] button[data-pel-click="media_lightbox_options_open"]'
+const museImageDownload = '[role="menuitem"][data-pel-click="media_download"]'
+const museImageClose = '[role="dialog"] button[data-pel-click="media_close"]'
+
 export interface AutomationStep {
   selector: string | string[]
   text?: string | string[]      // 旧：部分匹配文本，向后兼容
@@ -74,6 +88,10 @@ export const noteMessageSelectors: Record<string, { messages: string; role: stri
     role: 'class',
     user: '.cs-question-bubble',
     assistant: '.answer-container'
+  },
+  'muse.ai': {
+    messages: '#hatch-chat-scroll ' + museMessage,
+    role: 'data-message-role'
   }
 }
 
@@ -82,7 +100,11 @@ export const generationStopSelectors: Record<string, string[]> = {
   chatgpt: ['button[data-testid="stop-button"]', 'button[aria-label="Stop streaming"]', 'button[aria-label="停止流式传输"]'],
   claude: ['button[aria-label="Stop response"]', 'button[aria-label="停止回复"]'],
   gemini: ['button[aria-label="Stop response"]', 'button[aria-label="停止回答"]', 'button[aria-label="停止回复"]'],
-  deepseek: ['button[aria-label="Stop"]', 'button[aria-label="停止"]']
+  deepseek: ['button[aria-label="Stop"]', 'button[aria-label="停止"]'],
+  muse: [
+    '[data-hatch-composer-chrome] button[data-pel-click="chat_stop_response"]',
+    museLatestAssistantMessage + ' [aria-busy="true"]'
+  ]
 }
 
 /**
@@ -197,6 +219,7 @@ export const responseMessageSelectors: Record<string, string[]> = {
   'www.kimi.com': ['.chat-content-item-assistant .segment-assistant .markdown'],
   'grok.com': ['[data-testid="assistant-message"] .response-content-markdown'],
   'wenxin.baidu.com': ['.answer-container .cosd-markdown-content'],
+  'muse.ai': [museLatestAssistantMessage + ' ' + museReplyBody],
   // 2026-11 实测：豆包用户气泡与 AI 回复共用 message_text_content/md-box-root，
   // 只有 AI 侧存在 receive_message 祖先（data-testid 稳定语义钩子）
   'www.doubao.com': [
@@ -237,6 +260,8 @@ export interface ModelSelector {
   imageDownload?: {
     steps: AutomationStep[]
     closePreviewSelector?: string
+    /** 有专用图片范围的平台用它限制提取，只接受本轮产物。 */
+    imageContainer?: string
   }
 }
 
@@ -261,7 +286,7 @@ export interface SelectorsConfig {
  */
 export const defaultSelectors: SelectorsConfig = {
   version: 26,
-  lastUpdated: '2026-12-11',
+  lastUpdated: '2026-12-18',
   models: {
     chatgpt: {
       textarea: [
@@ -348,6 +373,29 @@ export const defaultSelectors: SelectorsConfig = {
           ], delay: 300 }
         ],
         closePreviewSelector: 'button[aria-label="关闭查看器"], button[aria-label="Close viewer"], button[aria-label="关闭全屏显示"], button[aria-label="Close"], header[data-testid="fullscreen-shell-header"] button[aria-label="关闭全屏显示"]'
+      }
+    },
+    muse: {
+      textarea: [
+        'textarea[data-hatch-composer-prehydration-input]',
+        '[data-hatch-composer-chrome] textarea'
+      ],
+      sendButton: [
+        '[data-hatch-composer-chrome] button[data-pel-click="chat_send_message"]',
+        '[data-hatch-composer-chrome] button[aria-label="发送"]',
+        '[data-hatch-composer-chrome] button[aria-label="Send"]'
+      ],
+      messageContainer: responseMessageSelectors['muse.ai'],
+      customCSS: '',
+      newConversationUrl: MUSE_NEW_CONVERSATION_URL,
+      imageDownload: {
+        imageContainer: museGeneratedImage,
+        steps: [
+          { selector: museGeneratedImage, skipIfVisible: museImageOptions },
+          { selector: museImageOptions, skipIfVisible: museImageDownload },
+          { selector: museImageDownload }
+        ],
+        closePreviewSelector: museImageClose
       }
     },
     perplexity: {
@@ -904,7 +952,7 @@ export async function getSelectors(): Promise<SelectorsConfig> {
     if (bridge) {
       const stored = await bridge.storeGet('selectors') as SelectorsConfig | undefined
       if (stored && stored.version >= defaultSelectors.version) {
-        return stored
+        return { ...stored, models: { ...defaultSelectors.models, ...stored.models } }
       }
     }
   } catch (error) {

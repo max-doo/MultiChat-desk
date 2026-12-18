@@ -271,7 +271,7 @@ export default function WorkbenchAnnotationsPanel({
                         onClick={() => void handleLocateAnnotation(group.relativePath, item)}
                         className={`w-full px-2.5 py-2 text-left transition-colors block ${
                           isSelected
-                            ? 'bg-warning/10'
+                            ? 'bg-warning-tint/10'
                             : 'hover:bg-surface-subtle'
                         }`}
                       >

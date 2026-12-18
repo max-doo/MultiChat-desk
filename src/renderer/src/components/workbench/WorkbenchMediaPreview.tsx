@@ -176,7 +176,7 @@ export default function WorkbenchMediaPreview({
       {audioWarning && (
         <div
           role="status"
-          className="flex shrink-0 items-center gap-2 border-b border-warning/25 bg-warning/10 px-3 py-2 text-body text-warning"
+          className="flex shrink-0 items-center gap-2 border-b border-warning/25 bg-warning-tint/10 px-3 py-2 text-body text-warning"
         >
           <AppIcon name="volume_off" size={16} />
           <span>未检测到可播放的音轨</span>

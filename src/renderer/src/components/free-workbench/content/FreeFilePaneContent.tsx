@@ -125,7 +125,7 @@ function FreeFilePaneEmptyVault(): JSX.Element {
           className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
             isPreset
               ? 'bg-primary-fill/10 text-primary'
-              : 'bg-warning/10 text-warning'
+              : 'bg-warning-tint/10 text-warning'
           }`}
         >
           <AppIcon name={isPreset ? 'home' : 'folder'} size={17} />
@@ -221,7 +221,7 @@ function LeaseReadOnlyBanner(): JSX.Element | null {
   const [busy, setBusy] = useState(false)
   if (!activeFileReadOnly) return null
   return (
-    <div className="shrink-0 h-8 px-3 flex items-center justify-between gap-2 bg-warning/10 border-b border-warning/30">
+    <div className="shrink-0 h-8 px-3 flex items-center justify-between gap-2 bg-warning-tint/10 border-b border-warning/30">
       <span className="flex items-center gap-1.5 text-caption text-warning min-w-0 truncate">
         <AppIcon name="lock_open" size={13} />
         只读：正在另一面板编辑
@@ -233,7 +233,7 @@ function LeaseReadOnlyBanner(): JSX.Element | null {
           setBusy(true)
           void takeoverActiveFileLease().finally(() => setBusy(false))
         }}
-        className="shrink-0 px-2 py-0.5 rounded-md text-caption font-medium text-warning hover:bg-warning/15 disabled:opacity-50 transition-colors"
+        className="shrink-0 px-2 py-0.5 rounded-md text-caption font-medium text-warning hover:bg-warning-tint/15 disabled:opacity-50 transition-colors"
       >
         接管编辑权
       </button>

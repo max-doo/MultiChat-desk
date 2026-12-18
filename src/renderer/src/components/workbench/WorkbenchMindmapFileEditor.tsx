@@ -414,7 +414,7 @@ export default function WorkbenchMindmapFileEditor({ isActive = true }: { isActi
   const composerBars = (
     <>
       {candidate && (
-        <div className="flex items-center gap-2 px-3 py-1.5 border-t border-warning/30 bg-warning/10 text-label shrink-0">
+        <div className="flex items-center gap-2 px-3 py-1.5 border-t border-warning/30 bg-warning-tint/10 text-label shrink-0">
           <AppIcon name="rate_review" size={15} className="text-warning shrink-0" />
           <span className="flex-1 min-w-0 truncate text-warning">
             {candidatePreview?.conflict || '有一份待确认的修改候选'}

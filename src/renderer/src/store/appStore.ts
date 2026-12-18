@@ -9,6 +9,8 @@ import {
   type FreeParticipantSnapshot
 } from '../../../shared/utils/freeUnifiedHistory'
 import { listFreePanesLive, readFreePaneLive } from './freeStoreBridge'
+import { MUSE_NEW_CONVERSATION_URL } from '../../../shared/config/selectors'
+import { isPlatformConversationPage } from '../../../shared/utils/conversationUrl'
 import synthesizerPrompt from './summary-prompts-defaults/综合最佳.md?raw'
 import criticPrompt from './summary-prompts-defaults/裁判找茬.md?raw'
 import debatePrompt from './summary-prompts-defaults/辩论裁决.md?raw'
@@ -39,6 +41,7 @@ import deepseekLogo from '../assets/logos/deepseek.png'
 import kimiLogo from '../assets/logos/kimi.ico'
 import chatglmLogo from '../assets/logos/chatglm.ico'
 import yiyanLogo from '../assets/logos/yiyan.png'
+import museLogo from '../assets/logos/muse.png'
 
 const MONITOR_CONFIG = {
   pollIntervalMs: 3000,
@@ -623,7 +626,8 @@ export const IMAGE_GENERATION_SUPPORTED_MODEL_IDS = new Set([
   'doubao',
   'yuanbao',
   'chatglm',
-  'yiyan'
+  'yiyan',
+  'muse'
 ])
 
 export interface ExtractedImage {
@@ -643,6 +647,7 @@ const defaultModels: ModelConfig[] = [
   { id: 'chatgpt', name: 'ChatGPT', url: 'https://chatgpt.com', logo: chatgptLogo, enabled: true },
   { id: 'gemini', name: 'Gemini', url: 'https://gemini.google.com/app', logo: geminiLogo, enabled: true },
   { id: 'grok', name: 'Grok', url: 'https://grok.com', logo: grokLogo, enabled: true },
+  { id: 'muse', name: 'Muse', url: MUSE_NEW_CONVERSATION_URL, logo: museLogo, enabled: false },
   { id: 'claude', name: 'Claude', url: 'https://claude.ai', logo: claudeLogo, enabled: false },
   { id: 'perplexity', name: 'Perplexity', url: 'https://www.perplexity.ai/', logo: perplexityLogo, enabled: false },
   { id: 'arena', name: 'Arena', url: 'https://arena.ai/', logo: arenaLogo, enabled: false },
@@ -850,6 +855,7 @@ function isSavableSessionUrl(modelId: string, url: string): boolean {
   if (modelId === 'gemini') {
     return isGeminiConversationUrl(url)
   }
+  if (modelId === 'muse') return isPlatformConversationPage(modelId, url, MUSE_NEW_CONVERSATION_URL)
   // ChatGPT 本地会话（/c/local-chatgpt:<uuid>）未同步到云端，服务器按该 ID 取会话返回 400；
   // 存进历史只会得到一个必然打不开的地址，判为不可保存，让监控走内容塌缩启发式。
   if (modelId === 'chatgpt' && isChatgptLocalSessionUrl(url)) return false
@@ -2698,9 +2704,11 @@ export async function initializeStore(): Promise<void> {
           defaultModelMap.delete(storedModel.id)
         }
       })
-      // 若 defaultModels 中有新增模型（版本升级），追加到末尾
+      // 首次加入 Muse 时跟随 Grok，保留已有平台之间的顺序。
       defaultModelMap.forEach(newModel => {
-        mergedModels.push(newModel)
+        const grokIndex = newModel.id === 'muse' ? mergedModels.findIndex(m => m.id === 'grok') : -1
+        if (grokIndex >= 0) mergedModels.splice(grokIndex + 1, 0, newModel)
+        else mergedModels.push(newModel)
       })
       if (mergedModels.length > 0 && mergedModels.every(m => m.hidden)) {
         mergedModels[0] = { ...mergedModels[0], hidden: false }

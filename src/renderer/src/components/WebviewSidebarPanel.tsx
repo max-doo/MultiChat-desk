@@ -69,7 +69,7 @@ export default function WebviewSidebarPanel({
         {/* 副模型区域 */}
         <div className="h-full relative" style={{ display: mode === 'model' ? 'block' : 'none' }}>
           {sidebarError && (
-            <div className="absolute right-2 top-14 z-30 rounded-lg bg-warning/10 border border-warning/30 px-3 py-2 text-xs text-warning flex items-center gap-2 shadow-sm">
+            <div className="absolute right-2 top-14 z-30 rounded-lg bg-warning-tint/10 border border-warning/30 px-3 py-2 text-xs text-warning flex items-center gap-2 shadow-sm">
               <span>{sidebarError}</span>
               <button type="button" onClick={onClearError} className="underline">
                 重试

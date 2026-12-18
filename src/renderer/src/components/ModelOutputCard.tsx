@@ -190,7 +190,7 @@ function ModelOutputCard({
           <img src={logo} alt={name} className="w-5 h-5" />
           <span className="font-medium text-fg-primary">{name}</span>
           {badge && (
-            <span className="ml-2 px-1.5 py-0.5 text-xs bg-warning/10 text-warning rounded">
+            <span className="ml-2 px-1.5 py-0.5 text-xs bg-warning-tint/10 text-warning rounded">
               {badge}
             </span>
           )}

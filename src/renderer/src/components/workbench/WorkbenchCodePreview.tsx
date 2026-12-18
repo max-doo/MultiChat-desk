@@ -1765,7 +1765,7 @@ export default function WorkbenchCodePreview({
             ) : activeFileOversized ? (
               <PreviewFallbackState
                 icon={
-                  <div className="w-16 h-16 rounded-2xl bg-warning/10 flex items-center justify-center text-warning mb-4">
+                  <div className="w-16 h-16 rounded-2xl bg-warning-tint/10 flex items-center justify-center text-warning mb-4">
                     <AppIcon name="code" size={24} />
                   </div>
                 }
@@ -1813,7 +1813,7 @@ export default function WorkbenchCodePreview({
         ) : activeFileOversized ? (
           <PreviewFallbackState
             icon={
-              <div className="w-16 h-16 rounded-2xl bg-warning/10 flex items-center justify-center text-warning mb-4">
+              <div className="w-16 h-16 rounded-2xl bg-warning-tint/10 flex items-center justify-center text-warning mb-4">
                 <AppIcon name="code" size={24} />
               </div>
             }

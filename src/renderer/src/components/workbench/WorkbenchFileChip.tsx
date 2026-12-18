@@ -72,10 +72,10 @@ export function WorkbenchFileChip({
   const colorCls =
     variant === 'pill'
       ? missing
-        ? 'border-warning/40 bg-warning/10 text-warning hover:bg-warning/15'
+        ? 'border-warning/40 bg-warning-tint/10 text-warning hover:bg-warning-tint/15'
         : 'border-border-subtle bg-surface-hover text-primary hover:bg-surface-hover'
       : missing
-        ? 'text-warning hover:bg-warning/10'
+        ? 'text-warning hover:bg-warning-tint/10'
         : 'text-primary hover:bg-primary-fill/10'
   const boxCls =
     variant === 'pill'

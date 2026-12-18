@@ -263,7 +263,7 @@ export default function WorkbenchFootnotePopover({
       )}
 
       {isDanglingRef && (
-        <div className="mt-1.5 rounded-lg bg-warning/10 px-2.5 py-1.5 text-caption text-warning">
+        <div className="mt-1.5 rounded-lg bg-warning-tint/10 px-2.5 py-1.5 text-caption text-warning">
           <span>正文中已有引用 [^{trimmedId}]（暂无定义），本次将在文末补充定义。</span>
           {trimmedId !== defaultId && (
             <button

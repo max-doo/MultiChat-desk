@@ -3101,7 +3101,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                     : <>确定要将「<strong className="text-fg-primary">{actionModal.targetNode?.name}</strong>」移至系统回收站吗？</>}
                 </p>
                 {!!actionModal.annotationCount && (
-                  <div className="rounded-lg bg-warning/10 px-3 py-2 text-warning">
+                  <div className="rounded-lg bg-warning-tint/10 px-3 py-2 text-warning">
                     <p>
                       文档里的 <strong>{actionModal.annotationCount}</strong> 条标注会一起删除；
                       原文标注不受影响。

@@ -552,7 +552,7 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
                         className={`text-xs font-bold px-1.5 py-0.5 rounded-md ${
                           sideLabel === '正方'
                             ? 'bg-info/10 text-info'
-                            : 'bg-warning/10 text-warning'
+                            : 'bg-warning-tint/10 text-warning'
                         }`}
                       >
                         {sideLabel}
@@ -686,7 +686,7 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
 
           {(urlMismatch || loadError) && readonlySnapshot && (
             <div className="absolute inset-0 z-20 bg-app flex flex-col">
-              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-warning/10 border-b border-warning/30 text-warning text-xs">
+              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-warning-tint/10 border-b border-warning/30 text-warning text-xs">
                 <AppIcon name="history" size={16} />
                 <span className="font-medium">历史快照模式</span>
                 <span className="text-warning/80">

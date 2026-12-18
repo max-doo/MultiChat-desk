@@ -168,7 +168,7 @@ function FolderRow({
       }}
       className="group flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 outline-none transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-primary/30"
     >
-      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-warning/10 text-warning">
+      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-warning-tint/10 text-warning">
         <AppIcon name="folder_special" size={15} />
       </div>
       <div className="min-w-0 flex-1">

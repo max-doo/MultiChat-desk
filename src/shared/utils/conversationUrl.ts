@@ -28,6 +28,7 @@ const PLATFORM_CONVERSATION_PATH: Record<string, RegExp> = {
   gemini: /^\/(?:app\/[^/]+|u\/[^/]+\/app\/[^/]+)\/?$/i,
   grok: /^\/c\/[^/]+\/?$/i,
   perplexity: /^\/search\/[^/]+\/?$/i,
+  muse: /^\/thread\/[^/]+\/?$/i,
   doubao: /^\/chat\/[^/]+\/?$/i,
   // 元宝会话是两段式 /chat/{agentId}/{conversationId}；单段只是智能体入口
   yuanbao: /^\/chat\/[^/]+\/[^/]+\/?$/i,
@@ -127,6 +128,7 @@ export function isConversationUrlForPlatform(platformId: string, url: string, ba
     if (target.origin !== base.origin) return false
     if (platformId === 'gemini') return isGeminiConversationUrl(target)
     if (platformId === 'yuanbao') return isYuanbaoConversationPath(target.pathname)
+    if (platformId === 'muse') return isPlatformConversationPage(platformId, url, baseUrl)
     if (isLocalOnlySessionId(platformId, target.pathname)) return false
     if (EXCLUDED_SEGMENT.test(target.pathname)) return false
 

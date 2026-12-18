@@ -133,7 +133,7 @@ const AnnotationCommentCard = forwardRef<HTMLDivElement, Props>(function Annotat
           <AppIcon name="close" size={16} />
         </button>
       </div>
-      <p className="mt-2 max-h-24 overflow-y-auto rounded-lg bg-warning/10 p-2.5 text-label text-fg-muted">
+      <p className="mt-2 max-h-24 overflow-y-auto rounded-lg bg-warning-tint/10 p-2.5 text-label text-fg-muted">
         {quote}
       </p>
       {showInput && (

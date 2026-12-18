@@ -355,7 +355,7 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
           <PreviewFallbackState
             framed
             icon={
-              <div className="w-14 h-14 rounded-2xl bg-warning/10 flex items-center justify-center text-warning mb-1">
+              <div className="w-14 h-14 rounded-2xl bg-warning-tint/10 flex items-center justify-center text-warning mb-1">
                 <AppIcon name="image" size={24} />
               </div>
             }

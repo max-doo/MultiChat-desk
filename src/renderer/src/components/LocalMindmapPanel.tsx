@@ -312,7 +312,7 @@ const LocalMindmapPanel = forwardRef<LocalMindmapPanelRef, { initialMarkdown?: s
               aria-pressed={highlightCount > 0 && !allHighlighted ? 'mixed' : allHighlighted}
               title={allHighlighted ? '取消所选节点高亮' : '高亮所选节点（==文字==）'}
               onClick={() => canvas.toggleNodeFormat('highlight')}
-              className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/45 ${allHighlighted ? 'bg-warning/20 text-warning' : highlightCount > 0 ? 'bg-surface-active text-warning ring-1 ring-inset ring-warning/30' : 'text-fg-muted hover:bg-surface-hover hover:text-fg-primary'}`}
+              className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/45 ${allHighlighted ? 'bg-warning-tint/20 text-warning' : highlightCount > 0 ? 'bg-surface-active text-warning ring-1 ring-inset ring-warning/30' : 'text-fg-muted hover:bg-surface-hover hover:text-fg-primary'}`}
             >
               <AppIcon name="ink_highlighter" size={18} className="leading-none" aria-hidden="true" />
               高亮

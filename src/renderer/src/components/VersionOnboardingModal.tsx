@@ -793,7 +793,7 @@ export default function VersionOnboardingModal(): JSX.Element | null {
                   tabIndex={step === 3 ? 0 : -1}
                   disabled={addingPath}
                   onClick={() => { void handleAddToPath() }}
-                  className="h-9 rounded-lg border border-warning/35 bg-warning/10 px-3.5 text-label font-medium text-warning transition-colors hover:bg-warning/15 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="h-9 rounded-lg border border-warning/35 bg-warning-tint/10 px-3.5 text-label font-medium text-warning transition-colors hover:bg-warning-tint/15 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {addingPath ? '处理中…' : '加入 PATH'}
                 </button>

@@ -133,7 +133,7 @@ export default function WorkbenchPdfPreview(): JSX.Element {
         {activeFileOversized ? (
           <PreviewFallbackState
             icon={
-              <div className="w-16 h-16 rounded-2xl bg-warning/10 flex items-center justify-center text-warning mb-4">
+              <div className="w-16 h-16 rounded-2xl bg-warning-tint/10 flex items-center justify-center text-warning mb-4">
                 <FileTypeIcon node={pdfNode} className="w-[30px] h-[30px]" />
               </div>
             }

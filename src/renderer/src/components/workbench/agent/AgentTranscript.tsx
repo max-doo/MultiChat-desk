@@ -541,7 +541,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
       {showRetryBanner && retryState && (
         <div
           data-agent-status-banner="retrying"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-body text-warning"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/30 bg-warning-tint/10 px-3 py-2 text-body text-warning"
         >
           <div className="flex items-center gap-2 min-w-0">
             <AppIcon name="progress_activity" size={14} className="shrink-0 animate-spin text-accent-amber-emphasis" />

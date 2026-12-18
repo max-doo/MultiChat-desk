@@ -2066,6 +2066,7 @@ export function generateExtractImagesScript(selectors: ModelSelector, genImageOn
     (async function() {
       try {
         const messageContainerSelectors = ${messageContainer};
+        const imageContainer = ${JSON.stringify(selectors.imageDownload?.imageContainer || '')};
         const genImageOnly = ${genImageOnly};
         function isElementVisible(el) {
           if (!el) return false;
@@ -2078,7 +2079,7 @@ export function generateExtractImagesScript(selectors: ModelSelector, genImageOn
           // mdbox_image 等）。普通 messageContainer（文本气泡/markdown）里可能混入用户上传
           // 附件的回显缩略图，会被 imageReady 误判成"已生成"提前 stable——所以专用容器
           // 先单独探测；全部不命中才回落 messageContainer（兜底直存场景）。
-          var genImageContainerSelectors = [
+          var genImageContainerSelectors = imageContainer ? [imageContainer] : [
             '[data-testid="generated-image-gallery"]',
             '[data-testid="generated-image-preview"]',
             'button[aria-label^="已生成图像"]',
@@ -2119,6 +2120,7 @@ export function generateExtractImagesScript(selectors: ModelSelector, genImageOn
               }
             }
           }
+          if (imageContainer) return null;
           for (const sel of messageContainerSelectors) {
             const all = document.querySelectorAll(sel);
             for (let i = all.length - 1; i >= 0; i--) {
@@ -2511,6 +2513,15 @@ export function generateGetLatestResponseScript(selectors: ModelSelector, assist
           if (pos & Node.DOCUMENT_POSITION_PRECEDING) return 1;
           return 0;
         });
+
+        if (location.hostname === 'muse.ai') {
+          // Muse 可以先发一条进度、再发最终气泡。生成期间不发布中途文本，
+          // 完成后保留最后一条正文，即使它比通用提取的长度阈值短。
+          const busy = safeQueryAll(document, ${JSON.stringify(generationStopSelectors.muse.join(','))}).some(isVisible);
+          if (busy) return '';
+          const body = unique.findLast(el => isVisible(el) && (el.innerText || el.textContent || '').trim());
+          return body ? (htmlToMarkdown(body).trim() || (body.innerText || body.textContent || '').trim()) : '';
+        }
         
         const disallowedSelector = 'textarea,input,[contenteditable="true"],rich-textarea';
         let lastMessage = null;

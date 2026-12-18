@@ -1290,7 +1290,7 @@ export default function WorkbenchEpubDocument({ isActive }: WorkbenchEpubDocumen
                 {draftMetadata.title || fileNode.name}
               </span>
               {hasUnsavedChanges && (
-                <span className="px-1.5 py-0.5 rounded bg-warning/15 text-warning text-tiny font-medium shrink-0">
+                <span className="px-1.5 py-0.5 rounded bg-warning-tint/15 text-warning text-tiny font-medium shrink-0">
                   未保存
                 </span>
               )}

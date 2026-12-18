@@ -277,7 +277,7 @@ export function ChangedFilesCard({
           <span
             className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md ${
               staleCount > 0 && !allUndone
-                ? 'bg-warning/10 text-accent-amber-emphasis'
+                ? 'bg-warning-tint/10 text-accent-amber-emphasis'
                 : 'bg-surface-hover text-fg-muted'
             }`}
           >

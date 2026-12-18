@@ -42,9 +42,9 @@ export function ApprovalCard({ request }: ApprovalCardProps): JSX.Element {
   })()
 
   return (
-    <div className="my-2 p-3 rounded-xl border border-warning/30 bg-warning/10 text-fg-primary shadow-sm text-label select-none">
+    <div className="my-2 p-3 rounded-xl border border-warning/30 bg-warning-tint/10 text-fg-primary shadow-sm text-label select-none">
       <div className="flex items-start gap-2.5">
-        <div className="p-1 rounded-md bg-warning/10 text-warning shrink-0 mt-0.5">
+        <div className="p-1 rounded-md bg-warning-tint/10 text-warning shrink-0 mt-0.5">
           <AppIcon name="shield_alert" size={16} />
         </div>
         <div className="min-w-0 flex-1">
@@ -59,7 +59,7 @@ export function ApprovalCard({ request }: ApprovalCardProps): JSX.Element {
             <span className="font-semibold text-fg-primary">
               需要你的确认
               {narration && (
-                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-warning/15 text-warning font-normal text-tiny">
+                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-warning-tint/15 text-warning font-normal text-tiny">
                   {narration.categoryLabel}
                 </span>
               )}

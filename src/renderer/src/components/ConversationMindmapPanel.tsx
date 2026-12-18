@@ -401,7 +401,7 @@ export function MindmapEditor({
     </div>}
     {selectionPreview && <SelectionPreview selection={selectionPreview} />}
     {notice}
-    {(failed && fileChanged) || externalChange ? <div role="alert" className="px-3 py-2 bg-warning/10 flex flex-wrap items-start gap-3 text-sm select-text">
+    {(failed && fileChanged) || externalChange ? <div role="alert" className="px-3 py-2 bg-warning-tint/10 flex flex-wrap items-start gap-3 text-sm select-text">
       <span className="min-w-0 flex-1 text-warning break-words">导图文件已在外部修改。{drafts.has(map.id) ? '覆盖会丢失文件里的改动，载入会丢弃画布上未保存的编辑。' : ''}</span>
       {drafts.has(map.id) && <button className="text-primary" onClick={() => { void flush(true, true) }}>覆盖文件</button>}
       <button className="text-fg-secondary" onClick={() => {
@@ -1131,14 +1131,14 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
     />
   )
   const notice = <>
-    {error && <div role="alert" className="px-3 py-2 text-sm bg-warning/10 text-warning flex gap-2"><span className="flex-1 break-words">{error}</span><button onClick={() => setError('')} aria-label="关闭提示">×</button></div>}
+    {error && <div role="alert" className="px-3 py-2 text-sm bg-warning-tint/10 text-warning flex gap-2"><span className="flex-1 break-words">{error}</span><button onClick={() => setError('')} aria-label="关闭提示">×</button></div>}
     {fileSyncHooks && unreadableFiles.length > 0 && (
       <div role="status" className="px-3 py-1.5 text-xs bg-surface-subtle text-fg-muted">
         {unreadableFiles.length} 个导图文件无法识别：{unreadableFiles.slice(0, 3).join('、')}{unreadableFiles.length > 3 ? ' 等' : ''}
       </div>
     )}
     {fileSyncHooks && scanOverflow && (
-      <div role="status" className="px-3 py-1.5 text-xs bg-warning/10 text-warning">
+      <div role="status" className="px-3 py-1.5 text-xs bg-warning-tint/10 text-warning">
         导图目录文件过多，暂时无法列出导图，请先清理 mindmaps/
       </div>
     )}
@@ -1148,12 +1148,12 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
         : reason === 'content' ? '导图文件内容无法识别，请检查文件'
         : '导图文件状态异常'
       return (
-        <div role="status" className="px-3 py-1.5 text-xs bg-warning/10 text-warning">
+        <div role="status" className="px-3 py-1.5 text-xs bg-warning-tint/10 text-warning">
           {text}
         </div>
       )
     })()}
-    {task?.mindmapId === activeMap?.id && task?.contextSource === 'snapshot' && task.id !== dismissedTask && variant !== 'document' && <div role="status" className="px-3 py-1.5 text-xs text-warning bg-warning/10">本次使用本地保存的来源快照，可能不是最新内容。获取最新内容请回到来源主会话。</div>}
+    {task?.mindmapId === activeMap?.id && task?.contextSource === 'snapshot' && task.id !== dismissedTask && variant !== 'document' && <div role="status" className="px-3 py-1.5 text-xs text-warning bg-warning-tint/10">本次使用本地保存的来源快照，可能不是最新内容。获取最新内容请回到来源主会话。</div>}
     {task && task.id !== dismissedTask && (busy || task.phase === 'error' || (task.kind === 'modify' && task.phase === 'done' && task.outcome === 'unchanged')) && <div role="status" className="px-3 py-2 text-sm bg-surface-subtle flex flex-wrap gap-3">
       <span className="flex-1 min-w-0 break-words">{task.error || (task.outcome === 'unchanged' ? '未检测到变化，上一份候选仍保留' : taskLabels[task.phase])}</span>
       {busy && task.phase !== 'saving' && <button className="text-fg-secondary" onClick={() => void window.api.mindmapsCancel(task.id).then(result => { if (!result.success) setError(result.error || '取消失败') })}>取消</button>}

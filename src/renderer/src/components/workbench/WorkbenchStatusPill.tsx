@@ -100,14 +100,14 @@ export default function WorkbenchStatusPill(): JSX.Element {
     return (
       <div
         {...readerScopeAttributes}
-        className="absolute bottom-3 right-3 z-dropdown flex flex-col gap-2 rounded-2xl border border-warning/30 bg-warning/10 px-3 py-2.5 text-label text-warning shadow-md backdrop-blur-md max-w-[420px]"
+        className="absolute bottom-3 right-3 z-dropdown flex flex-col gap-2 rounded-2xl border border-warning/30 bg-warning-tint/10 px-3 py-2.5 text-label text-warning shadow-md backdrop-blur-md max-w-[420px]"
       >
         <div className="flex items-center gap-1.5">
           <AppIcon name="warning" size={15} />
           <span className="font-medium">文件在磁盘上被修改</span>
         </div>
         {conflictDiskContent !== null && (
-          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-warning/10 p-2 font-mono text-caption leading-relaxed text-warning">
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-warning-tint/10 p-2 font-mono text-caption leading-relaxed text-warning">
             {conflictDiskContent}
           </pre>
         )}
@@ -115,7 +115,7 @@ export default function WorkbenchStatusPill(): JSX.Element {
           <button
             type="button"
             onClick={() => void resolveExternalConflict('take-disk')}
-            className="rounded-md px-2.5 py-1 font-medium hover:bg-warning/15"
+            className="rounded-md px-2.5 py-1 font-medium hover:bg-warning-tint/15"
             title="放弃未保存的改动，载入磁盘最新版本"
           >
             重载磁盘版
