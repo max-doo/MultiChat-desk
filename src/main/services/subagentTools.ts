@@ -50,7 +50,7 @@ export interface ParentWorkerToolDelegate {
   quotaSummary: () => string
   /** 派发/续跑登记（sync）；错误文本在 outcome.error。 */
   spawn: (params: Omit<SpawnWorkerParams, 'parentSessionId'>) => SpawnOutcome
-  /** 前台收集：等待终结并返回结局。 */
+  /** 前台收集：等待终结或转交后台。 */
   waitForResult: (workerId: string, signal?: AbortSignal) => Promise<ForegroundOutcome | undefined>
   /** worker_result 后端；record 供 details 嵌入模型等元数据（冻结卡片跨重启恢复用）。 */
   getResult: (workerId: string) => { text: string; record?: { model?: { providerId: string; modelId: string; name?: string } } }
@@ -111,13 +111,13 @@ export async function createParentWorkerTools(delegate: ParentWorkerToolDelegate
       ),
       max_turns: Type.Optional(
         Type.Number({
-          description: '轮次硬上限，0 不限。默认 scout 50、oracle 30、reviewer 40、worker/general 80。',
+          description: '轮次硬上限，0 不限。默认 scout 50、oracle 30、reviewer 40、worker/general 120。',
           minimum: 0
         })
       ),
       run_in_background: Type.Optional(
         Type.Boolean({
-          description: '默认前台等待并直接返回结果。true 后台立即返回 worker_id，完成时通知。'
+          description: '默认前台等待结果，用户插话时转后台。true 立即返回 worker_id，后台完成时通知。'
         })
       ),
       resume: Type.Optional(
@@ -181,6 +181,13 @@ export async function createParentWorkerTools(delegate: ParentWorkerToolDelegate
       const result = await delegate.waitForResult(outcome.workerId, signal)
       if (!result) {
         return textResult(`${notesPrefix}Worker ${outcome.workerId} 在等待期间从注册表消失（父会话可能被销毁）。`, undefined, true)
+      }
+      if (result.background) {
+        return textResult(
+          `${notesPrefix}用户插入了消息，Worker ${result.workerId} 已转到后台。` +
+            '先处理用户消息。完成时会收到通知，也可用 worker_result 查询。需要调整任务时用 worker_steer。',
+          { workerId: result.workerId, status: result.status, background: true, model: result.model }
+        )
       }
       return textResult(notesPrefix + formatForegroundOutcome(result), {
         workerId: result.workerId,

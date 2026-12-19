@@ -145,7 +145,7 @@ export const WORKER_TYPES: Record<WorkerType, WorkerTypeDef> = {
     displayName: '实施',
     summary: '改代码或文件并验证，未批准决策说明假设或上报',
     instructions: WORKER_INSTRUCTIONS,
-    defaultMaxTurns: 80,
+    defaultMaxTurns: 120,
     quotaClass: 'writable',
     allowedTools: null
   },
@@ -173,7 +173,7 @@ export const WORKER_TYPES: Record<WorkerType, WorkerTypeDef> = {
     displayName: '通用',
     summary: '通用委派，类似主 Agent',
     instructions: GENERAL_INSTRUCTIONS,
-    defaultMaxTurns: 80,
+    defaultMaxTurns: 120,
     quotaClass: 'writable',
     allowedTools: null
   }

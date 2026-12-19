@@ -171,6 +171,7 @@ interface WorkerRunUpdate {
  */
 export class WorkerRun implements NotificationRunView {
   private readonly controller = new AbortController()
+  private readonly foregroundWait = new AbortController()
   private detachCallerSignal?: () => void
 
   private _status: WorkerStatus
@@ -202,18 +203,18 @@ export class WorkerRun implements NotificationRunView {
   get consumedAt(): number | undefined { return this._consumedAt }
   get consumed(): boolean { return this._consumedAt != null }
 
-  private _claimed = false
+  private _claimed: boolean
   get claimed(): boolean { return this._claimed }
+  get inBackground(): boolean { return !this._claimed }
 
-  constructor(
-    readonly kind: 'initial' | 'resume',
-    readonly inBackground: boolean
-  ) {
+  constructor(readonly kind: 'initial' | 'resume', inBackground: boolean) {
     // 所有派发统一经调度器准入；同步补位会在 spawn 返回前把有槽位的 run 转 running。
     this._status = 'queued'
+    this._claimed = !inBackground
   }
 
   get signal(): AbortSignal { return this.controller.signal }
+  get foregroundWaitSignal(): AbortSignal { return this.foregroundWait.signal }
   get aborted(): boolean { return this.controller.signal.aborted }
 
   /** active = running 或 queued。 */
@@ -279,7 +280,13 @@ export class WorkerRun implements NotificationRunView {
   markReplaced(): void { this._replaced = true }
   /** 幂等——保留首次收集时间（??=），重读不推进 retention 时钟。 */
   markConsumed(at?: number): void { this._consumedAt ??= at ?? Date.now() }
-  claim(): void { this._claimed = true }
+  continueInBackground(): boolean {
+    if (!this.claimed || !this.active) return false
+    this._claimed = false
+    this.release()
+    this.foregroundWait.abort()
+    return true
+  }
 
   /** 记录一条通报；时间线副本由 WorkerEntry 维护，本 ledger 只追踪送达状态。 */
   recordUpdate(message: string): void {
@@ -532,7 +539,7 @@ export interface SpawnWorkerParams {
   maxTurns?: number
   runInBackground?: boolean
   resumeWorkerId?: string
-  /** 父会话该次工具调用的 AbortSignal（前台派发的中止接线）。 */
+  /** 父会话该次工具调用的 AbortSignal。 */
   signal?: AbortSignal
   /** 派生该 Worker 的工具调用 id（归因）。 */
   toolCallId?: string
@@ -543,7 +550,6 @@ interface SpawnExecution {
   prompt: string
   maxTurns?: number
   modelId?: string
-  callerSignal?: AbortSignal
 }
 
 export interface SpawnOutcome {
@@ -560,6 +566,7 @@ export interface SpawnOutcome {
 export interface ForegroundOutcome {
   workerId: string
   status: WorkerStatus
+  background: boolean
   result?: string
   error?: string
   stoppedWhileQueued: boolean
@@ -730,16 +737,10 @@ export class SubagentService {
     const exec: SpawnExecution = {
       prompt: params.prompt,
       maxTurns,
-      modelId: params.modelId,
-      // 前台在排队前就接好中止信号；后台保持原有语义，启动时再接线。
-      callerSignal: isBackground ? params.signal : undefined
+      modelId: params.modelId
     }
 
-    if (!isBackground) {
-      // 前台 run 出生即被 claim：结果由调用方载体投递，通知闸门不再重复宣布。
-      entry.currentRun.claim()
-      entry.currentRun.watchCallerSignal(params.signal, () => this.abortWorker(id))
-    }
+    entry.currentRun.watchCallerSignal(params.signal, () => this.abortWorker(id))
     // 统一调度：run_in_background 只决定结果交付方式，不决定是否排队。
     entry.promise = this.workerScheduler.schedule(
       entry.parentSessionId,
@@ -757,7 +758,6 @@ export class SubagentService {
   private async runInitial(entry: WorkerEntry, exec: SpawnExecution): Promise<void> {
     const run = entry.currentRun
     run.start(Date.now())
-    if (exec.callerSignal) run.watchCallerSignal(exec.callerSignal, () => this.abortWorker(entry.id))
     this.emit(entry, 'status')
 
     // 开始前已被取消：不花装配成本。
@@ -885,23 +885,38 @@ export class SubagentService {
 
   // 前台收集 / 结果查询 / steer / abort / resume
 
+  /** 用户插入消息时让父侧工具返回，已有 Worker 继续占用原调度槽位。 */
+  continueForegroundWorkersInBackground(parentSessionId: string): void {
+    for (const entry of this.listByParent(parentSessionId)) {
+      if (entry.currentRun.continueInBackground()) this.emit(entry, 'status')
+    }
+  }
+
+  /** 父 Agent 为插入消息而重启生成时，保留已在后台运行或排队的 Worker。 */
+  detachBackgroundWorkersFromCaller(parentSessionId: string): void {
+    for (const entry of this.listByParent(parentSessionId)) {
+      if (entry.currentRun.inBackground) entry.currentRun.release()
+    }
+  }
+
   /**
-   * 前台派发的收集：等待 run 终结并返回结局。
-   * signal 击发只提前结束等待（父 turn 被中止），Worker 本体由 spawn 时的
-   * callerSignal 接线负责停止——等待是查询，中断查询不能取消工作。
+   * 前台派发等待 run 终结或转交后台。父 turn 中止时提前结束等待，
+   * Worker 是否随之停止由派发时的中止接线决定。
    */
   async waitForResult(workerId: string, signal?: AbortSignal): Promise<ForegroundOutcome | undefined> {
     const entry = this.workers.get(workerId)
     if (!entry) return undefined
     const run = entry.currentRun
     const handle = entry.promise
-    if (handle && run.active) {
-      await settleOrAbort(handle, signal)
+    if (handle && run.active && run.claimed) {
+      const waitSignal = run.foregroundWaitSignal
+      await settleOrAbort(handle, signal ? AbortSignal.any([waitSignal, signal]) : waitSignal)
     }
-    if (!run.active) run.markConsumed()
+    if (!run.active && run.claimed) run.markConsumed()
     return {
       workerId: entry.id,
       status: run.status,
+      background: run.inBackground,
       result: run.result,
       error: run.error,
       stoppedWhileQueued: run.stoppedWhileQueued,
@@ -1027,22 +1042,17 @@ export class SubagentService {
     previous.markReplaced()
     const run = new WorkerRun('resume', isBackground)
     entry.currentRun = run
-    if (!isBackground) {
-      run.claim()
-      run.watchCallerSignal(params.signal, () => this.abortWorker(entry.id))
-    }
+    run.watchCallerSignal(params.signal, () => this.abortWorker(entry.id))
     this.emit(entry, 'status')
 
     const exec: SpawnExecution = {
       prompt: params.prompt,
       maxTurns,
-      modelId: params.modelId,
-      callerSignal: isBackground ? params.signal : undefined
+      modelId: params.modelId
     }
     const startThunk = async (): Promise<void> => {
       if (!run.active) return
       run.start(Date.now())
-      if (exec.callerSignal) run.watchCallerSignal(exec.callerSignal, () => this.abortWorker(entry.id))
       this.emit(entry, 'status')
       if (run.aborted) {
         run.release()

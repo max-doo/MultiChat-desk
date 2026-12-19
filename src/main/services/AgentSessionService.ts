@@ -1036,14 +1036,20 @@ export class AgentSessionService {
   /**
    * 父会话三工具（subagent/worker_result/worker_steer）工厂：
    * 按 sessionId 闭包绑定派发委托——工具 execute 在 pi 并行工具管线内运行，
-   * 前台收集的 AbortSignal 直接透传内核（父 turn 中止只中断等待，不取消 Worker 本体）。
+   * 前台等待可以交还给后台通知通道，让父 Agent 先处理用户的插入消息。
    */
   private async createParentWorkerToolSet(parentSessionId: string): Promise<unknown[]> {
     const service = this.subagentService
     const tools = await createParentWorkerTools({
       quotaSummary: () => service.quotaSummaryText(),
       spawn: (params) => service.spawnWorker({ ...params, parentSessionId }),
-      waitForResult: (workerId, signal) => service.waitForResult(workerId, signal),
+      waitForResult: (workerId, signal) => {
+        // 并行工具可能在用户消息入队后才获批并启动，也要交还当前工具回合。
+        if (this.activeSessions.get(parentSessionId)?.session.getSteeringMessages().length) {
+          service.continueForegroundWorkersInBackground(parentSessionId)
+        }
+        return service.waitForResult(workerId, signal)
+      },
       getResult: (workerId) => service.getResult(workerId),
       steer: (workerId, message) => service.steerWorker(workerId, message, 'agent'),
       listModels: (params) => this.describeAvailableModels(parentSessionId, params)
@@ -4623,8 +4629,8 @@ export class AgentSessionService {
     // 相位分派：LLM 流式生成期间， steer 语义应是"打断当前生成、立即介入"——
     // 内核边界注入要等到当前回合自然结束，长回答场景下实质等同排队，
     // 违背用户 steer 意图。工具执行期则相反：工具调用必须原子完成
-    // （截断会产生孤儿 toolCall，下一轮 API 直接拒绝），业界（Claude Code/
-    // Codex CLI/pi 自身）一致选择边界注入，且工具批通常秒级完成，等待代价低。
+    // （截断会产生孤儿 toolCall，下一轮 API 直接拒绝）。Worker 的前台等待
+    // 可独立转交后台，工具正常返回后由内核在回合边界注入消息。
     if (active.session.isStreaming && active.agentPhase === 'llm' && streamingBehavior !== 'followUp') {
       const interrupted = await this.tryInterruptSteer(sessionId, active, promptText, attachments, images, editorContext)
       if (interrupted) return
@@ -4710,7 +4716,15 @@ export class AgentSessionService {
     // 内核 prompt() 的 promise 在 idle 路径下直到整个 run 结束（agent_settled 发射完毕）
     // 才 settle；ingress 因此覆盖 preflight 与整个 run，时序上 release 先于 flush 的
     // setImmediate 执行，恰好正确。
-    const submission = active.session.prompt(finalPrompt, { streamingBehavior: behavior, images: imageParts })
+    const submission = active.session.prompt(finalPrompt, {
+      streamingBehavior: behavior,
+      images: imageParts,
+      preflightResult: (disposition) => {
+        if (behavior === 'steer' && disposition === 'queued') {
+          this.subagentService.continueForegroundWorkersInBackground(sessionId)
+        }
+      }
+    })
     submission.then(
       () => this.releasePromptIngress(sessionId, active),
       () => this.releasePromptIngress(sessionId, active)
@@ -5074,6 +5088,7 @@ export class AgentSessionService {
 
     // 复用完整 abort 流程（写锁释放/审批取消/文件变更收尾），与手动停止
     // 走完全相同的收尾路径，避免双份维护带来的漂移。
+    this.subagentService.detachBackgroundWorkersFromCaller(sessionId)
     await this.abort(sessionId)
 
     // abort 后相位已复位；abort 本身也可能触发新的压缩（收尾路径副作用），

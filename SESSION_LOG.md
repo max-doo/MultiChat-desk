@@ -2,6 +2,20 @@
 
 ## 2026-12-19
 
+### 17:59 | Codex
+
+- done: 修复 Agent 等待 Worker 时插入消息无法及时投递，并合并 Worker 续跑卡片、提高可写 Worker 默认轮次上限；同步记忆路由与内核契约
+- context: 本轮改动合并为单笔提交；lint 与构建通过；此前隔离桌面实测前台 Worker 转后台、插入消息与完成通知。
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/SubagentService.ts`
+  - `src/main/services/subagentTools.ts`
+  - `src/main/services/subagentTypes.ts`
+  - `src/renderer/src/components/workbench/agent/SubagentWorkerGroup.tsx`
+  - `.memory/KNOWLEDGE.md`
+  - `.memory/INDEX.md`
+- lesson: 前台 Worker 的工具等待与子会话生命周期应独立；确认 steer 入队后由工具正常返回并转后台交付，避免中断父 run 或丢失工具结果。
+
 ### 13:39 | Codex
 
 - done: 审查 macOS DMG 体积方案并按修正方案裁剪 node-pty 跨平台/源码文件及错架构 koffi/monio

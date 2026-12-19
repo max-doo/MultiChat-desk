@@ -9,9 +9,8 @@
  * 渲染后台 Worker 列表。卡片随消息流持久存在——Worker 全部完成后仍留在原位，
  * 作为这一轮派发的归档记录。
  *
- * 记录关联沿用 SubagentWorkerCard 的三级回退（toolCallId → details.workerId →
- * 结果文本正则），实时记录缺失时用 part.args 合成静态行，保证运行期与跨重启
- * 冻结态都能显示。
+ * 同一 Worker 的续跑归并到首次派发的行，按 Worker ID 区分同名的新派发。
+ * 续跑结果返回前通过 args.resume 关联，历史记录用工具结果恢复。
  */
 import { memo, useCallback, useMemo, useState } from 'react'
 import { AppIcon } from '../../icons/AppIcon'
@@ -52,25 +51,35 @@ export const SubagentWorkerGroup = memo(function SubagentWorkerGroup({
   const workers = useAgentSessionStore((s) => s.workers)
 
   const entries = useMemo<GroupEntry[]>(() => {
-    return parts.map((part, index) => {
+    const entriesById = new Map<string, GroupEntry>()
+    const liveByToolCall = new Map(
+      Object.values(workers).flatMap((record) => record.toolCallId ? [[record.toolCallId, record] as const] : [])
+    )
+    parts.forEach((part, index) => {
       const resultWorkerId = resultIds[index]
-      let live: WorkerRecord | undefined
-      if (part.toolCallId) {
-        for (const record of Object.values(workers)) {
-          if (record.toolCallId === part.toolCallId) {
-            live = record
-            break
-          }
-        }
-      }
-      if (!live && resultWorkerId) live = workers[resultWorkerId]
-      const fallbackId = resultWorkerId ?? part.toolCallId ?? `wk-unknown-${index}`
-      return {
-        key: part.toolCallId ?? fallbackId,
-        record: live ?? synthesizeRecord(part, fallbackId, isRunning),
+      const failed = Boolean(part.isError || (part.result as { isError?: boolean } | undefined)?.isError)
+      const resume = typeof part.args === 'object' ? part.args?.resume : undefined
+      const resumeWorkerId = !failed && typeof resume === 'string' && resume ? resume : undefined
+      const linkedId = resultWorkerId ?? resumeWorkerId
+      const live = (part.toolCallId ? liveByToolCall.get(part.toolCallId) : undefined) ??
+        (linkedId ? workers[linkedId] : undefined)
+      const key = live?.id ?? linkedId ?? part.toolCallId ?? `wk-unknown-${index}`
+      const previous = entriesById.get(key)
+      const record = live ?? synthesizeRecord(failed ? { ...part, isError: true } : part, key, isRunning)
+      entriesById.set(key, {
+        key: previous?.key ?? part.toolCallId ?? key,
+        record: previous && !live
+          ? {
+              ...record,
+              type: previous.record.type,
+              description: previous.record.description,
+              model: record.model ?? previous.record.model
+            }
+          : record,
         live: live !== undefined
-      }
+      })
     })
+    return [...entriesById.values()]
   }, [parts, resultIds, workers, isRunning])
 
   const handleOpen = useCallback(
