@@ -234,7 +234,7 @@ multideck platforms
 ### 下载
 
 - **Windows**：前往 [GitHub Releases](https://github.com/max-doo/MultiChat-desk/releases) 下载 Windows 安装包。
-- **macOS**：同一 Release 页提供 dmg 安装包——文件名含 `arm64` 的适用于 Apple 芯片（M 系列），无后缀的适用于 Intel 芯片。安装包未做 Apple 签名与公证，首次打开请右键 → 打开（详见包内 `FIRST_OPEN_ON_MACOS.md`）。
+- **macOS**：同一 Release 页提供 dmg 安装包——文件名含 `arm64` 的适用于 Apple 芯片（M 系列），含 `x64` 的适用于 Intel 芯片。安装包未做 Apple 签名与公证，首次打开请右键 → 打开（详见包内 `FIRST_OPEN_ON_MACOS.md`）。
 - **Linux**：仓库提供 `pnpm run build:linux` 构建脚本，暂无正式发布物。
 - **产品介绍**：访问 [产品落地页](https://multichat.top)。
 
