@@ -2,6 +2,19 @@
 
 ## 2026-12-19
 
+### 13:05 | Codex
+
+- done: 发布 MultiDeck 1.3.9：编写用户向 Change Log，提交并推送本地改动，创建 GitHub Release 并上传 Windows 安装包与 macOS 双架构 DMG，触发并验证 GitHub Actions
+- context: Windows NSIS 146556812 字节，SHA-256 C8EA6E832FEA4C39D9471B3926A51B01B3924A4263E41CF1AEEC39B580B11E96；macOS arm64 158116364 字节 SHA-256 6d3b0305798233dcefebbe060a2167b0acb9adc1052443c713e642cee28f0f78；x64 161111110 字节 SHA-256 7dc001785afe64f564cd6698fa5c8192d110edc289a3fb057e5d3e8bc85e50cd；Actions run 50443715932 两个 job 成功；Release 已发布为 Latest，tag v1.3.9 指向 569a1c36
+- decision: node-pty 编译残留排除单独提交；macOS DMG 命名与 workflow 对齐为 -x64；先用草稿收齐三平台资产并核对摘要后再发布；Windows 包由最终 HEAD 重打并与 latest.yml 核对
+- modified:
+  - `CHANGELOG.md`
+  - `README.md`
+  - `electron-builder.yml`
+  - `SESSION_LOG.md`
+- unresolved: 当前机器未找到与 build/update-public-key.pem 匹配的生产 Ed25519 私钥，未生成或上传 multideck-update.json 与 multideck-update.json.sig；发布下一版本前需用该私钥签署更新清单
+- unresolved: Windows EXE 未做 Authenticode 签名，macOS DMG 未做 Apple 签名与公证；SmartScreen 与 Gatekeeper 提示按现有发布配置保留
+
 ### 12:20 | Codex
 
 - done: 将开发版 Agent 会话迁移到安装版：复制 89 个 JSONL 会话和 25 个文件变更目录，合并置顶、会话偏好与缺失面板偏好；安装版会话由 16 增至 105。
