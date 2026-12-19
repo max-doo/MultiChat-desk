@@ -6,6 +6,7 @@ directories:
   output: dist
   buildResources: build
 beforePack: scripts/before-pack.cjs
+afterPack: scripts/after-pack.cjs
 
 # 原生模块解压配置（monio-napi 等 .node 文件需要从 asar 解压才能加载）
 asarUnpack:
@@ -145,8 +146,15 @@ mac:
     - "!**/node_modules/openai/src/**"
     - "!**/node_modules/@anthropic-ai/sdk/src/**"
     - "!**/node_modules/temml/src/**"
-    - "!**/node_modules/node-pty/prebuilds/win32-arm64/**"
-    - "!**/node_modules/node-pty/third_party/conpty/*/win10-arm64{,/**}"
+    # node-pty 的 Windows 预编译产物、WinPTY/ConPTY 构建素材与源码/测试在 macOS 无运行时用途。
+    # 负向模式必须用 {,/**} 同时覆盖目录本身和后代，否则 electron-builder 可能继续遍历该目录。
+    - "!**/node_modules/node-pty/prebuilds/win32-*{,/**}"
+    - "!**/node_modules/node-pty/third_party{,/**}"
+    - "!**/node_modules/node-pty/deps{,/**}"
+    - "!**/node_modules/node-pty/src{,/**}"
+    - "!**/node_modules/node-pty/scripts{,/**}"
+    - "!**/node_modules/node-pty/lib/**/*.test.js"
+    - "!**/node_modules/node-pty/lib/**/*.map"
     # mac 分发为 x64+arm64 双架构，排除其余平台的 koffi/monio-napi 预编译二进制
     - "!**/node_modules/@koromix/koffi-android-*/**"
     - "!**/node_modules/@koromix/koffi-freebsd-*/**"
