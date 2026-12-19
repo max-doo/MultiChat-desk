@@ -28,12 +28,11 @@ interface AgentHistoryMenuProps {
   copyText: (text: string) => Promise<boolean>
   onNewSession: () => void
   onSelectSession: (sessionId: string) => void
-  onJumpToApprovalSession: (sessionId: string) => void
   setRenameTarget: (target: AgentHistoryTarget) => void
   setDeleteTarget: (target: AgentHistoryTarget) => void
 }
 
-/** 历史会话入口、搜索列表、等待确认区与行内/更多操作。重命名和删除的实际确认弹层仍由入口编排。 */
+/** 历史会话入口、搜索列表与行内/更多操作。重命名和删除的实际确认弹层仍由入口编排。 */
 export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryMenuProps>(function AgentHistoryMenu({
   sessions,
   currentSessionId,
@@ -49,7 +48,6 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
   copyText,
   onNewSession,
   onSelectSession,
-  onJumpToApprovalSession,
   setRenameTarget,
   setDeleteTarget
 }: AgentHistoryMenuProps, ref): JSX.Element {
@@ -158,14 +156,6 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
       onSelectSession(sessionId)
     },
     [onSelectSession]
-  )
-
-  const handleJumpToApprovalSession = useCallback(
-    (sessionId: string): void => {
-      setHistoryMenuOpen(false)
-      onJumpToApprovalSession(sessionId)
-    },
-    [onJumpToApprovalSession]
   )
 
   const hasBackgroundRunning = backgroundRunningSessionCount > 0
@@ -643,87 +633,10 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
 
                       const currentRows = buildTreeRows(currentWorkspaceSessions)
                       const foreignRows = buildTreeRows(foreignWorkspaceSessions)
-                      const waitingSessions = !query
-                        ? sessions.filter(
-                            (item) =>
-                              Math.max(
-                                item.pendingApprovalCount ?? 0,
-                                (pendingApprovalsBySession.get(item.id) ?? []).length
-                              ) > 0
-                          )
-                        : []
 
                       return (
                         <>
                           <div className="max-h-[380px] overflow-y-auto py-1">
-                            {waitingSessions.length > 0 && (
-                              <div className="mb-1 border-b border-warning/25 bg-warning-tint/10">
-                                <div className="px-3.5 py-1.5 flex items-center gap-1.5 text-caption font-semibold text-warning">
-                                  <AppIcon name="shield_alert" size={12} className="shrink-0" />
-                                  <span>等待你确认 ({waitingSessions.length})</span>
-                                </div>
-                                <div className="pb-1">
-                                  {waitingSessions.map((item) => {
-                                    const reqs = pendingApprovalsBySession.get(item.id) ?? []
-                                    const count = Math.max(item.pendingApprovalCount ?? 0, reqs.length)
-                                    const headline =
-                                      reqs[0]?.narration?.headline || reqs[0]?.reason || '有操作等待你的确认'
-                                    const title = item.name || item.firstBranchMessage || item.title || '新对话'
-                                    const isForeignItem = Boolean(
-                                      item.cwd &&
-                                        workspacePath &&
-                                        normalizePath(item.cwd) !== normalizePath(workspacePath)
-                                    )
-                                    const isCurrent = item.id === currentSessionId
-                                    return (
-                                      <button
-                                        key={`waiting-${item.id}`}
-                                        type="button"
-                                        onClick={() => {
-                                          if (isCurrent) {
-                                            setHistoryMenuOpen(false)
-                                          } else {
-                                            handleJumpToApprovalSession(item.id)
-                                          }
-                                        }}
-                                        className={`w-full px-3.5 py-2 text-left flex items-start gap-2 transition-colors ${
-                                          isCurrent
-                                            ? 'bg-warning-tint/10'
-                                            : 'hover:bg-warning-tint/10'
-                                        }`}
-                                      >
-                                        <AppIcon
-                                          name="shield_alert"
-                                          size={14}
-                                          className="shrink-0 mt-0.5 text-accent-amber-emphasis"
-                                        />
-                                        <div className="min-w-0 flex-1">
-                                          <div className="flex items-center gap-1.5 min-w-0">
-                                            <span className="text-label font-medium text-fg-primary truncate">
-                                              {title}
-                                            </span>
-                                            {isForeignItem && item.cwd && (
-                                              <span className="shrink-0 inline-flex items-center gap-0.5 text-caption text-fg-muted">
-                                                <AppIcon name="folder" size={12} />
-                                                <span className="truncate max-w-[88px]">
-                                                  {baseName(item.cwd)}
-                                                </span>
-                                              </span>
-                                            )}
-                                          </div>
-                                          <div className="text-caption text-fg-muted truncate">
-                                            {headline}
-                                          </div>
-                                        </div>
-                                        <span className="shrink-0 mt-0.5 px-1.5 py-0.5 rounded-full bg-warning-tint/10 text-warning text-tiny font-semibold">
-                                          {count > 1 ? `待确认·${count}` : '待确认'}
-                                        </span>
-                                      </button>
-                                    )
-                                  })}
-                                </div>
-                              </div>
-                            )}
                             {currentRows.length === 0 ? (
                               <div className="px-3 py-4 text-center text-fg-muted text-caption">
                                 {query ? '无匹配对话' : '暂无历史对话'}

@@ -1026,7 +1026,6 @@ function AgentCard({
               copyText={copyText}
               onNewSession={handleNewSession}
               onSelectSession={handleSelectSession}
-              onJumpToApprovalSession={handleJumpToApprovalSession}
               setRenameTarget={setRenameTarget}
               setDeleteTarget={setDeleteTarget}
             />
