@@ -2,6 +2,50 @@
 
 ## 2026-12-19
 
+### 19:14 | Codex
+
+- done: 提交 Agent 等待确认列表去重与全放行审批模型解释改动；提交前 lint、两侧类型检查与构建通过，未做桌面交互验收
+- context: 本地基于 main 分支现有提交继续分组提交；本次仅本地提交，不推送
+- decision: 按独立可回退主题拆分为历史菜单去重、全放行模型解释、记忆层三个提交
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/PermissionEngine.ts`
+  - `src/main/services/modelApprovalService.ts`
+  - `src/shared/types/modelApproval.ts`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentHistoryMenu.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentModelApprovalSettings.tsx`
+  - `src/renderer/src/components/workbench/agent/ApprovalCard.tsx`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `SESSION_LOG.md`
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+
+### 18:32 | Codex
+
+- done: Implemented explain-only model explanations for bypass-mode human approvals, with async card enrichment that never affects allow/deny decisions.
+- context: Bypass-mode residual approvals can be hard for non-programmers to understand; the existing approval model and modelExplanation UI were reused.
+- decision: Call the configured approval model in a dedicated explain-only prompt after the approval card is emitted; update the pending request by requestId and discard late results after resolution.
+- modified:
+  - `src/main/services/modelApprovalService.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/PermissionEngine.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/agent/ApprovalCard.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentModelApprovalSettings.tsx`
+  - `src/shared/types/modelApproval.ts`
+- lesson(promoted): Model explanations are optional approval-card enrichment: run asynchronously, update by requestId, drop after resolution, and never change the permission verdict.
+- unresolved: Worker permission-mode tightening after a parent switches to auto remains a separate follow-up.
+
+### 18:14 | Codex
+
+- done: 移除对话历史顶部重复的等待确认分组，保留历史行内待确认标记与跳转行为
+- context: 后台会话请求审批时，历史面板顶部重复展示等待确认会话
+- decision: 仅移除重复展示，不改动审批数据、行内状态和审批处理流程
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentHistoryMenu.tsx`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+
 ### 17:59 | Codex
 
 - done: 修复 Agent 等待 Worker 时插入消息无法及时投递，并合并 Worker 续跑卡片、提高可写 Worker 默认轮次上限；同步记忆路由与内核契约

@@ -1200,6 +1200,8 @@ ormalizeFiles 会把对象条目（{from,to}）后连续的字符串条目折叠
 
 - **`agentSessionStore.newSession()` 在空白新会话态返回 `null` 是有意去重，不是创建失败（2026-12-11 治理验收）**：当 `currentSessionId/currentCwd/messages/pendingApprovals/fileChangesRecord/sessionStatus/snapshot/foreignReview` 都已是空新会话形态时，`newSession` 直接复用草稿态并返回 `null`；强制创建后端会话实体做生命周期探针应调用 `createSession()`，并在验收后删除该测试会话。
 
+- **模型解释是审批卡的可选增强，不是审批裁决（2026-12-19 实证）**：全放行模式下的人工审批需要让用户看懂操作，但模型只能生成说明，不能改变 `allowed/deny`。正确链路是先发送带确定性 narration 的审批请求，再异步调用独立的解释-only 提示词，按 `requestId` 回填同一张卡；请求已 resolve/timeout/cancel 时丢弃迟到结果，模型未配置、超时、输出为空或输出意外裁决 JSON 时保留原审批卡。解释输入沿用裁决模型的窄上下文（用户消息、近期调用、脚本内容），并把命令/脚本内容视为不可信数据；不能把模型解释当作批准依据，也不应在卡片上暗示它已审核通过。
+
 ### 本地 Agent 压缩时序（pi 内核契约）
 
 改动任何压缩触发、排队或与 run 生命周期交互的代码前必须核对本节内核事实（pi-coding-agent v1.6 fork，`dist/core/agent-session.js`）：
