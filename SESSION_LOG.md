@@ -2,6 +2,18 @@
 
 ## 2026-12-19
 
+### 13:39 | Codex
+
+- done: 审查 macOS DMG 体积方案并按修正方案裁剪 node-pty 跨平台/源码文件及错架构 koffi/monio
+- context: 对比现有 1.3.9 Windows NSIS 与 macOS arm64/x64 DMG；解析实际 DMG 的 app.asar.unpacked 清单并验证 electron-builder 26.15.3 FileMatcher 与 afterPack 钩子
+- decision: 保留 UDBZ 与 pnpm-workspace 全架构安装；mac.files 用 {,/**} 排除 node-pty Windows 预编译、third_party/deps/src/scripts 与测试/sourcemap；afterPack 仅在 macOS 按 context.arch 删除另一架构 koffi/monio，不改打包格式或共享依赖配置
+- added:
+  - `scripts/after-pack.cjs`
+- modified:
+  - `electron-builder.yml`
+- lesson(promoted): electron-builder 非 Windows 打包会默认跳过 node_modules 内 .dll/.exe/.pdb，third_party/conpty 并不进入 Mac 包；真正收益来自 node-pty 的 win32 prebuild .node 及源码/测试目录（约0.5MiB bzip2）。错架构 koffi/monio 不能靠删 pnpm-workspace supportedArchitectures 否则本地跨架构 build:mac 会缺二进制，应仅在 afterPack 按 context.arch 删除 app.asar.unpacked 下另一架构目录（约0.8MiB）。DMG UDBZ(bzip2 9)与 NSIS LZMA2 的压缩算法差异仍是约10MiB差距主因。
+- unresolved: 当前为 Windows 主机，无法本地重建并实测 macOS DMG；需在 macOS/CI 重跑双架构构建并对比产物大小与启动/终端输入功能
+
 ### 13:05 | Codex
 
 - done: 发布 MultiDeck 1.3.9：编写用户向 Change Log，提交并推送本地改动，创建 GitHub Release 并上传 Windows 安装包与 macOS 双架构 DMG，触发并验证 GitHub Actions

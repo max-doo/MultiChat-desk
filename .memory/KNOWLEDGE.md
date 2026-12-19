@@ -894,6 +894,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 ### 构建、打包与验证
 
+- **macOS DMG 与 Windows NSIS 的体积差主要来自压缩算法；裁剪需以真实 DMG 清单为准（2026-12-19 实测）**：electron-builder 26.15.3 的 `compression: maximum` 在 NSIS 走 LZMA2，在 DMG 走 UDBZ（bzip2 level 9），因此约 10MiB 差额不能靠排除文件追平。非 Windows 打包的 node_modules 收集器本就会跳过 `.dll/.exe/.pdb`，`node-pty/third_party/conpty` 不会进 Mac 包；实际可安全排除的是 `node-pty/prebuilds/win32-*`、`third_party`、`deps`、`src`、`scripts`、`lib` 测试与 `.map`（负向规则用 `{,/**}` 才同时匹配目录与后代，实际 arm64 DMG 约省 0.5MiB bzip2）。`pnpm-workspace.yaml` 的全平台/双架构依赖是本地交叉打包所需，不能删除；错架构 `koffi-darwin-*`/`monio-napi-darwin-*` 应在 `afterPack` 按 `context.arch` 删除 `app.asar.unpacked` 下另一架构目录（约 0.8MiB bzip2）。每次改动仍以实际 DMG 的 `app.asar.unpacked` 清单与重打包后的体积为准。
+
 - **node-pty 本地编译残留会进入安装包，npmRebuild:false 不会清除既有 build 目录（2026-12-18 实测）**：Windows 平台级 files 排除 node-pty/build 中的工程文件、编译中间文件、obj/deps 子目录，同时保留 Release 的 .node/.dll/.exe，可维持原生模块加载路径。实包验证移除 88 项、解压体积减少 16.58 MB、NSIS 减少约 1.99 MB，27 个随包运行二进制 CRC 与体积不变。整目录删除会让 node-pty 从 build/Release 改走 prebuilds，不能当成等价清理。应检查实际 EXE 清单和 app.asar 文件哈希，不只看排除规则。
 
 - **electron-builder 的 extraResources 不按架构拆分源目录，跨架构二进制必须分目录存放（2026-12-16 fd/rg 随包实证）**：mac 目标同时产出 x64 与 arm64 两个 DMG，而两架构的同名二进制（`fd` / `rg`）平铺在同一个 `build/runtime` 源目录里会互相覆盖——最终两个包拿到的是同一个架构的二进制。正确姿势是按 `<platform>-<arch>` 分目录（如 `build/runtime/search-tools/darwin-arm64/`），运行时按 `process.arch` 选目录。`prepare-runtime.mjs` 已按此约定生成，平台集合可经 `MULTIDECK_BUNDLE_PLATFORMS` 覆盖。版本钉死 + sha256 校验表，幂等按"版本戳"而非"文件存在"判定——否则版本升级后旧二进制仍在盘上会静默分发过期版本。
