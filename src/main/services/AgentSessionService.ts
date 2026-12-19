@@ -49,6 +49,8 @@ import { ModelCatalogEnricher } from './modelCatalogEnricher'
 import { formatModelListing, type ModelListingParams } from './modelListing'
 import { buildTitlePrompt, extractTitleFromOutput, TITLE_SYSTEM_PROMPT as TITLE_SYSTEM_PROMPT_FOR_NAMING } from './sessionTitleGenerator'
 import {
+  APPROVAL_EXPLANATION_CHAR_LIMIT,
+  APPROVAL_EXPLANATION_SYSTEM_PROMPT,
   APPROVAL_SYSTEM_PROMPT,
   APPROVAL_TEST_SAMPLE,
   buildApprovalPrompt,
@@ -3914,7 +3916,8 @@ export class AgentSessionService {
       try {
         // 三段式审批管线：规则评估（硬性拒绝/白名单/AST 分析）→ 灰色地带优先走
         // 模型审批（自动模式且已启用时）→ 模型不可判/出错/超时回落人工确认。
-        // 人工专属豁免（决定性浏览器动作）不进入模型审批。
+        // 人工专属豁免（决定性浏览器动作）不进入模型审批。全放行下的人工确认
+        // 卡可附带仅解释调用，但它发生在卡片发出之后，不参与这里的放行判定。
         const evaluation = await this.permissionEngine.checkToolPermissionAsync(
           currentMode,
           context.toolCall.name,
@@ -3957,7 +3960,18 @@ export class AgentSessionService {
               args,
               check: evaluation,
               attribution: approvalAttribution,
-              ...(modelExplanation ? { modelExplanation } : {})
+              ...(modelExplanation ? { modelExplanation } : {}),
+              ...(parseMode(currentMode) === 'bypass' && !modelExplanation
+                ? {
+                    explain: () =>
+                      this.explainApproval(sessionId, {
+                        toolName,
+                        args,
+                        cwd,
+                        toolCallId: context.toolCall.id
+                      })
+                  }
+                : {})
             }))
         }
       } finally {
@@ -7338,6 +7352,51 @@ export class AgentSessionService {
   }
 
   /**
+   * 仅解释、不裁决：全放行模式下把待执行操作翻译成用户可理解的影响说明。
+   * 解释模型与审批模型共用配置和输入边界，但输出不参与 allowed 判定；
+   * 模型未配置、调用失败或输出为空时返回 null，人工审批卡保持原样。
+   */
+  private async explainApproval(
+    sessionId: string,
+    params: { toolName: string; args: Record<string, unknown>; cwd: string; toolCallId?: string }
+  ): Promise<string | null> {
+    const config = normalizeModelApprovalConfig(this.store.get(MODEL_APPROVAL_STORE_KEY) ?? DEFAULT_MODEL_APPROVAL_CONFIG)
+    if (!config.modelOverride || !this.modelRegistry) return null
+    const parsed = parseModelRef(config.modelOverride)
+    if (!parsed) return null
+    const model = this.modelRegistry.find(parsed.providerId, parsed.modelId) as Model<Api> | undefined
+    if (!model) return null
+
+    const promptInput = await this.buildApprovalPromptInput(sessionId, params)
+    // 解释不需要推理型裁决，优先关闭思考以降低等待和费用；模型不支持时取最低档。
+    const reasoning = this.resolveThinkingLevelForModel(model, null, 'off')
+    const result = await this.callApprovalModel(
+      model,
+      buildApprovalPrompt(promptInput, 'explanation'),
+      reasoning,
+      {
+        systemPrompt: APPROVAL_EXPLANATION_SYSTEM_PROMPT,
+        maxTokens: 512
+      }
+    )
+    if (result.text === null) {
+      console.warn(`[AgentSessionService] model explanation failed: ${result.error ?? 'unknown error'}`)
+      return null
+    }
+    const text = result.text
+      .trim()
+      .replace(/^```(?:text|markdown)?\s*/i, '')
+      .replace(/\s*```$/m, '')
+      .trim()
+    if (!text || /^(?:approve|deny|ask)$/i.test(text) || /^\s*\{\s*"verdict"\s*:/i.test(text)) {
+      return null
+    }
+    return text.length > APPROVAL_EXPLANATION_CHAR_LIMIT
+      ? `${text.slice(0, APPROVAL_EXPLANATION_CHAR_LIMIT)}…`
+      : text
+  }
+
+  /**
    * 尝试用审批模型裁决一次灰色地带工具调用。
    * 返回 null 表示"模型不可用/未启用/调用失败/输出不合格/该会话已触发连续拒绝上限"，
    * 调用方回落人工审批（无模型解释）。三态裁决语义：
@@ -7373,17 +7432,7 @@ export class AgentSessionService {
       return null
     }
 
-    const userMessages = active ? this.collectRecentUserMessages(active) : []
-    const recentToolCalls = active ? this.collectRecentToolCalls(active, params.toolCallId) : []
-    const scriptFiles = await this.collectApprovalScriptFiles(params.toolName, params.args, params.cwd)
-    const promptInput: ApprovalPromptInput = {
-      userMessages,
-      cwd: params.cwd,
-      toolName: params.toolName,
-      args: params.args,
-      recentToolCalls,
-      scriptFiles
-    }
+    const promptInput = await this.buildApprovalPromptInput(sessionId, params)
     const cacheKey = JSON.stringify({ toolName: params.toolName, args: params.args, cwd: params.cwd })
     const cached = active?.modelApprovalCache?.get(cacheKey)
     if (cached && Date.now() - cached.at <= MODEL_APPROVAL_CACHE_TTL_MS) {
@@ -7430,6 +7479,25 @@ export class AgentSessionService {
     }
     console.warn(`[AgentSessionService] model approval: deny ${params.toolName} (${verdict.reason})`)
     return { kind: 'deny', reason: `审批模型拒绝了该操作：${verdict.reason}` }
+  }
+
+  /** 裁决与解释共用的窄输入：用户意图、近期调用、脚本内容与待执行调用。 */
+  private async buildApprovalPromptInput(
+    sessionId: string,
+    params: { toolName: string; args: Record<string, unknown>; cwd: string; toolCallId?: string }
+  ): Promise<ApprovalPromptInput> {
+    const active = this.activeSessions.get(sessionId)
+    const userMessages = active ? this.collectRecentUserMessages(active) : []
+    const recentToolCalls = active ? this.collectRecentToolCalls(active, params.toolCallId) : []
+    const scriptFiles = await this.collectApprovalScriptFiles(params.toolName, params.args, params.cwd)
+    return {
+      userMessages,
+      cwd: params.cwd,
+      toolName: params.toolName,
+      args: params.args,
+      recentToolCalls,
+      scriptFiles
+    }
   }
 
   /** 收集会话内最近的用户消息（旧→新），供审批模型建立用户意图锚点。 */
@@ -7560,7 +7628,8 @@ export class AgentSessionService {
   private async callApprovalModel(
     model: Model<Api>,
     prompt: string,
-    reasoning: AgentThinkingLevel
+    reasoning: AgentThinkingLevel,
+    options?: { systemPrompt?: string; maxTokens?: number }
   ): Promise<{ text: string | null; error?: string }> {
     if (!this.modelRegistry) return { text: null, error: '模型目录尚未就绪' }
     try {
@@ -7569,14 +7638,14 @@ export class AgentSessionService {
         // complete/stream 会把思考强度交给各供应商适配器的隐式默认值
         // （OpenAI 关、Anthropic adaptive low、其余服务端默认），行为不可预期。
         this.modelRegistry.streamSimple(model, {
-          systemPrompt: APPROVAL_SYSTEM_PROMPT,
+          systemPrompt: options?.systemPrompt ?? APPROVAL_SYSTEM_PROMPT,
           messages: [{ role: 'user', content: [{ type: 'text', text: prompt }], timestamp: Date.now() }]
         }, {
           reasoning: reasoning === 'off' ? undefined : reasoning,
-          // 输出预算 512：ask 态的用户-facing 影响解释（两三句中文）在 JSON
-          // 包装下约需 300+ token，256 时代理输出截断 → 解析失败 → 静默丢失
-          // 模型解释回落人工，恰好丢掉该功能对审批体验的主要价值。
-          maxTokens: 512,
+          // 裁决默认输出预算 512：ask 态的用户-facing 影响解释（两三句中文）
+          // 在 JSON 包装下约需 300+ token，256 时代理输出截断 → 解析失败 →
+          // 静默丢失模型解释。解释-only 调用可按需传入更小的预算。
+          maxTokens: options?.maxTokens ?? 512,
           cacheRetention: 'none',
           sessionId: randomUUID()
         }).result() as Promise<{

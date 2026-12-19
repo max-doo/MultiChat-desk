@@ -4,7 +4,8 @@
  * 与命名模型配置同一持久化格式：`modelOverride` 为 `providerId/modelId`。
  * 选择了模型即启用（与命名模型同一交互模型，无独立开关）：自动模式下的灰色
  * 地带审批（规则管线判定为"需人工确认"的非豁免动作）优先交给审批模型判定；
- * 模型调用失败、超时或输出不合格时回落到现行的人工确认流程。
+ * 全放行模式下只对人工确认操作提供解释，不参与放行判定；模型调用失败、超时
+ * 或输出不合格时回落到现行的人工确认流程。
  */
 
 import { isAgentThinkingLevel, type AgentThinkingLevel } from './agentRuntime'

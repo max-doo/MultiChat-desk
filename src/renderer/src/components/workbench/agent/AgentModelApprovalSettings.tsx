@@ -30,7 +30,8 @@ interface ModelEntry {
  * 选择模型即启用（与会话命名同一交互模型，无独立开关）：自动模式下规则管线
  * 判定为"需人工确认"的动作先交给审批模型，approve 直接执行、deny 把理由喂回
  * Agent 换路重试、ask 附影响分析转人工；模型调用失败/超时/输出不合格时回落
- * 人工确认，与未配置时的行为完全一致。
+ * 人工确认，与未配置时的行为完全一致。全放行模式下只解释人工确认操作，
+ * 不参与批准或拒绝。
  */
 export function AgentModelApprovalSettings(): JSX.Element {
   const snapshot = useAgentSessionStore((s) => s.snapshot)
@@ -138,7 +139,7 @@ export function AgentModelApprovalSettings(): JSX.Element {
         <div className="min-w-0">
           <div className="text-body font-medium text-fg-primary">审批模型</div>
           <div className="mt-0.5 text-caption text-fg-muted">
-            自动模式下需确认的动作先由审批模型判定：符合意图的直接执行，明显越权的拒绝，拿不准的附影响分析转你确认；模型不可用或超时同样回落人工。
+            自动模式下需确认的动作先由审批模型判定：符合意图的直接执行，明显越权的拒绝，拿不准的附解释转你确认；全放行模式下只解释需要你确认的操作，不替你批准；模型不可用或超时回落人工。
           </div>
         </div>
         <div className="flex w-72 shrink-0 items-center gap-2">

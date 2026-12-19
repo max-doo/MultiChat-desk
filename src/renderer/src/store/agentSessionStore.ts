@@ -3260,12 +3260,7 @@ function createAgentSessionStore(
   },
 
   handleApprovalRequest: (request) => {
-    set((s) => {
-      if (s.pendingApprovals.some((r) => r.requestId === request.requestId)) {
-        return s
-      }
-      return { pendingApprovals: [...s.pendingApprovals, request] }
-    })
+    set((s) => ({ pendingApprovals: upsertApprovalRequest(s.pendingApprovals, request) }))
   },
 
   handleWorkspaceLease: (payload) => {
@@ -3337,6 +3332,17 @@ function normalizeApprovalList(requests: AgentApprovalRequest[]): AgentApprovalR
   return [...dedup.values()].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
 }
 
+function upsertApprovalRequest(
+  requests: AgentApprovalRequest[],
+  request: AgentApprovalRequest
+): AgentApprovalRequest[] {
+  const index = requests.findIndex((item) => item.requestId === request.requestId)
+  if (index < 0) return [...requests, request]
+  const next = requests.slice()
+  next[index] = request
+  return next
+}
+
 interface GlobalPendingApprovalsState {
   items: AgentApprovalRequest[]
   replaceAll: (requests: AgentApprovalRequest[]) => void
@@ -3350,10 +3356,7 @@ export const useGlobalPendingApprovalsStore = create<GlobalPendingApprovalsState
   items: [],
   replaceAll: (requests) => set({ items: normalizeApprovalList(requests) }),
   upsert: (request) =>
-    set((s) => {
-      if (s.items.some((r) => r.requestId === request.requestId)) return s
-      return { items: normalizeApprovalList([...s.items, request]) }
-    }),
+    set((s) => ({ items: normalizeApprovalList(upsertApprovalRequest(s.items, request)) })),
   mergeForSession: (sessionId, requests) =>
     set((s) => {
       const others = s.items.filter((r) => approvalSessionIdOf(r) !== sessionId)

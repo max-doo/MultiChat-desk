@@ -78,9 +78,9 @@ export interface ApprovalRequest {
   createdAt?: number
   /** 白领可读的人话审批叙事；由主进程规则生成，不含模型输出。 */
   narration?: ApprovalNarration
-  /** 审批模型的用户-facing 影响解释：仅在模型裁决为"不确定，转人工"时存在。
-   *  与 narration 不同——这是审批模型（reasoning-blind，与执行 agent 无利益关系）
-   *  对该命令实际作用与影响的分析，渲染层需明确标注其来源。 */
+  /** 模型生成的用户-facing 解释：自动模式下来自 ask 裁决，全放行模式下来自
+   *  仅解释调用。与 narration 不同——这是模型输出而非规则事实，渲染层需明确
+   *  标注其来源，且不能把它当作审批裁决。 */
   modelExplanation?: string
   /** Worker（子 Agent）归因：审批来自子会话时携带。sessionId 已是父会话 id（路由键），
    *  渲染层据此把审批归入父会话实例并按 workerMeta 渲染"来自 Worker xxx"归因头。 */
@@ -1042,10 +1042,12 @@ export class PermissionEngine {
     args: Record<string, unknown>
     check: ToolCheckResult
     attribution?: ApprovalAttribution
-    /** 审批模型"不确定转人工"时附带的影响解释（用户-facing）。 */
+    /** 模型已生成的影响解释（auto 的 ask 裁决或全放行解释调用）。 */
     modelExplanation?: string
+    /** 仅解释不裁决的异步补充；卡片先出现，结果只回填仍挂起的请求。 */
+    explain?: () => Promise<string | null | undefined>
   }): Promise<{ allowed: boolean; reason?: string; readOnlyCommand?: boolean }> {
-    const { sessionId, toolCallId, toolName, args, check, attribution, modelExplanation } = params
+    const { sessionId, toolCallId, toolName, args, check, attribution, modelExplanation, explain } = params
     const requestId = randomUUID()
     const request: ApprovalRequest = {
       requestId,
@@ -1106,7 +1108,28 @@ export class PermissionEngine {
       if (this.onApprovalRequest) {
         this.onApprovalRequest(request)
       }
+      if (explain && this.onApprovalRequest) {
+        void this.attachApprovalExplanation(requestId, explain)
+      }
     })
+  }
+
+  /** 解释是审批卡的可选增强：请求已结束或解释为空时丢弃，绝不改变放行结果。 */
+  private async attachApprovalExplanation(
+    requestId: string,
+    explain: () => Promise<string | null | undefined>
+  ): Promise<void> {
+    if (!this.pendingApprovals.has(requestId)) return
+    try {
+      const explanation = (await explain())?.trim()
+      if (!explanation) return
+      const pending = this.pendingApprovals.get(requestId)
+      if (!pending) return
+      pending.request = { ...pending.request, modelExplanation: explanation }
+      this.onApprovalRequest?.(pending.request)
+    } catch {
+      // 解释失败不影响人工审批，卡片保留原有规则说明与命令详情。
+    }
   }
 
   public resolveApproval(
