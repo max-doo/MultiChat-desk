@@ -79,6 +79,10 @@ win:
     - "!**/node_modules/openai/src/**"
     - "!**/node_modules/@anthropic-ai/sdk/src/**"
     - "!**/node_modules/temml/src/**"
+    # 本地 node-gyp 编译残留不进包；保留 Release 下的 .node/.dll/.exe，避免改变终端加载路径。
+    - "!**/node_modules/node-pty/build/**/*.{sln,vcxproj,filters,gypi,iobj,ipdb,obj,pdb,exp,lib,ilk,idb}"
+    - "!**/node_modules/node-pty/build/**/obj{,/**}"
+    - "!**/node_modules/node-pty/build/deps{,/**}"
     # node-pty 的 win-arm64 预编译产物：本项目仅分发 x64（win target 未声明 arm64）
     - "!**/node_modules/node-pty/prebuilds/win32-arm64/**"
     # 注意必须用 {,/**} brace 形式：electron-builder 的 createFilter 对排除模式不做目录
