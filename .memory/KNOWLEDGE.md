@@ -894,6 +894,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 ### 构建、打包与验证
 
+- **node-pty 本地编译残留会进入安装包，npmRebuild:false 不会清除既有 build 目录（2026-12-18 实测）**：Windows 平台级 files 排除 node-pty/build 中的工程文件、编译中间文件、obj/deps 子目录，同时保留 Release 的 .node/.dll/.exe，可维持原生模块加载路径。实包验证移除 88 项、解压体积减少 16.58 MB、NSIS 减少约 1.99 MB，27 个随包运行二进制 CRC 与体积不变。整目录删除会让 node-pty 从 build/Release 改走 prebuilds，不能当成等价清理。应检查实际 EXE 清单和 app.asar 文件哈希，不只看排除规则。
+
 - **electron-builder 的 extraResources 不按架构拆分源目录，跨架构二进制必须分目录存放（2026-12-16 fd/rg 随包实证）**：mac 目标同时产出 x64 与 arm64 两个 DMG，而两架构的同名二进制（`fd` / `rg`）平铺在同一个 `build/runtime` 源目录里会互相覆盖——最终两个包拿到的是同一个架构的二进制。正确姿势是按 `<platform>-<arch>` 分目录（如 `build/runtime/search-tools/darwin-arm64/`），运行时按 `process.arch` 选目录。`prepare-runtime.mjs` 已按此约定生成，平台集合可经 `MULTIDECK_BUNDLE_PLATFORMS` 覆盖。版本钉死 + sha256 校验表，幂等按"版本戳"而非"文件存在"判定——否则版本升级后旧二进制仍在盘上会静默分发过期版本。
 
 - **PowerShell 编辑文件禁用 `(Get-Content f) -replace ... | Set-Content -NoNewline`（2026-12-04 实证毁文件）**：`Get-Content` 按行读取后管道输出的是字符串数组，`-replace` 每行处理后 `Set-Content -NoNewline` 用空格拼接全部行、吞掉所有换行，文件瞬间变成单行且无法恢复未提交内容。文件编辑一律用 apply_patch 工具，不要用 shell 重定向写文件。
