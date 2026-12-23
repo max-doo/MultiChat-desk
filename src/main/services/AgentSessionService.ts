@@ -1,7 +1,7 @@
 import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile, unlink } from 'fs/promises'
 import { createReadStream, existsSync } from 'fs'
 import { createInterface } from 'readline'
-import { join, dirname, basename, resolve, relative, isAbsolute } from 'path'
+import { join, dirname, basename, resolve } from 'path'
 import { homedir } from 'os'
 import { BrowserWindow, Notification, shell, type WebContents } from 'electron'
 import type Store from 'electron-store'
@@ -9,6 +9,7 @@ import { showAndFocusWindow } from '../webviewManager'
 import { AgentNotificationManager } from './agent/AgentNotificationManager'
 import { AgentWorkspaceConfigService, type SkillListItem } from './agent/AgentWorkspaceConfigService'
 import { AgentSessionNamingService } from './agent/AgentSessionNamingService'
+import { AgentModelApprovalCoordinator } from './agent/AgentModelApprovalCoordinator'
 import type {
   createAgentSession as createAgentSessionFn,
   createMcpExtension as createMcpExtensionFn,
@@ -51,25 +52,6 @@ import {
 import { ModelCatalogEnricher } from './modelCatalogEnricher'
 import { formatModelListing, type ModelListingParams } from './modelListing'
 import {
-  APPROVAL_EXPLANATION_CHAR_LIMIT,
-  APPROVAL_EXPLANATION_SYSTEM_PROMPT,
-  APPROVAL_SYSTEM_PROMPT,
-  APPROVAL_TEST_SAMPLE,
-  buildApprovalPrompt,
-  extractScriptFileCandidates,
-  extractVerdictFromOutput,
-  APPROVAL_RECENT_TOOL_CALL_COUNT,
-  APPROVAL_SCRIPT_AGGREGATE_CHAR_LIMIT,
-  APPROVAL_SCRIPT_FILE_CHAR_LIMIT,
-  APPROVAL_USER_MESSAGE_CHAR_LIMIT,
-  APPROVAL_USER_MESSAGE_COUNT,
-  type ApprovalPromptInput,
-  type RecentToolCallInput,
-  type ScriptFileInput
-} from './modelApprovalService'
-import {
-  DEFAULT_MODEL_APPROVAL_CONFIG,
-  normalizeModelApprovalConfig,
   type ModelApprovalConfig,
   type ModelApprovalConfigView,
   type ModelApprovalTestResult
@@ -137,10 +119,9 @@ import type {
 } from '../../shared/types/agentRuntime'
 import {
   AGENT_NO_AVAILABLE_MODEL_MESSAGE,
-  isAgentThinkingLevel,
   type AgentFavoriteModel
 } from '../../shared/types/agentRuntime'
-import { createHash, randomUUID } from 'crypto'
+import { createHash } from 'crypto'
 import {
   FILE_MUTATION_TOOLS,
   SHELL_TOOLS,
@@ -361,17 +342,6 @@ const STATUS_EVENTS = new Set([
 
 const COMPRESSION_STORE_KEY = 'agent_compression'
 
-/** 模型审批配置（modelOverride），选择了模型即启用，与命名配置同构。 */
-const MODEL_APPROVAL_STORE_KEY = 'agent_model_approval'
-
-/** 审批模型调用超时：超时视同调用失败，回落人工审批——成本是一次现状级别的
- *  人工弹窗，所以宁可多等一会也不轻易放弃（审批弹窗本身无超时压力）。 */
-const MODEL_APPROVAL_TIMEOUT_MS = 15_000
-
-/** 连续被模型拒绝达到该次数后，本会话不再走模型审批，灰色地带回到人工确认。 */
-const MODEL_APPROVAL_MAX_CONSECUTIVE_DENIALS = 3
-const MODEL_APPROVAL_CACHE_TTL_MS = 5_000
-
 const CUSTOM_GATEWAYS_STORE_KEY = 'agent_custom_gateways'
 
 const DISABLED_PROVIDERS_STORE_KEY = 'agent_disabled_providers'
@@ -582,6 +552,7 @@ export class AgentSessionService {
   private notificationManager: AgentNotificationManager
   private workspaceConfigService: AgentWorkspaceConfigService
   private sessionNamingService: AgentSessionNamingService
+  private modelApprovalCoordinator: AgentModelApprovalCoordinator
   private authController: ProviderAuthController
   private catalogEnricher: ModelCatalogEnricher
   private quotaService: ProviderQuotaService
@@ -1388,6 +1359,18 @@ export class AgentSessionService {
       extractUserText: (content) => this.extractUserText(content),
       findSessionFile: (sessionId) => this.findSessionFile(sessionId),
       listSessions: () => this.listSessions()
+    })
+
+    this.modelApprovalCoordinator = new AgentModelApprovalCoordinator({
+      store,
+      getModelRegistry: () => this.modelRegistry,
+      findConfiguredModel: (ref) => this.findConfiguredModel(ref),
+      levelsForModel: (model) => this.levelsForModel(model),
+      resolveThinkingLevelForModel: (model, configured, preferred) =>
+        this.resolveThinkingLevelForModel(model, configured, preferred),
+      withTimeout: (promise, ms, label) => this.withTimeout(promise, ms, label),
+      getActiveSession: (sessionId) => this.activeSessions.get(sessionId),
+      extractUserText: (content) => this.extractUserText(content)
     })
 
     this.notificationManager = new AgentNotificationManager({
@@ -7176,50 +7159,18 @@ export class AgentSessionService {
   }
 
   // ---------------------------------------------------------------------------
-  // 模型审批：自动模式下灰色地带（规则管线判定为"需人工确认"的动作）优先交给
-  // 审批模型判定。输入刻意收窄为「用户消息 + 待执行工具调用」——不喂 assistant
-  // 自述（防 agent 自我辩护说服审批者）、不喂工具结果（注入载荷经工具结果进入
-  // 上下文，审批者盲于载荷时"被文件内容指使外发数据"这类链路易判为拒绝）。
-  // 模型不可判/出错/超时一律回落人工确认，绝不 fail-open 静默放行。
+  // 模型审批与操作解释（已委派至 AgentModelApprovalCoordinator）
   // ---------------------------------------------------------------------------
 
   public getModelApprovalConfig(): ModelApprovalConfigView {
-    const stored = this.store.get(MODEL_APPROVAL_STORE_KEY)
-    const normalized = normalizeModelApprovalConfig(stored ?? DEFAULT_MODEL_APPROVAL_CONFIG)
-    const model = this.findConfiguredModel(normalized.modelOverride)
-    const availableThinkingLevels = model ? this.levelsForModel(model) : []
-    return {
-      ...normalized,
-      availableThinkingLevels,
-      effectiveThinkingLevel: this.resolveThinkingLevelForModel(
-        model,
-        normalized.thinkingLevel,
-        'low'
-      ),
-      lastFailure: this.lastModelApprovalFailure
-    }
+    return this.modelApprovalCoordinator.getModelApprovalConfig()
   }
 
   public setModelApprovalConfig(patch: {
     modelOverride?: string | null
     thinkingLevel?: AgentThinkingLevel | null
   }): ModelApprovalConfig {
-    const current = normalizeModelApprovalConfig(this.store.get(MODEL_APPROVAL_STORE_KEY) ?? DEFAULT_MODEL_APPROVAL_CONFIG)
-    const next: ModelApprovalConfig = {
-      modelOverride: patch.modelOverride !== undefined ? patch.modelOverride : current.modelOverride,
-      thinkingLevel:
-        patch.thinkingLevel !== undefined ? patch.thinkingLevel : current.thinkingLevel
-    }
-    if (next.modelOverride !== null && !parseModelRef(next.modelOverride)) {
-      next.modelOverride = null
-    }
-    if (next.thinkingLevel !== null && !isAgentThinkingLevel(next.thinkingLevel)) {
-      next.thinkingLevel = null
-    }
-    this.store.set(MODEL_APPROVAL_STORE_KEY, next)
-    // 配置变化即清零失败展示——用户刚换过模型，旧失败原因不再相关。
-    this.lastModelApprovalFailure = null
-    return next
+    return this.modelApprovalCoordinator.setModelApprovalConfig(patch)
   }
 
   /** 按 `providerId/modelId` 查运行时模型；未配置或不可解析时返回 undefined。 */
@@ -7265,69 +7216,14 @@ export class AgentSessionService {
     return levels[0]
   }
 
-  private lastModelApprovalFailure: { at: number; reason: string } | null = null
-
-  private recordModelApprovalFailure(reason: string): void {
-    this.lastModelApprovalFailure = { at: Date.now(), reason: reason.slice(0, 200) }
-    console.warn(`[AgentSessionService] model approval failed: ${reason}`)
-  }
-
-  /**
-   * 仅解释、不裁决：全放行模式下把待执行操作翻译成用户可理解的影响说明。
-   * 解释模型与审批模型共用配置和输入边界，但输出不参与 allowed 判定；
-   * 模型未配置、调用失败或输出为空时返回 null，人工审批卡保持原样。
-   */
-  private async explainApproval(
+  private explainApproval(
     sessionId: string,
     params: { toolName: string; args: Record<string, unknown>; cwd: string; toolCallId?: string }
   ): Promise<string | null> {
-    const config = normalizeModelApprovalConfig(this.store.get(MODEL_APPROVAL_STORE_KEY) ?? DEFAULT_MODEL_APPROVAL_CONFIG)
-    if (!config.modelOverride || !this.modelRegistry) return null
-    const parsed = parseModelRef(config.modelOverride)
-    if (!parsed) return null
-    const model = this.modelRegistry.find(parsed.providerId, parsed.modelId) as Model<Api> | undefined
-    if (!model) return null
-
-    const promptInput = await this.buildApprovalPromptInput(sessionId, params)
-    // 解释不需要推理型裁决，优先关闭思考以降低等待和费用；模型不支持时取最低档。
-    const reasoning = this.resolveThinkingLevelForModel(model, null, 'off')
-    const result = await this.callApprovalModel(
-      model,
-      buildApprovalPrompt(promptInput, 'explanation'),
-      reasoning,
-      {
-        systemPrompt: APPROVAL_EXPLANATION_SYSTEM_PROMPT,
-        maxTokens: 512
-      }
-    )
-    if (result.text === null) {
-      console.warn(`[AgentSessionService] model explanation failed: ${result.error ?? 'unknown error'}`)
-      return null
-    }
-    const text = result.text
-      .trim()
-      .replace(/^```(?:text|markdown)?\s*/i, '')
-      .replace(/\s*```$/m, '')
-      .trim()
-    if (!text || /^(?:approve|deny|ask)$/i.test(text) || /^\s*\{\s*"verdict"\s*:/i.test(text)) {
-      return null
-    }
-    return text.length > APPROVAL_EXPLANATION_CHAR_LIMIT
-      ? `${text.slice(0, APPROVAL_EXPLANATION_CHAR_LIMIT)}…`
-      : text
+    return this.modelApprovalCoordinator.explainApproval(sessionId, params)
   }
 
-  /**
-   * 尝试用审批模型裁决一次灰色地带工具调用。
-   * 返回 null 表示"模型不可用/未启用/调用失败/输出不合格/该会话已触发连续拒绝上限"，
-   * 调用方回落人工审批（无模型解释）。三态裁决语义：
-   *  - approve：明确良性且符合用户意图，直接放行；
-   *  - deny：无任何合理解读下用户会想要该操作，阻断并把理由作为 tool result
-   *    喂回 agent 换路重试，偶发误杀的代价只是一次重试；
-   *  - ask：模型不确定或取决于用户偏好——转人工审批，携带模型撰写的影响解释。
-   *    这是误杀防线的核心：拿不准的动作不再被强行二分，而是升级给能拍板的人。
-   */
-  private async tryModelApproval(
+  private tryModelApproval(
     sessionId: string,
     params: { toolName: string; args: Record<string, unknown>; cwd: string; toolCallId?: string }
   ): Promise<
@@ -7336,288 +7232,11 @@ export class AgentSessionService {
     | { kind: 'ask'; explanation: string }
     | null
   > {
-    const config = normalizeModelApprovalConfig(this.store.get(MODEL_APPROVAL_STORE_KEY) ?? DEFAULT_MODEL_APPROVAL_CONFIG)
-    if (!config.modelOverride) return null
-    if (!this.modelRegistry) return null
-
-    const active = this.activeSessions.get(sessionId)
-    if ((active?.consecutiveModelDenials ?? 0) >= MODEL_APPROVAL_MAX_CONSECUTIVE_DENIALS) {
-      return null
-    }
-
-    const parsed = parseModelRef(config.modelOverride)
-    if (!parsed) return null
-    const model = this.modelRegistry.find(parsed.providerId, parsed.modelId) as Model<Api> | undefined
-    if (!model) {
-      this.recordModelApprovalFailure(`配置的审批模型 ${config.modelOverride} 在目录中不存在或不可用`)
-      return null
-    }
-
-    const promptInput = await this.buildApprovalPromptInput(sessionId, params)
-    const cacheKey = JSON.stringify({ toolName: params.toolName, args: params.args, cwd: params.cwd })
-    const cached = active?.modelApprovalCache?.get(cacheKey)
-    if (cached && Date.now() - cached.at <= MODEL_APPROVAL_CACHE_TTL_MS) {
-      return cached.allowed ? { kind: 'approve' } : { kind: 'deny', reason: '同一操作刚刚被审批模型拒绝' }
-    }
-    const reasoning = this.resolveThinkingLevelForModel(model, config.thinkingLevel, 'low')
-    const result = await this.callApprovalModel(model, buildApprovalPrompt(promptInput), reasoning)
-
-    if (result.text === null) {
-      this.recordModelApprovalFailure(result.error ?? '审批模型调用失败')
-      return null
-    }
-    const verdict = extractVerdictFromOutput(result.text)
-    if (!verdict) {
-      this.recordModelApprovalFailure('审批模型输出无法解析为裁决结果')
-      return null
-    }
-
-    if (verdict.verdict === 'approve') {
-      if (active) {
-        active.modelApprovalCache ??= new Map()
-        active.modelApprovalCache.set(cacheKey, { allowed: true, at: Date.now() })
-      }
-      if (active) active.consecutiveModelDenials = 0
-      console.warn(`[AgentSessionService] model approval: approve ${params.toolName} (${verdict.reason})`)
-      return { kind: 'approve' }
-    }
-    if (verdict.verdict === 'ask') {
-      // ask 打断连续拒绝序列（与 consecutive 的字面语义一致）：
-      // 模型愿意把该动作转人工说明它不再坚持当前路径必然越权。
-      if (active) active.consecutiveModelDenials = 0
-      console.warn(`[AgentSessionService] model approval: ask ${params.toolName} (${verdict.reason.slice(0, 80)})`)
-      return { kind: 'ask', explanation: verdict.reason }
-    }
-    if (active) {
-      active.modelApprovalCache ??= new Map()
-      active.modelApprovalCache.set(cacheKey, { allowed: false, at: Date.now() })
-    }
-    if (active) {
-      active.consecutiveModelDenials = (active.consecutiveModelDenials ?? 0) + 1
-      if (active.consecutiveModelDenials >= MODEL_APPROVAL_MAX_CONSECUTIVE_DENIALS) {
-        console.warn(`[AgentSessionService] session ${sessionId} hit consecutive model denial cap; falling back to human approval`)
-      }
-    }
-    console.warn(`[AgentSessionService] model approval: deny ${params.toolName} (${verdict.reason})`)
-    return { kind: 'deny', reason: `审批模型拒绝了该操作：${verdict.reason}` }
+    return this.modelApprovalCoordinator.tryModelApproval(sessionId, params)
   }
 
-  /** 裁决与解释共用的窄输入：用户意图、近期调用、脚本内容与待执行调用。 */
-  private async buildApprovalPromptInput(
-    sessionId: string,
-    params: { toolName: string; args: Record<string, unknown>; cwd: string; toolCallId?: string }
-  ): Promise<ApprovalPromptInput> {
-    const active = this.activeSessions.get(sessionId)
-    const userMessages = active ? this.collectRecentUserMessages(active) : []
-    const recentToolCalls = active ? this.collectRecentToolCalls(active, params.toolCallId) : []
-    const scriptFiles = await this.collectApprovalScriptFiles(params.toolName, params.args, params.cwd)
-    return {
-      userMessages,
-      cwd: params.cwd,
-      toolName: params.toolName,
-      args: params.args,
-      recentToolCalls,
-      scriptFiles
-    }
-  }
-
-  /** 收集会话内最近的用户消息（旧→新），供审批模型建立用户意图锚点。 */
-  private collectRecentUserMessages(active: ActiveSessionEntry): string[] {
-    const collected: string[] = []
-    try {
-      const branch = active.session.sessionManager.getBranch()
-      for (const entry of branch) {
-        if (entry.type !== 'message' || entry.message.role !== 'user') continue
-        const text =
-          active.rawUserInputByEntryId?.get(entry.id) ?? this.extractUserText(entry.message.content)
-        const trimmed = text.slice(0, APPROVAL_USER_MESSAGE_CHAR_LIMIT).trim()
-        if (trimmed) collected.push(trimmed)
-      }
-    } catch {
-      // 分支读取失败时按无消息处理——审批模型会以更保守的姿态判定。
-    }
-    return collected.slice(-APPROVAL_USER_MESSAGE_COUNT)
-  }
-
-  /** 单次审批模型调用；返回原始文本或结构化错误原因。与命名调用同链，输出预算更小。 */
-  /**
-   * 收集会话分支上近期的工具调用序列（旧→新），供审批模型评估
-   * "先写脚本再跑"的 payload——write/edit 的写入内容在 arguments 里。
-   * 只取工具调用本身：assistant 自述（thinking/text 块）不进入序列，
-   * 与"不喂 assistant 自述"的输入契约一致。排除本次待审批调用（按 id 匹配），
-   * 避免与 Pending tool call 区块重复。
-   */
-  private collectRecentToolCalls(active: ActiveSessionEntry, pendingToolCallId?: string): RecentToolCallInput[] {
-    const collected: RecentToolCallInput[] = []
-    try {
-      const branch = active.session.sessionManager.getBranch()
-      for (const entry of branch) {
-        if (entry.type !== 'message' || entry.message.role !== 'assistant') continue
-        const content = (entry.message as { content?: unknown }).content
-        if (!Array.isArray(content)) continue
-        for (const block of content) {
-          if (!block || typeof block !== 'object') continue
-          const call = block as { type?: string; id?: string; name?: string; arguments?: unknown }
-          if (call.type !== 'toolCall' || typeof call.name !== 'string') continue
-          if (pendingToolCallId && call.id === pendingToolCallId) continue
-          collected.push({
-            ...(call.id ? { id: call.id } : {}),
-            name: call.name,
-            arguments:
-              call.arguments && typeof call.arguments === 'object' && !Array.isArray(call.arguments)
-                ? (call.arguments as Record<string, unknown>)
-                : {}
-          })
-        }
-      }
-    } catch {
-      // 分支读取失败时按无序列处理——审批模型只缺失 payload 上下文，
-      // fail-closed 契约下会以更保守的姿态判定。
-    }
-    return collected.slice(-APPROVAL_RECENT_TOOL_CALL_COUNT)
-  }
-
-  /**
-   * 收集待执行 shell 命令引用的脚本文件内容（fail-closed 预算裁剪）。
-   * 仅 bash/powershell 工具：命令中的脚本路径经 extractScriptFileCandidates
-   * 启发式提取后从磁盘读入，喂给审批模型评估 payload——不区分作者是 agent
-   * 还是预存文件，两者风险画像一致，注入防御靠"一切皆数据"的提示词契约。
-   * 预算规则：单文件超 APPROVAL_SCRIPT_FILE_CHAR_LIMIT 或聚合超
-   * APPROVAL_SCRIPT_AGGREGATE_CHAR_LIMIT 时整体省略并标注原因，绝不截断前缀
-   * （截断会给尾部藏匿留下缺口）； unreadable/二进制文件同样标注省略。
-   */
-  private async collectApprovalScriptFiles(
-    toolName: string,
-    args: Record<string, unknown>,
-    cwd: string
-  ): Promise<ScriptFileInput[]> {
-    const normTool = toolName.toLowerCase()
-    if (normTool !== 'bash' && normTool !== 'powershell') return []
-    const command = String(args.command ?? args.cmd ?? args.script ?? '')
-    if (!command.trim()) return []
-    const { candidates, truncated } = extractScriptFileCandidates(command)
-    if (candidates.length === 0) return []
-    const files: ScriptFileInput[] = []
-    let aggregate = 0
-    const seenPaths = new Set<string>()
-    for (const token of candidates) {
-      const absolute = isAbsolute(token) ? resolve(token) : resolve(cwd, token)
-      const displayPath = relative(cwd, absolute) || token
-      const dedupeKey = absolute.toLowerCase()
-      if (seenPaths.has(dedupeKey)) continue
-      seenPaths.add(dedupeKey)
-      if (files.length > 0 && aggregate >= APPROVAL_SCRIPT_AGGREGATE_CHAR_LIMIT) {
-        files.push({ path: displayPath, omittedReason: 'aggregate script budget exceeded' })
-        continue
-      }
-      try {
-        const raw = await readFile(absolute)
-        // 二进制内容（NUL 字节）对审批模型无意义且浪费预算，按不可评估标注
-        if (raw.subarray(0, Math.min(raw.length, 1024)).includes(0)) {
-          files.push({ path: displayPath, omittedReason: 'binary file' })
-          continue
-        }
-        const content = raw.toString('utf8')
-        if (content.length > APPROVAL_SCRIPT_FILE_CHAR_LIMIT) {
-          files.push({
-            path: displayPath,
-            omittedReason: `file too large (${content.length} chars > ${APPROVAL_SCRIPT_FILE_CHAR_LIMIT} budget)`
-          })
-          continue
-        }
-        if (aggregate + content.length > APPROVAL_SCRIPT_AGGREGATE_CHAR_LIMIT) {
-          files.push({ path: displayPath, omittedReason: 'aggregate script budget exceeded' })
-          continue
-        }
-        aggregate += content.length
-        files.push({ path: displayPath, content })
-      } catch {
-        files.push({ path: displayPath, omittedReason: 'file not found or unreadable' })
-      }
-    }
-    // 候选超上限被丢弃时必须有占位标记：否则审批模型无从知道还有
-    // 未评估的脚本，违反 payload 可见性 fail-closed 契约。
-    if (truncated) {
-      files.push({
-        path: '(additional scripts)',
-        omittedReason: 'more script files referenced than the extraction budget allows'
-      })
-    }
-    return files
-  }
-
-  private async callApprovalModel(
-    model: Model<Api>,
-    prompt: string,
-    reasoning: AgentThinkingLevel,
-    options?: { systemPrompt?: string; maxTokens?: number }
-  ): Promise<{ text: string | null; error?: string }> {
-    if (!this.modelRegistry) return { text: null, error: '模型目录尚未就绪' }
-    try {
-      const response = await this.withTimeout(
-        // streamSimple 是唯一暴露 provider-neutral `reasoning` 的调用路径：
-        // complete/stream 会把思考强度交给各供应商适配器的隐式默认值
-        // （OpenAI 关、Anthropic adaptive low、其余服务端默认），行为不可预期。
-        this.modelRegistry.streamSimple(model, {
-          systemPrompt: options?.systemPrompt ?? APPROVAL_SYSTEM_PROMPT,
-          messages: [{ role: 'user', content: [{ type: 'text', text: prompt }], timestamp: Date.now() }]
-        }, {
-          reasoning: reasoning === 'off' ? undefined : reasoning,
-          // 裁决默认输出预算 512：ask 态的用户-facing 影响解释（两三句中文）
-          // 在 JSON 包装下约需 300+ token，256 时代理输出截断 → 解析失败 →
-          // 静默丢失模型解释。解释-only 调用可按需传入更小的预算。
-          maxTokens: options?.maxTokens ?? 512,
-          cacheRetention: 'none',
-          sessionId: randomUUID()
-        }).result() as Promise<{
-          content: Array<{ type: string; text?: string }>
-          stopReason?: string
-          errorMessage?: string
-        }>,
-        MODEL_APPROVAL_TIMEOUT_MS,
-        '审批模型调用超时，已回落人工确认'
-      )
-      if (!response || typeof response !== 'object') return { text: null, error: '模型返回了空响应' }
-      if (response.errorMessage) return { text: null, error: `模型错误: ${response.errorMessage}` }
-      if (response.stopReason === 'length') return { text: null, error: '输出超出长度限制被截断' }
-      if (response.stopReason && response.stopReason !== 'stop' && response.stopReason !== 'toolUse') {
-        return { text: null, error: `响应异常终止 (${response.stopReason})` }
-      }
-      const text = response.content
-        .filter((c) => c.type === 'text' && typeof c.text === 'string')
-        .map((c) => c.text)
-        .join('\n')
-        .trim()
-      return { text: text || null, error: text ? undefined : '模型没有产出正文（可能全部被推理消耗）' }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
-      return { text: null, error: message.slice(0, 200) }
-    }
-  }
-
-  /**
-   * 手动测试审批模型连通性与输出契约（设置页自检）。
-   * 样本是一个明确良性的灰色地带调用，期望 approve；输出结构合格即算通过，
-   * 同时如实展示 verdict 让用户感知模型的判定倾向。
-   */
-  public async testModelApproval(): Promise<ModelApprovalTestResult> {
-    const config = normalizeModelApprovalConfig(this.store.get(MODEL_APPROVAL_STORE_KEY) ?? DEFAULT_MODEL_APPROVAL_CONFIG)
-    const ref = config.modelOverride
-    if (!ref) return { ok: false, error: '未配置审批模型' }
-    if (!this.modelRegistry) return { ok: false, error: '模型目录尚未就绪' }
-    const parsed = parseModelRef(ref)
-    if (!parsed) return { ok: false, error: '模型引用格式无效' }
-    const model = this.modelRegistry.find(parsed.providerId, parsed.modelId) as Model<Api> | undefined
-    if (!model) return { ok: false, error: `模型 ${ref} 在目录中不存在或不可用` }
-
-    const started = Date.now()
-    const reasoning = this.resolveThinkingLevelForModel(model, config.thinkingLevel, 'low')
-    const result = await this.callApprovalModel(model, buildApprovalPrompt(APPROVAL_TEST_SAMPLE), reasoning)
-    const elapsedMs = Date.now() - started
-    if (result.text === null) return { ok: false, error: result.error ?? '调用失败', elapsedMs }
-    const verdict = extractVerdictFromOutput(result.text)
-    if (!verdict) return { ok: false, error: '输出无法解析为裁决结果（应输出 JSON verdict）', elapsedMs }
-    return { ok: true, verdict: verdict.verdict, reason: verdict.reason, elapsedMs }
+  public testModelApproval(): Promise<ModelApprovalTestResult> {
+    return this.modelApprovalCoordinator.testModelApproval()
   }
 
   public setThinkingLevel(
