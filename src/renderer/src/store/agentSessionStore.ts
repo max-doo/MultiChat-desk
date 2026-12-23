@@ -29,7 +29,6 @@ import type {
   AgentProviderInfo,
   AgentPermissionMode,
   AgentQueuedMessage,
-  AgentQueuedMessageImage,
   AgentSkill,
   AgentConfig,
   AgentIpcApi,
@@ -42,7 +41,6 @@ import type {
   AgentModelConnectivityResult,
   AgentModelConnectivityRunInfo,
   AgentModelConnectivityTarget,
-  AgentProviderModel,
   AgentProviderQuota,
   AgentRetryState,
   AgentRuntimeSnapshot,
@@ -51,7 +49,6 @@ import type {
   AgentWorkspaceLeaseEvent
 } from '../types/agent'
 import type { WorkbenchFileNode } from '../../../shared/types/workbench'
-import { AGENT_NO_AVAILABLE_MODEL_MESSAGE } from '../../../shared/types/agentRuntime'
 import { isWorkerActive } from '../../../shared/types/subagent'
 import type { WorkerRecord, WorkerChangedPayload, WorkerEventAttribution } from '../../../shared/types/subagent'
 import {
@@ -61,10 +58,31 @@ import {
   hasUnresolvedToolCalls
 } from '../components/workbench/agent/piMessageConvert'
 import type { PiRawMessage } from '../components/workbench/agent/piMessageConvert'
+import { modelSupportsImageInput } from '../components/workbench/agent/agentModelCapabilityUtils'
 import {
-  findProviderModel,
-  modelSupportsImageInput
-} from '../components/workbench/agent/agentModelCapabilityUtils'
+  clearSnapshotUsage,
+  finalizeActiveAssistant,
+  findActiveAssistantIndex,
+  getSelectedProviderModel,
+  hasSelectableModel,
+  isNoAvailableModelError,
+  isQuotaEqual,
+  isQuotaMapEqual,
+  mergeMessageParts,
+  normalizeWorkspaceKey,
+  sanitizeSnapshotForSession,
+  toQueuedImages,
+  updateActiveAssistantMessage,
+  updateLastAssistantMessage
+} from './agent/agentMessageHelpers'
+import {
+  approvalSessionIdOf,
+  matchesApprovalSettle,
+  normalizeApprovalList,
+  upsertApprovalRequest
+} from './agent/agentApprovalHelpers'
+
+export { approvalSessionIdOf }
 
 interface PiEventPayload {
   type: string
@@ -108,225 +126,6 @@ interface PiCompactionEventResult {
 
 function getAgentApi(): AgentIpcApi {
   return window.api as unknown as AgentIpcApi
-}
-
-function isNoAvailableModelError(error: string | undefined): boolean {
-  return Boolean(error?.includes(AGENT_NO_AVAILABLE_MODEL_MESSAGE))
-}
-
-function hasSelectableModel(state: Pick<AgentSessionState, 'sessionStatus' | 'snapshot'>): boolean {
-  const active = state.sessionStatus?.active ?? state.snapshot?.active
-  return Boolean(active?.providerId && active.modelId)
-}
-
-function getSelectedProviderModel(
-  state: Pick<AgentSessionState, 'snapshot' | 'sessionStatus' | 'activeModel' | 'activeProvider'>
-): AgentProviderModel | undefined {
-  const providerId =
-    state.activeProvider ||
-    state.sessionStatus?.active.providerId ||
-    state.snapshot?.active.providerId
-  const modelId =
-    state.activeModel || state.sessionStatus?.active.modelId || state.snapshot?.active.modelId
-  return findProviderModel(state.snapshot?.providers ?? [], providerId, modelId)
-}
-
-function findLastAssistantIndex(messages: AgentMessage[]): number {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const role = messages[i].role
-    if (role === 'assistant') return i
-    // 压缩提示是会话内不可跨越的回合边界：压缩线之前的 assistant 属于已被
-    // 压缩的历史段，后续收尾/流式更新不能回写进去。
-    if (role === 'system') return -1
-  }
-  return -1
-}
-
-/**
- * 严格定位：只认「当前回合」的 assistant，user 与 system 都是硬边界。
- *
- * user 是回合边界——本轮回答尚未落位时，回写 user 之前的 assistant 会让用户
- * 消息排到回答之后（渲染层严格按数组顺序渲染），并把上一轮回答覆盖成本轮内容。
- * system（压缩提示）是会话边界，压缩线之前的 assistant 属于已压缩的历史段。
- *
- * 所有写入/收尾路径一律走这里；宽松版 findLastAssistantIndex 仅供
- * compaction_end 的 overflow 错误归一化使用。
- */
-function findActiveAssistantIndex(messages: AgentMessage[]): number {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const role = messages[i].role
-    if (role === 'assistant') return i
-    if (role === 'user' || role === 'system') return -1
-  }
-  return -1
-}
-
-function updateLastAssistantMessage(
-  messages: AgentMessage[],
-  updater: (message: AgentMessage) => AgentMessage
-): AgentMessage[] {
-  const idx = findLastAssistantIndex(messages)
-  if (idx < 0) return messages
-  const next = [...messages]
-  next[idx] = updater(next[idx])
-  return next
-}
-
-function updateActiveAssistantMessage(
-  messages: AgentMessage[],
-  updater: (message: AgentMessage) => AgentMessage
-): AgentMessage[] {
-  const idx = findActiveAssistantIndex(messages)
-  if (idx < 0) return messages
-  const next = [...messages]
-  next[idx] = updater(next[idx])
-  return next
-}
-
-/**
- * 收尾路径（agent_end / auto_retry_end）统一入口：只在当前回合的 assistant 上
- * 落状态。当前回合尚无 assistant 时，仅在有明确错误时补一条错误消息——
- * 「绝不静默吞错」是既有契约，而回写上一轮回答会把上一轮的成功回答改写成失败。
- */
-function finalizeActiveAssistant(
-  messages: AgentMessage[],
-  updater: (message: AgentMessage) => AgentMessage,
-  fallbackError?: string
-): AgentMessage[] {
-  const idx = findActiveAssistantIndex(messages)
-  if (idx >= 0) {
-    const next = [...messages]
-    next[idx] = updater(next[idx])
-    return next
-  }
-  if (!fallbackError) return messages
-  return [
-    ...messages,
-    {
-      id: `msg_a_${Date.now()}`,
-      role: 'assistant',
-      content: [],
-      status: 'error',
-      error: fallbackError,
-      createdAt: Date.now(),
-      timestamp: Date.now()
-    }
-  ]
-}
-
-function normalizeWorkspaceKey(p?: string | null): string {
-  return p ? normalizePath(p) : ''
-}
-
-function isQuotaEqual(a: AgentProviderQuota | undefined, b: AgentProviderQuota | undefined): boolean {
-  if (a === b) return true
-  if (!a || !b) return false
-  if (
-    a.providerId !== b.providerId ||
-    a.kind !== b.kind ||
-    a.plan !== b.plan ||
-    a.account !== b.account ||
-    a.balanceText !== b.balanceText ||
-    a.fetchedAt !== b.fetchedAt ||
-    a.error !== b.error ||
-    a.stale !== b.stale ||
-    a.sourceLabel !== b.sourceLabel ||
-    a.windows.length !== b.windows.length
-  ) {
-    return false
-  }
-  for (let i = 0; i < a.windows.length; i += 1) {
-    const wa = a.windows[i]
-    const wb = b.windows[i]
-    if (
-      wa.id !== wb.id ||
-      wa.name !== wb.name ||
-      wa.usedPercent !== wb.usedPercent ||
-      wa.remainingPercent !== wb.remainingPercent ||
-      wa.unlimited !== wb.unlimited ||
-      wa.amount !== wb.amount ||
-      wa.limit !== wb.limit ||
-      wa.unit !== wb.unit ||
-      wa.resetsAt !== wb.resetsAt ||
-      wa.text !== wb.text
-    ) {
-      return false
-    }
-  }
-  return true
-}
-
-function isQuotaMapEqual(
-  a: Record<string, AgentProviderQuota>,
-  b: Record<string, AgentProviderQuota>
-): boolean {
-  if (a === b) return true
-  const keysA = Object.keys(a)
-  const keysB = Object.keys(b)
-  if (keysA.length !== keysB.length) return false
-  for (const k of keysA) {
-    if (!isQuotaEqual(a[k], b[k])) return false
-  }
-  return true
-}
-
-function clearSnapshotUsage(snapshot: AgentRuntimeSnapshot | null): AgentRuntimeSnapshot | null {
-  return snapshot ? { ...snapshot, context: null, stats: null } : null
-}
-
-function toQueuedImages(
-  imgs?: Array<{ data: string; mimeType: string }>
-): AgentQueuedMessageImage[] | undefined {
-  if (!imgs || imgs.length === 0) return undefined
-  return imgs.map((img) => ({
-    dataUrl: img.data.startsWith('data:') ? img.data : `data:${img.mimeType};base64,${img.data}`,
-    mimeType: img.mimeType
-  }))
-}
-
-function sanitizeSnapshotForSession(
-  snapshot: AgentRuntimeSnapshot,
-  currentSessionId: string | null
-): AgentRuntimeSnapshot {
-  return currentSessionId === null ? { ...snapshot, context: null, stats: null } : snapshot
-}
-
-/**
- * 用 incoming（pi 推送的消息内容快照）替换当前消息 parts，
- * 但保留本地已有的 tool-call 运行信息（result/isError/durationMs）。
- * 关键约束：本地存在而 incoming 缺失的 tool-call 也必须保留——
- * 运行时 pi 的 message_end/message_update 快照在个别事件形态下不含 toolCall
- * （此时整个数组为空、或 toolCall 尚未组装进去），而 tool_execution_start
- * 已经先行在本地插入了对应 part。若直接整体覆盖，会把 tool-call part 抹掉，
- * 后续 allToolsDone 判空为 true，正在执行的长任务（如 image_gen）被提前
- * 标记 complete，UI 出现"仍在生成却显示成功、标题停止闪烁"。
- */
-function mergeMessageParts(incoming: PiContentPart[], existing: PiContentPart[]): PiContentPart[] {
-  const existingTools = new Map<string, PiContentPart>()
-  for (const p of existing) {
-    if (p.type === 'tool-call' && p.toolCallId) {
-      existingTools.set(p.toolCallId, p)
-    }
-  }
-  const merged = incoming.map((p) => {
-    if (p.type === 'tool-call' && p.toolCallId && existingTools.has(p.toolCallId)) {
-      const prev = existingTools.get(p.toolCallId)!
-      existingTools.delete(p.toolCallId)
-      return {
-        ...p,
-        result: prev.result ?? p.result,
-        isError: prev.isError ?? p.isError,
-        durationMs: prev.durationMs ?? p.durationMs
-      }
-    }
-    return p
-  })
-  // incoming 里完全缺失的 tool-call：pi 的事件级 tool_execution_start 是权威来源，
-  // 不能丢。追加在末尾（内容顺序此时已不再重要，运行信息准确性优先）。
-  for (const orphan of existingTools.values()) {
-    merged.push(orphan)
-  }
-  return merged
 }
 
 /** 待发送图片附件：dataUrl 用于缩略图渲染与上传，name 仅为展示兜底。 */
@@ -3329,40 +3128,6 @@ function emitAgentMutation(event: AgentMutationEvent): void {
 }
 
 const agentSessionStores = new Map<AgentInstanceKey, StoreApi<AgentSessionState>>()
-
-/** 规范化审批归属会话键：Worker 审批带 parentSessionId 时归入父会话，否则取 sessionId。 */
-export function approvalSessionIdOf(req: AgentApprovalRequest): string {
-  return (req as unknown as { parentSessionId?: string }).parentSessionId ?? req.sessionId
-}
-
-function matchesApprovalSettle(
-  r: AgentApprovalRequest,
-  event: Pick<AgentApprovalSettledEvent, 'requestId' | 'sessionId' | 'workerId'>
-): boolean {
-  if (event.requestId) return r.requestId === event.requestId
-  if (event.workerId) return r.workerId === event.workerId
-  if (event.sessionId) return approvalSessionIdOf(r) === event.sessionId
-  return false
-}
-
-function normalizeApprovalList(requests: AgentApprovalRequest[]): AgentApprovalRequest[] {
-  const dedup = new Map<string, AgentApprovalRequest>()
-  for (const r of requests) {
-    if (r?.requestId) dedup.set(r.requestId, r)
-  }
-  return [...dedup.values()].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
-}
-
-function upsertApprovalRequest(
-  requests: AgentApprovalRequest[],
-  request: AgentApprovalRequest
-): AgentApprovalRequest[] {
-  const index = requests.findIndex((item) => item.requestId === request.requestId)
-  if (index < 0) return [...requests, request]
-  const next = requests.slice()
-  next[index] = request
-  return next
-}
 
 interface GlobalPendingApprovalsState {
   items: AgentApprovalRequest[]
