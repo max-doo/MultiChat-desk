@@ -7,6 +7,7 @@ import { BrowserWindow, Notification, shell, type WebContents } from 'electron'
 import type Store from 'electron-store'
 import { showAndFocusWindow } from '../webviewManager'
 import { AgentNotificationManager } from './agent/AgentNotificationManager'
+import { AgentWorkspaceConfigService, type SkillListItem } from './agent/AgentWorkspaceConfigService'
 import type {
   createAgentSession as createAgentSessionFn,
   createMcpExtension as createMcpExtensionFn,
@@ -97,13 +98,6 @@ import type { WorkerChangedPayload, WorkerMeta } from '../../shared/types/subage
 import { createMemorySnapshotExtension, MEMORY_SNAPSHOT_FORCE_REINJECT } from '../extensions/memorySnapshot'
 import { memorySystemPrompt, workerMemoryGuidancePrompt } from './memoryPrompt'
 import { createMemoryTool } from './memoryTool'
-import {
-  globalMemoryOps,
-  parseGlobalMemory,
-  renderGlobalMemory,
-  rejectIfSecret,
-  requireSlug
-} from './memoryStore'
 import { McpConfigService } from './McpConfigService'
 import { ensureMcpKernelBridge } from './mcpKernelBridge'
 import {
@@ -593,6 +587,7 @@ export class AgentSessionService {
   private skillDirCandidates: string[]
   private permissionEngine: PermissionEngine
   private notificationManager: AgentNotificationManager
+  private workspaceConfigService: AgentWorkspaceConfigService
   private authController: ProviderAuthController
   private catalogEnricher: ModelCatalogEnricher
   private quotaService: ProviderQuotaService
@@ -757,7 +752,7 @@ export class AgentSessionService {
       cwd,
       agentDir: this.agentDir,
       appendSystemPrompt: workerSystemEntries,
-      extraSkillDirs: this.resolveSkillDirs(),
+      extraSkillDirs: this.workspaceConfigService.resolveSkillDirs(),
       // 与主会话同款剥离：worker 经共享 buildCompressionExtensions 同样收到
       // 新鲜的 <memory_snapshot> 索引区，原生链再冻结一份就是双倍上下文。
       stripMemoryIndex: true,
@@ -1376,6 +1371,14 @@ export class AgentSessionService {
       join(homedir(), '.claude', 'skills'),
       join(homedir(), '.pi', 'agent', 'skills')
     ]
+
+    this.workspaceConfigService = new AgentWorkspaceConfigService({
+      store,
+      agentDir: this.agentDir,
+      skillDirCandidates: this.skillDirCandidates,
+      getFallbackCwd: () => this.activeSessions.values().next().value?.cwd ?? process.cwd(),
+      getBundledSkillsRoot: () => getBundledSkillsRoot()
+    })
 
     this.notificationManager = new AgentNotificationManager({
       store,
@@ -4573,8 +4576,8 @@ export class AgentSessionService {
       cwd: resolvedCwd,
       agentDir: this.agentDir,
       appendSystemPrompt: [envPrompt, fileReadingGuidancePrompt(), memorySystemPrompt(), workerDelegationGuidancePrompt()],
-      extraSkillDirs: this.resolveSkillDirs(),
-      disabledSkillNames: this.getDisabledSkills(),
+      extraSkillDirs: this.workspaceConfigService.resolveSkillDirs(),
+      disabledSkillNames: this.workspaceConfigService.getDisabledSkills(),
       stripMemoryIndex: true,
       extensionFactories: await this.buildSessionExtensions(sessionId, resolvedCwd)
     })
@@ -4697,8 +4700,8 @@ export class AgentSessionService {
       cwd,
       agentDir: this.agentDir,
       appendSystemPrompt: [envPrompt, fileReadingGuidancePrompt(), memorySystemPrompt(), workerDelegationGuidancePrompt()],
-      extraSkillDirs: this.resolveSkillDirs(),
-      disabledSkillNames: this.getDisabledSkills(),
+      extraSkillDirs: this.workspaceConfigService.resolveSkillDirs(),
+      disabledSkillNames: this.workspaceConfigService.getDisabledSkills(),
       stripMemoryIndex: true,
       extensionFactories: await this.buildSessionExtensions(sessionId, cwd)
     })
@@ -5842,8 +5845,8 @@ export class AgentSessionService {
       cwd,
       agentDir: this.agentDir,
       appendSystemPrompt: [envPrompt, fileReadingGuidancePrompt(), memorySystemPrompt(), workerDelegationGuidancePrompt()],
-      extraSkillDirs: this.resolveSkillDirs(),
-      disabledSkillNames: this.getDisabledSkills(),
+      extraSkillDirs: this.workspaceConfigService.resolveSkillDirs(),
+      disabledSkillNames: this.workspaceConfigService.getDisabledSkills(),
       stripMemoryIndex: true,
       extensionFactories: await this.buildSessionExtensions(newSessionId, cwd)
     })
@@ -8705,106 +8708,29 @@ export class AgentSessionService {
     })
   }
 
-  /**
-   * List Agent Skills discoverable from a workspace — SKILL.md packages in
-   * `skills/`, `.agents/skills`, `.claude/skills` and the agent dir's global
-   * skills. Loads a throwaway resource loader per call so it always reflects
-   * the on-disk state, not a stale session snapshot.
-   */
-  public async listSkills(cwd?: string): Promise<Array<{ name: string; description: string; filePath: string; disableModelInvocation: boolean }>> {
-    const resolvedCwd = cwd && cwd.trim() ? cwd.trim() : this.activeSessions.values().next().value?.cwd ?? process.cwd()
-    // 管理视图需要看到被禁用的条目，因此这里不过滤 disabledSkillNames；
-    // 启用状态由返回结构里的 enabled 字段表达。
-    const loader = new AgentResourceLoader({
-      cwd: resolvedCwd,
-      agentDir: this.agentDir,
-      extraSkillDirs: this.resolveSkillDirs()
-    })
-    try {
-      await loader.reload()
-    } catch {
-      return []
-    }
-    const disabled = new Set(this.getDisabledSkills())
-    const bundledRoot = getBundledSkillsRoot()
-    return loader.getSkills().skills.map((s) => ({
-      name: s.name,
-      description: s.description,
-      filePath: s.filePath,
-      baseDir: s.baseDir,
-      disableModelInvocation: s.disableModelInvocation,
-      source: this.classifySkillSource(s.filePath, bundledRoot),
-      enabled: !disabled.has(s.name)
-    }))
-  }
-
-  /**
-   * skill 来源归类，供设置页分组展示。优先按已知根目录前缀判断：
-   * 随包内置 > 默认用户目录 > 用户勾选的附加目录 > 项目内（cwd 之下）> 其他。
-   * Windows 下路径比较忽略大小写。
-   */
-  private classifySkillSource(
-    filePath: string,
-    bundledRoot: string | null
-  ): 'bundled' | 'default' | 'extra' | 'project' | 'other' {
-    const within = (root: string): boolean => {
-      const normRoot = resolve(root).replace(/[/\\]+$/, '').toLowerCase() + '\\'
-      const normPath = resolve(filePath).toLowerCase()
-      return normPath.startsWith(normRoot)
-    }
-    if (bundledRoot && within(bundledRoot)) return 'bundled'
-    if (within(join(this.agentDir, 'skills'))) return 'default'
-    if (this.getExtraSkillDirs().some((dir) => within(dir))) return 'extra'
-    const activeCwd = this.activeSessions.values().next().value?.cwd ?? process.cwd()
-    if (within(activeCwd)) return 'project'
-    return 'other'
+  public async listSkills(cwd?: string): Promise<SkillListItem[]> {
+    return this.workspaceConfigService.listSkills(cwd)
   }
 
   public getDisabledSkills(): string[] {
-    const list = this.store.get('agent_disabled_skills')
-    return Array.isArray(list) ? (list as string[]) : []
+    return this.workspaceConfigService.getDisabledSkills()
   }
 
   public setSkillDisabled(name: string, disabled: boolean): void {
-    const skillName = name.trim()
-    if (!skillName) return
-    const current = new Set(this.getDisabledSkills())
-    if (disabled) current.add(skillName)
-    else current.delete(skillName)
-    this.store.set('agent_disabled_skills', Array.from(current))
+    this.workspaceConfigService.setSkillDisabled(name, disabled)
   }
 
   /** 全局规则文件路径：pi 内核按 agentDir 加载 AGENTS.md 注入所有会话 */
   public getGlobalRulesPath(): string {
-    return join(this.agentDir, 'AGENTS.md')
+    return this.workspaceConfigService.getGlobalRulesPath()
   }
 
   public async readGlobalRules(): Promise<{ path: string; content: string }> {
-    const path = this.getGlobalRulesPath()
-    try {
-      return { path, content: await readFile(path, 'utf8') }
-    } catch (err: unknown) {
-      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return { path, content: '' }
-      throw err
-    }
+    return this.workspaceConfigService.readGlobalRules()
   }
 
   public async writeGlobalRules(content: string): Promise<void> {
-    const path = this.getGlobalRulesPath()
-    await mkdir(dirname(path), { recursive: true })
-    if (!content.trim()) {
-      // 内容清空时删除文件而不是写空文件，保持目录语义干净；
-      // 文件本身不存在时 unlink 失败可忽略。
-      try {
-        await unlink(path)
-      } catch (err: unknown) {
-        if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err
-      }
-      return
-    }
-    const tmpPath = `${path}.tmp-${process.pid}`
-    await writeFile(tmpPath, content.replace(/\r\n/g, '\n'), 'utf8')
-    await rename(tmpPath, path)
+    return this.workspaceConfigService.writeGlobalRules(content)
   }
 
   public async readGlobalMemory(): Promise<{
@@ -8812,38 +8738,14 @@ export class AgentSessionService {
     preamble: string
     entries: AgentGlobalMemoryEntry[]
   }> {
-    const path = join(this.agentDir, 'MEMORY.md')
-    const content = await globalMemoryOps(path).read()
-    return { path, ...parseGlobalMemory(content) }
+    return this.workspaceConfigService.readGlobalMemory()
   }
 
   public async writeGlobalMemory(input: {
     preamble: string
     entries: AgentGlobalMemoryEntry[]
   }): Promise<{ lines: number }> {
-    const path = join(this.agentDir, 'MEMORY.md')
-    const now = new Date()
-    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-    const preamble = input.preamble.trim()
-    const entries = input.entries.map((entry) => ({
-      ...entry,
-      key: entry.key.trim() || `user-${randomUUID()}`,
-      date: entry.date.trim() || today,
-      content: entry.content.trim()
-    }))
-    const keys = new Set<string>()
-    for (const entry of entries) {
-      requireSlug(entry.key, '全局记忆条目 Key')
-      if (keys.has(entry.key)) throw new Error(`全局记忆条目 Key 重复：${entry.key}`)
-      keys.add(entry.key)
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(entry.date) || Number.isNaN(new Date(`${entry.date}T00:00:00`).getTime())) {
-        throw new Error(`全局记忆条目「${entry.key}」的日期格式必须是 YYYY-MM-DD。`)
-      }
-      rejectIfSecret(entry.content, `全局记忆条目「${entry.key}」`)
-    }
-    rejectIfSecret(preamble, '全局记忆开头内容')
-    const content = renderGlobalMemory(preamble, entries)
-    return globalMemoryOps(path).rewrite(content)
+    return this.workspaceConfigService.writeGlobalMemory(input)
   }
 
   public async setCredential(
@@ -8908,35 +8810,15 @@ export class AgentSessionService {
   }
 
   public getSkillDirCandidates(): Array<{ path: string; exists: boolean; isDefault: boolean }> {
-    return this.skillDirCandidates.map((path, i) => ({
-      path,
-      exists: existsSync(path),
-      isDefault: i === 0
-    }))
+    return this.workspaceConfigService.getSkillDirCandidates()
   }
 
   public getExtraSkillDirs(): string[] {
-    const list = this.store.get('agent_extra_skill_dirs')
-    return Array.isArray(list) ? (list as string[]) : []
-  }
-
-  /**
-   * 会话创建传给资源加载器的完整 skill 目录序列。
-   * 用户自定义附加目录在前、随包目录在后——内核按序列"先扫描者获胜"去重，
-   * 因此同名 skill 用户版本天然压过随包版本，这也是推荐的定制路径。
-   * 所有 AgentResourceLoader 构造点（newSession/resumeSession/forkSessionAtLeaf/
-   * listSkills）必须统一走这里，漏掉任何一处都会让对应会话丢失随包 skill。
-   */
-  private resolveSkillDirs(): string[] {
-    const dirs = [...this.getExtraSkillDirs()]
-    const bundled = getBundledSkillsRoot()
-    if (bundled) dirs.push(bundled)
-    return dirs
+    return this.workspaceConfigService.getExtraSkillDirs()
   }
 
   public setExtraSkillDirs(dirs: string[]): void {
-    const clean = dirs.map((d) => d.trim()).filter(Boolean)
-    this.store.set('agent_extra_skill_dirs', clean)
+    this.workspaceConfigService.setExtraSkillDirs(dirs)
   }
 
   public getAllowlist(): ReturnType<PermissionEngine['getAllowlist']> {
