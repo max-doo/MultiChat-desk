@@ -8,7 +8,8 @@ export default defineConfig({
       'src/renderer/src/styles/themeTokens.test.ts',
       'src/renderer/src/utils/diff*.test.ts',
       'src/renderer/src/utils/workbenchLayoutWidth.test.ts',
-      'src/main/services/**/*.test.ts'
+      'src/main/services/**/*.test.ts',
+      'src/renderer/src/store/**/*.test.ts'
     ],
     environment: 'node',
     testTimeout: 30000

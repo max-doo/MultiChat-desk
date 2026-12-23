@@ -21,19 +21,97 @@ import {
   CREATE_FILE_KIND_DEFAULTS
 } from '../../../shared/types/workbench'
 import {
-  adoptLegacyConversationFrontmatter,
   buildReplyExcerptFrontmatter,
-  normalizeConversationFrontmatter,
   upsertConversationFrontmatter
 } from '../../../shared/utils/conversationFrontmatter'
-import { isConversationUrlForPlatform } from '../../../shared/utils/conversationUrl'
 import type { ReaderBackgroundTheme } from '../../../shared/utils/readerTheme'
-import { defaultSelectors } from '../../../shared/config/selectors'
-import {
-  looksLikeConversationTranscript,
-  stripFrontmatter
-} from '../../../shared/utils/noteTranscript'
 import { useAppStore } from './appStore'
+import {
+  buildKbPanelsSnapshot,
+  demotePrimaryToCache,
+  findOrphanPanelIds,
+  insertIntoSecondary,
+  kbSecondaryExpanded,
+  kbSidebarHasPanels,
+  positionAsPrimary,
+  promoteLatestCacheEntry,
+  touchInstance,
+  type KbBrowserTabSnapshot,
+  type KbPanelInstance,
+  type KbPanelKind,
+  type KbPanelLocation,
+  type KbPanelsSnapshot,
+  type KbPrimaryState,
+  type KbSecondaryState,
+  type KbSidebarSlot,
+  type KbSidebarSlotsSnapshot,
+  type KbSlotId,
+  type KbSlotType,
+  type KbTerminalSlotSnapshot
+} from './workbench/kbPanelLayout'
+import {
+  EDITOR_BROWSER_PANE_KEY,
+  WORKBENCH_NEW_TAB_PREFIX,
+  WORKBENCH_WEB_TAB_PREFIX,
+  flattenSortedFiles,
+  isNewTabPath,
+  isReaderBackgroundTheme,
+  isVirtualTabPath,
+  isWebTabPath,
+  normalizeMarkdownFrontmatter,
+  normalizeWorkspaceTabKey,
+  orderPinnedTabs,
+  relinkKey,
+  sanitizePersistedTabs,
+  sanitizeShowHiddenFilesMap,
+  webTabIdOf,
+  webTabPathOf,
+  type EditorMode,
+  type ImageBackgroundTheme,
+  type PersistedEditorWebTab,
+  type PersistedWorkspaceTabs,
+  type WorkbenchSortKey,
+  type WorkbenchSortOrder,
+  type WorkbenchSortPreference,
+  type WorkbenchTabInsertTarget,
+  type WorkbenchTabItem
+} from './workbench/workbenchPureHelpers'
+
+export type {
+  EditorMode,
+  ImageBackgroundTheme,
+  KbBrowserTabSnapshot,
+  KbPanelInstance,
+  KbPanelKind,
+  KbPanelLocation,
+  KbPanelsSnapshot,
+  KbPrimaryState,
+  KbSecondaryState,
+  KbSidebarSlot,
+  KbSidebarSlotsSnapshot,
+  KbSlotId,
+  KbSlotType,
+  KbTerminalSlotSnapshot,
+  PersistedEditorWebTab,
+  PersistedWorkspaceTabs,
+  ReaderBackgroundTheme,
+  WorkbenchSortKey,
+  WorkbenchSortOrder,
+  WorkbenchSortPreference,
+  WorkbenchTabInsertTarget,
+  WorkbenchTabItem
+}
+export {
+  EDITOR_BROWSER_PANE_KEY,
+  WORKBENCH_NEW_TAB_PREFIX,
+  WORKBENCH_WEB_TAB_PREFIX,
+  flattenSortedFiles,
+  isNewTabPath,
+  isVirtualTabPath,
+  isWebTabPath,
+  webTabIdOf,
+  webTabPathOf
+}
 import { assembleCanvasMarkdown, materializeCanvasFigures } from '../utils/geminiCanvasArtifact'
 import type { GeminiCanvasExtractedData } from '../../../shared/types/geminiCanvas'
 import {
@@ -106,83 +184,15 @@ export interface DocumentAnnotationFlushResult {
   error?: string
 }
 export type HtmlEditLeaveDecision = 'saved' | 'discarded' | 'cancelled'
-export type EditorMode = 'wysiwyg' | 'source'
 export type WorkbenchContentWidth = 'narrow' | 'medium' | 'wide'
 export type WorkbenchAiAction = 'ask' | 'explain' | 'polish' | 'summarize'
 /** @deprecated 槽位化 redesign 后仅作迁移读取的旧类型，勿在新代码使用。 */
 export type WorkbenchRightPane = 'ai' | 'mindmap' | null
 
-/** 知识库侧边栏槽位类型（redesign：槽位与类型解耦，详见 docs/workbench/kb-sidebar-slots-redesign-impl-plan.md） */
-export type KbSlotType = 'ai' | 'agent' | 'browser' | 'mindmap' | 'terminal'
-/** 槽位稳定 id：与位置无关，创建后不再变更；会话内不回收（复用既有'ai'/'ai2'记忆语义）。 */
-export type KbSlotId = 'slot1' | 'slot2'
-export interface KbSidebarSlot {
-  id: KbSlotId
-  type: KbSlotType
-}
-
-// ---------------------------------------------------------------------------
-// 面板实例模型（主/副双栏 redesign，docs/workbench/kb-sidebar-primary-secondary-dev-plan.md）
-//
-// 面板实例是一等对象：身份（panelId）与位置（主栏/副栏）解耦，
-// 换位/收编/交换只是位置字段迁移。保活由「单容器 CSS 排序」承载：
-// 全部实例的 React 树永不移动、永不卸载（销毁除外），位置变化纯靠定位类。
-// ---------------------------------------------------------------------------
-
-/** 面板实例类型（与旧槽位类型同域） */
-export type KbPanelKind = 'ai' | 'agent' | 'browser' | 'mindmap' | 'terminal'
-
-/**
- * 面板实例身份。
- * - ai：平台绑定实例，platform 创建时绑定不可切换（换平台=新开实例），同平台全局至多一个；
- * - agent：会话实例可多开，agentSessionKey 为会话归属键（迁移继承 'ai'/'ai2' 老键）；
- * - browser/terminal/mindmap：单例，全局至多一个实例。
- */
-export interface KbPanelInstance {
-  id: string
-  kind: KbPanelKind
-  /** 仅 kind='ai'：绑定的平台 id（appStore.models 的 modelId） */
-  platform?: string
-  /** 仅 kind='agent'：Agent 会话实例键（agent_pane_prefs/pin 归属），新建实例为 kb-panel-{id} */
-  agentSessionKey?: string
-  createdAt: number
-  /** 最近一次被激活/换位/路由命中的时间：Agent 多实例路由取最新者 */
-  lastActiveAt: number
-}
-
-/** 面板位置派生态（不存储，由 kbPrimary/kbSecondary 派生） */
-export type KbPanelLocation = 'primary' | 'cache' | 'secondary' | 'gone'
-
-// ── 面板实例模型辅助（模块级纯函数；store 动作实现共享） ──
+// ── 面板实例模型辅助（纯类型与布局算法已抽离至 ./workbench/kbPanelLayout） ──
 
 /** 会话内 panelId 防撞计数（时间戳+计数双因子，重启后时间戳天然错位） */
 let kbPanelSeqCounter = 0
-
-/** 侧边栏是否存在任何面板实体（宽度预留/可见性判定的语义键——替代旧 slots.length） */
-function kbSidebarHasPanels(state: Pick<WorkbenchStoreState, 'kbPanels'>): boolean {
-  return Object.keys(state.kbPanels).length > 0
-}
-
-/** 副栏展开语义（窗口双栏最小宽度改绑对象——替代旧 slots.length===2） */
-function kbSecondaryExpanded(
-  state: Pick<WorkbenchStoreState, 'kbSecondary'>,
-  sidebarOpen = true
-): boolean {
-  return sidebarOpen && state.kbSecondary.open && state.kbSecondary.order.length > 0
-}
-
-interface KbPositionedState {
-  kbPrimary: KbPrimaryState
-  kbSecondary: KbSecondaryState
-  kbPanels: Record<string, KbPanelInstance>
-}
-
-/** 实例活跃打点（换位/激活/路由命中时调用），lastActiveAt 驱动 Agent 多实例路由的最近优先 */
-function touchInstance(state: KbPositionedState, panelId: string): void {
-  const panel = state.kbPanels[panelId]
-  if (!panel) return
-  state.kbPanels = { ...state.kbPanels, [panelId]: { ...panel, lastActiveAt: Date.now() } }
-}
 
 function touchPanelRecord(
   get: () => WorkbenchStore,
@@ -197,103 +207,6 @@ function touchPanelRecord(
 }
 
 /**
- * 副栏插入实例（幂等去重；insertAtFront=false 追加尾部）。
- * 面板实例同一时刻只能在一个位置——插入前先静默移除既有副栏引用。
- */
-function insertIntoSecondary(order: string[], panelId: string): string[] {
-  const cleaned = order.filter((id) => id !== panelId)
-  return [...cleaned, panelId]
-}
-
-/**
- * 缓存写入的孤儿防护：cache[kind] 写入前已有旧条目（且非实例本身）时，
- * 旧实例降级为副栏标签——对齐交换的降级语义，任何路径不得产生无引用实例。
- */
-function demoteCacheEntryToSecondary(state: KbPositionedState, kind: KbPanelKind, exceptPanelId?: string): void {
-  const existing = state.kbPrimary.cache[kind]
-  if (!existing || existing === exceptPanelId) return
-  delete state.kbPrimary.cache[kind]
-  if (!state.kbPanels[existing]) return
-  state.kbSecondary = {
-    ...state.kbSecondary,
-    order: insertIntoSecondary(state.kbSecondary.order, existing)
-  }
-  if (!state.kbSecondary.activeId) {
-    state.kbSecondary = { ...state.kbSecondary, activeId: existing }
-  }
-}
-
-/**
- * 主栏当前面板降级：同类型缓存位保留（保活语义延续 usedTypes）。
- * 返回变更后的定位状态（在原对象上就地修改——调用方持有的是浅拷贝克隆）。
- */
-function demotePrimaryToCache(state: KbPositionedState): KbPositionedState {
-  const currentId = state.kbPrimary.current
-  if (!currentId) return state
-  const panel = state.kbPanels[currentId]
-  state.kbPrimary = { ...state.kbPrimary, current: null, cache: { ...state.kbPrimary.cache } }
-  if (!panel) return state
-  // 孤儿防护：写缓存前先降级同键旧条目
-  demoteCacheEntryToSecondary(state, panel.kind, currentId)
-  state.kbPrimary = { ...state.kbPrimary, cache: { ...state.kbPrimary.cache, [panel.kind]: currentId } }
-  return state
-}
-
-/**
- * 把实例落位为主栏当前（收编/交换/切换/新建共用）：
- * 1) 从副栏摘除（单例位置唯一）；2) 旧当前降级缓存；3) 设为 current 并打点缓存键。
- */
-function positionAsPrimary(
-  source: { kbPrimary: KbPrimaryState; kbSecondary: KbSecondaryState; kbPanels: Record<string, KbPanelInstance> },
-  panel: KbPanelInstance
-): KbPositionedState {
-  const state: KbPositionedState = {
-    kbPrimary: { current: source.kbPrimary.current, cache: { ...source.kbPrimary.cache } },
-    kbSecondary: {
-      order: source.kbSecondary.order.filter((id) => id !== panel.id),
-      activeId: source.kbSecondary.activeId,
-      open: source.kbSecondary.open
-    },
-    kbPanels: source.kbPanels
-  }
-  if (state.kbSecondary.activeId === panel.id) {
-    state.kbSecondary = {
-      ...state.kbSecondary,
-      activeId: state.kbSecondary.order[state.kbSecondary.order.length - 1] ?? null
-    }
-  }
-  // 实例已在缓存同键：摘除后正常落位（同类型缓存位本来就是它的）
-  for (const [kind, pid] of Object.entries(state.kbPrimary.cache)) {
-    if (pid === panel.id) delete state.kbPrimary.cache[kind as KbPanelKind]
-  }
-  demotePrimaryToCache(state)
-  // 同类型缓存被其他实例占用的边缘（交换来回）：降级之再写入
-  demoteCacheEntryToSecondary(state, panel.kind, panel.id)
-  state.kbPrimary = {
-    current: panel.id,
-    cache: { ...state.kbPrimary.cache, [panel.kind]: panel.id }
-  }
-  return state
-}
-
-/**
- * 主栏空位递补：当前位置空出（移出/销毁）且缓存非空时，
- * 提升最近活跃的缓存实例为当前——主栏只要有可用面板就不应停留在空态。
- */
-function promoteLatestCacheEntry(
-  primary: KbPrimaryState,
-  panels: Record<string, KbPanelInstance>
-): KbPrimaryState {
-  if (primary.current) return primary
-  const entries = Object.entries(primary.cache)
-    .filter((entry): entry is [KbPanelKind, string] => typeof entry[1] === "string" && Boolean(panels[entry[1]]))
-    .sort((a, b) => (panels[b[1]]?.lastActiveAt ?? 0) - (panels[a[1]]?.lastActiveAt ?? 0))
-  const top = entries[0]
-  if (!top) return primary
-  return { current: top[1], cache: primary.cache }
-}
-
-/**
  * 孤儿防护全量校验：每个实例必在 primary.current/cache/secondary.order 三者之一中可达。
  * 交换/收编/切换任何路径都不得产生无引用实例；发现即降级副栏尾部修复并告警。
  */
@@ -302,12 +215,7 @@ function repairOrphanPanels(
   set: (partial: Partial<WorkbenchStoreState> | ((state: WorkbenchStore) => Partial<WorkbenchStoreState>)) => void
 ): void {
   const s = get()
-  const reachable = new Set<string>([
-    ...(s.kbPrimary.current ? [s.kbPrimary.current] : []),
-    ...Object.values(s.kbPrimary.cache).filter((pid): pid is string => typeof pid === 'string'),
-    ...s.kbSecondary.order
-  ])
-  const orphans = Object.keys(s.kbPanels).filter((id) => !reachable.has(id))
+  const orphans = findOrphanPanelIds(s.kbPrimary, s.kbSecondary, s.kbPanels)
   if (orphans.length === 0) return
   console.warn('[kb-panels] 检测到游离实例，降级收进副栏尾部：', orphans)
   set((state) => ({
@@ -324,107 +232,6 @@ function runKbPanelDisposer(panelId: string): void {
   runPanelDisposer(panelId)
 }
 
-export interface KbPrimaryState {
-  /** 主栏当前面板（null=空态，显示类型引导） */
-  current: string | null
-  /** 主栏保活缓存：切走类型时的挂载保留位（键为该实例的类型） */
-  cache: Partial<Record<KbPanelKind, string>>
-}
-
-export interface KbSecondaryState {
-  /** 副栏面板顺序（dock 图标顺序） */
-  order: string[]
-  activeId: string | null
-  /** 副栏展开/折叠；折叠时 dock 窄条独立存活（order 非空即有活动点可见） */
-  open: boolean
-}
-
-/** workbench_kbPanels 持久化快照形状 */
-export interface KbPanelsSnapshot {
-  version: 1
-  open: boolean
-  panels: Record<string, KbPanelInstance>
-  primary: KbPrimaryState
-  primaryWidth?: number
-  secondary: KbSecondaryState
-  browser: Record<string, { tabs: KbBrowserTabSnapshot[]; activeTabId: string }>
-  terminal: Record<string, KbTerminalSlotSnapshot>
-}
-
-/** 浏览器槽位的持久化标签快照（对齐 FreeWebTab 契约的子集） */
-export interface KbBrowserTabSnapshot {
-  id: string
-  url: string
-  title: string
-  /** 最近一次采集的页面图标；随槽位快照持久化 */
-  favicon?: string
-  isHibernated?: boolean
-  hibernatedSnapshot?: { url: string; scrollY?: number } | null
-  zoomFactor?: number
-  /** 标签静音（随快照持久化；LRU/休眠重建后由 WebTabView 重放） */
-  audioMuted?: boolean
-  /** 来源标签 id（运行态语义，不主动持久化）：关闭激活标签后的回退目标与插入位置依据 */
-  openerTabId?: string
-}
-
-/** 终端槽位的持久化标签快照（对齐 FreeTerminalTab：shell/cwd/label 位置与类型语义） */
-export interface KbTerminalSlotSnapshot {
-  tabs: import('../../../shared/types/freeWorkbench').FreeTerminalTab[]
-  activeTabId: string
-}
-
-/** 旧槽位模型的持久化快照（@deprecated：仅作迁移读取，勿在新代码使用）。
- * 新模型快照为 KbPanelsSnapshot（workbench_kbPanels）。 */
-export interface KbSidebarSlotsSnapshot {
-  version: 1
-  open: boolean
-  ratio: number
-  slots: KbSidebarSlot[]
-  aiModel: Partial<Record<KbSlotId, string>>
-  browser: Partial<Record<KbSlotId, { tabs: KbBrowserTabSnapshot[]; activeTabId: string }>>
-  terminal?: Partial<Record<KbSlotId, KbTerminalSlotSnapshot>>
-}
-export type WorkbenchSortKey = 'name' | 'mtime' | 'size'
-export type WorkbenchSortOrder = 'asc' | 'desc'
-export type ImageBackgroundTheme = 'checkerboard' | 'light' | 'dark'
-export type { ReaderBackgroundTheme } from '../../../shared/utils/readerTheme'
-
-const READER_BG_THEMES = new Set<ReaderBackgroundTheme>(['auto', 'light', 'sepia', 'green', 'dark'])
-function isReaderBackgroundTheme(value: unknown): value is ReaderBackgroundTheme {
-  return typeof value === 'string' && READER_BG_THEMES.has(value as ReaderBackgroundTheme)
-}
-
-export interface WorkbenchSortPreference {
-  key: WorkbenchSortKey
-  order: WorkbenchSortOrder
-}
-
-export interface WorkbenchTabItem {
-  path: string
-  isPinned: boolean
-  isPreview: boolean
-  editorMode?: EditorMode
-}
-
-export type WorkbenchTabInsertTarget =
-  | { kind: 'before' | 'after' | 'replace'; path: string }
-  | { kind: 'append' }
-
-export interface PersistedWorkspaceTabs {
-  tabs: WorkbenchTabItem[]
-  activePath: string | null
-  /** 编辑区网页标签快照（键为 tabId）；旧版本数据没有该字段，按没有网页标签处理 */
-  webTabs?: Record<string, PersistedEditorWebTab>
-}
-
-export interface PersistedEditorWebTab {
-  url: string
-  title: string
-  favicon?: string
-  zoomFactor?: number
-  audioMuted?: boolean
-}
-
 export {
   WORKBENCH_MIN_EDITOR_WIDTH,
   WORKBENCH_BASE_MIN_LEFT_WIDTH,
@@ -435,35 +242,6 @@ export {
   KB_SECONDARY_BODY_MIN,
   KB_DUAL_PANE_MIN,
   KB_DUAL_PANE_DEFAULT
-}
-export const WORKBENCH_NEW_TAB_PREFIX = '__new_tab__:'
-/** 编辑区网页标签路径前缀（与新标签页同属虚拟标签：不对应磁盘文件） */
-export const WORKBENCH_WEB_TAB_PREFIX = '__web_tab__:'
-/**
- * 编辑区网页标签的 browser-use/governor 面板编号：以 `kb-browser-` 前缀开头，
- * 主进程 surfaceOfPane 据此把编辑区网页归入文档工作台工作面。该契约跨进程，不能更改。
- */
-export const EDITOR_BROWSER_PANE_KEY = 'kb-browser-editor'
-
-export function isNewTabPath(path: string | null | undefined): boolean {
-  return Boolean(path && path.startsWith(WORKBENCH_NEW_TAB_PREFIX))
-}
-
-export function isWebTabPath(path: string | null | undefined): boolean {
-  return Boolean(path && path.startsWith(WORKBENCH_WEB_TAB_PREFIX))
-}
-
-export function webTabPathOf(tabId: string): string {
-  return `${WORKBENCH_WEB_TAB_PREFIX}${tabId}`
-}
-
-export function webTabIdOf(path: string): string {
-  return isWebTabPath(path) ? path.slice(WORKBENCH_WEB_TAB_PREFIX.length) : ''
-}
-
-/** 新标签页或网页标签：都不对应磁盘文件 */
-export function isVirtualTabPath(path: string | null | undefined): boolean {
-  return isNewTabPath(path) || isWebTabPath(path)
 }
 
 export function getRightPaneMaxWidth(
@@ -485,54 +263,6 @@ export function getRightPaneMaxWidth(
     secondaryExpanded: dualAi,
     dockVisible
   })
-}
-
-/**
- * 保存普通 Markdown 时只收敛明确标成会话的文档；没有 source_kind 的旧会话
- * 文档，只有来源确属已配置平台的会话页才补类型，避免误改用户自己的文档。
- */
-const LEGACY_CONVERSATION_KEYS = new Set([
-  'source',
-  'source_url',
-  'source_key',
-  'source_kind',
-  'platform',
-  'captured_at',
-  'title',
-  'id',
-  'updated_at'
-])
-
-function normalizeMarkdownFrontmatter(content: string): string {
-  const bom = content.startsWith('\uFEFF') ? '\uFEFF' : ''
-  const raw = bom ? content.slice(1) : content
-  const normalized = normalizeConversationFrontmatter(raw)
-  if (normalized !== raw) return bom + normalized
-  const frontmatter = raw.match(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---/)?.[1]
-  if (!frontmatter) return content
-  // 显式写了任何类型（包括 plain）都由文档自己决定，不再做旧会话升级；
-  // 只有完全无类型标记的历史文档才进入兼容判定。
-  if (/^source_kind\s*:/im.test(frontmatter)) return content
-  // 只接管字段集合仍然像「旧会话文档」的文件。带 tags/status 等用户字段的
-  // 笔记即使引用了会话链接，也保持普通 Markdown，不把同名属性解释成来源。
-  const keys = [...frontmatter.matchAll(/^([A-Za-z0-9_-]+)\s*:/gm)].map(match =>
-    match[1].toLowerCase()
-  )
-  if (keys.some(key => !LEGACY_CONVERSATION_KEYS.has(key))) return content
-  const sourceUrl = /^(?:source|source_url|source_key)\s*:\s*["']?(https:\/\/.+?)["']?\s*$/im.exec(
-    frontmatter
-  )?.[1]
-  if (!sourceUrl) return content
-  // 旧会话必须同时具备完整对话结构；只有来源链接、正文是单条回复或普通
-  // 笔记时保持普通文档，避免把回复摘录升级成会话快照。
-  if (!looksLikeConversationTranscript(stripFrontmatter(raw))) {
-    return content
-  }
-  const isConversation = Object.entries(defaultSelectors.models).some(([platformId, config]) =>
-    !!config.newConversationUrl && isConversationUrlForPlatform(platformId, sourceUrl, config.newConversationUrl)
-  )
-  if (!isConversation) return content
-  return bom + adoptLegacyConversationFrontmatter(raw)
 }
 
 function clampRightPaneWidth(
@@ -956,8 +686,6 @@ export type WorkbenchStore = WorkbenchStoreState & WorkbenchStoreActions
 // 防抖与请求序列锁已按 pane 实例收口：pane 私有防抖在 createWorkbenchPaneStore 闭包内，
 // 仓库级在途合并锁收口到 WorkspaceRepoPool 的 WorkspaceRepo.locks。
 const recentRelinks = new Map<string, string>()
-const relinkKey = (workspaceRoot: string, relativePath: string): string =>
-  `${workspaceRoot.replace(/\\/g, '/').toLowerCase()}\n${relativePath}`
 
 /** 工作区维度缓存的标签页状态（持久化至 workbench_workspaceTabs） */
 const WORKSPACE_TABS_STORE_KEY = 'workbench_workspaceTabs'
@@ -967,135 +695,9 @@ let workspaceTabsCache: Record<string, PersistedWorkspaceTabs> = {}
 const SHOW_HIDDEN_FILES_STORE_KEY = 'workbench_showHiddenFilesByWorkspace'
 let showHiddenFilesCache: Record<string, boolean> = {}
 
-function normalizeWorkspaceTabKey(root: string): string {
-  return root.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
-}
-
-function sanitizeShowHiddenFilesMap(raw: unknown): Record<string, boolean> {
-  if (!raw || typeof raw !== 'object') return {}
-  const out: Record<string, boolean> = {}
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (key && value === true) {
-      out[normalizeWorkspaceTabKey(key)] = true
-    }
-  }
-  return out
-}
-
 function getSavedShowHiddenFiles(workspacePath: string | null): boolean {
   if (!workspacePath) return false
   return showHiddenFilesCache[normalizeWorkspaceTabKey(workspacePath)] === true
-}
-
-function orderPinnedTabs(tabs: WorkbenchTabItem[]): WorkbenchTabItem[] {
-  const pinned: WorkbenchTabItem[] = []
-  const normal: WorkbenchTabItem[] = []
-  for (const tab of tabs) {
-    if (tab.isPinned) pinned.push(tab)
-    else normal.push(tab)
-  }
-  return [...pinned, ...normal]
-}
-
-function sanitizePersistedTabs(raw: unknown): Record<string, PersistedWorkspaceTabs> {
-  if (!raw || typeof raw !== 'object') return {}
-  const out: Record<string, PersistedWorkspaceTabs> = {}
-  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
-    if (!val || typeof val !== 'object') continue
-    const record = val as { tabs?: unknown; activePath?: unknown; webTabs?: unknown }
-    // 网页标签快照先校验：字段类型不合法直接剔除该条；
-    // 只保留网址为 http/https 的记录（与持久化写入同一口径，读取侧再防一遍旧/脏数据）
-    const cleanWebTabs: Record<string, PersistedEditorWebTab> = {}
-    if (record.webTabs && typeof record.webTabs === 'object') {
-      for (const [tabId, entry] of Object.entries(record.webTabs as Record<string, unknown>)) {
-        if (!tabId || !entry || typeof entry !== 'object') continue
-        const candidate = entry as Partial<PersistedEditorWebTab>
-        if (typeof candidate.url !== 'string' || !/^https?:\/\//i.test(candidate.url)) continue
-        if (typeof candidate.title !== 'string') continue
-        cleanWebTabs[tabId] = {
-          url: candidate.url,
-          title: candidate.title,
-          ...(typeof candidate.favicon === 'string' && candidate.favicon ? { favicon: candidate.favicon } : {}),
-          ...(typeof candidate.zoomFactor === 'number' && candidate.zoomFactor > 0
-            ? { zoomFactor: candidate.zoomFactor }
-            : {})
-        }
-      }
-    }
-    if (!Array.isArray(record.tabs)) continue
-    const seen = new Set<string>()
-    const cleanTabs: WorkbenchTabItem[] = []
-    for (const item of record.tabs) {
-      if (!item || typeof item !== 'object') continue
-      const candidate = item as Partial<WorkbenchTabItem>
-      if (typeof candidate.path !== 'string' || !candidate.path || seen.has(candidate.path)) continue
-      // 网页标签路径只有在 webTabs 中有合法记录时才保留（无记录说明是空网址标签，本就不该持久化）
-      if (isWebTabPath(candidate.path) && !cleanWebTabs[webTabIdOf(candidate.path)]) continue
-      seen.add(candidate.path)
-      cleanTabs.push({
-        path: candidate.path,
-        isPinned: Boolean(candidate.isPinned),
-        isPreview: Boolean(candidate.isPreview) && !candidate.isPinned,
-        ...(candidate.editorMode === 'wysiwyg' || candidate.editorMode === 'source'
-          ? { editorMode: candidate.editorMode }
-          : {})
-      })
-    }
-    out[key] = {
-      tabs: orderPinnedTabs(cleanTabs),
-      activePath: typeof record.activePath === 'string' && record.activePath ? record.activePath : null,
-      ...(Object.keys(cleanWebTabs).length > 0 ? { webTabs: cleanWebTabs } : {})
-    }
-  }
-  return out
-}
-
-
-const FLATTEN_NAME_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
-const flattenedFilesCache = new WeakMap<WorkbenchFileNode[], Map<string, WorkbenchFileNode[]>>()
-
-/** 按当前排序拍平文件列表（目录优先，与树渲染一致），用于删除后挑相邻文件及快速打开弹窗 */
-export function flattenSortedFiles(
-  nodes: WorkbenchFileNode[],
-  sort: WorkbenchSortPreference
-): WorkbenchFileNode[] {
-  const sortKey = `${sort.key}:${sort.order}`
-  let bySort = flattenedFilesCache.get(nodes)
-  const cached = bySort?.get(sortKey)
-  if (cached) return cached
-
-  const dir = sort.order === 'asc' ? 1 : -1
-  const flat: WorkbenchFileNode[] = []
-  const walk = (list: WorkbenchFileNode[]): void => {
-    const sorted = [...list].sort((a, b) => {
-      if (a.isDirectory && !b.isDirectory) return -1
-      if (!a.isDirectory && b.isDirectory) return 1
-      if (sort.key === 'name' || a.isDirectory || b.isDirectory) {
-        return dir * FLATTEN_NAME_COLLATOR.compare(a.name, b.name)
-      }
-      if (sort.key === 'mtime') return dir * ((a.mtime ?? 0) - (b.mtime ?? 0))
-      const diff = (a.size ?? 0) - (b.size ?? 0)
-      return diff !== 0
-        ? dir * diff
-        : FLATTEN_NAME_COLLATOR.compare(a.name, b.name)
-    })
-    for (const node of sorted) {
-      if (node.isHiddenItem) continue
-      if (node.isDirectory) {
-        if (node.children) walk(node.children)
-      } else {
-        flat.push(node)
-      }
-    }
-  }
-  walk(nodes)
-
-  if (!bySort) {
-    bySort = new Map()
-    flattenedFilesCache.set(nodes, bySort)
-  }
-  bySort.set(sortKey, flat)
-  return flat
 }
 
 /** 仅 legacy pane（旧三栏工作台）允许写入的持久化键：布局/会话恢复类 */
@@ -1122,34 +724,7 @@ function persistKbPanels(
   getState: () => WorkbenchStore,
   storeSetPref: (key: string, value: unknown) => Promise<unknown>
 ): void {
-  const state = getState()
-  // openerTabId 是运行态字段（P0-4）：持久化前剥离，重启后关闭回退链自然失效
-  const browserSlices: typeof state.panelBrowser = {}
-  for (const [panelId, slice] of Object.entries(state.panelBrowser)) {
-    browserSlices[panelId] = slice.tabs.some((t) => t.openerTabId !== undefined)
-      ? {
-          ...slice,
-          tabs: slice.tabs.map((t) => {
-            if (t.openerTabId === undefined) return t
-            const clone = { ...t }
-            delete clone.openerTabId
-            return clone
-          })
-        }
-      : slice
-  }
-  const snapshot: KbPanelsSnapshot = {
-    version: 1,
-    open: state.sidebarOpen,
-    panels: state.kbPanels,
-    primary: state.kbPrimary,
-    primaryWidth: state.kbPrimaryWidth,
-    secondary: state.secondaryAutoCollapsed
-      ? { ...state.kbSecondary, open: true }
-      : state.kbSecondary,
-    browser: browserSlices,
-    terminal: state.panelTerminal
-  }
+  const snapshot = buildKbPanelsSnapshot(getState())
   void storeSetPref('workbench_kbPanels', snapshot)
 }
 
