@@ -2,6 +2,13 @@
 
 ## 2026-12-23
 
+### 16:14 | Antigravity
+
+- done: 将版本 bump 到 1.3.10，补充 CHANGELOG.md 面向用户变更记录，并完成 Windows NSIS 安装包打包（dist/MultiDeck.Setup.1.3.10.exe）
+- modified:
+  - `package.json`
+  - `CHANGELOG.md`
+
 ### 12:50 | Antigravity
 
 - done: 执行路线1(A+轻量治理版)全部代码拆分与单测建设：Phase 1 preload 按域拆至 domains/(1739->43行，AST三多重集0差异)；Phase 2 AgentSessionService 抽离 sessionFormat.ts 与 5 个零Electron外围协作者(9109->7432行，新增29条单测)；Phase 3 两个 Store 抽离纯函数/类型层并接入 vitest(workbenchStore 7155->6730行、agentSessionStore 4156->3921行，新增21条单测)；全套门禁(lint/双侧tsc/vitest 77 files 1452 tests/build)全绿
