@@ -560,6 +560,7 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **状态色兼做文字色与底色会把可读性约束反推到色相上**（2026-12-18 实证）：浅色警告曾用单一 `--color-warning-rgb: 146 64 14`（amber-800，色相 23°）同时供 `text-warning` 与 `bg-warning/10` 使用，主题测试又要求文字叠自身 10% 透明度底仍达 4.5:1，结果前景被压成咖啡色，用户直接判定「不像警告色」。只调单一色值无解：沿琥珀色相找到的最亮合规值是 `#78561D`（色相 38°，饱和度掉到 76%），更偏橄榄褐。正确解法是把前景和浅底拆成两个 token——`--color-warning-rgb` 取 `#AE5009`（色相 26°，贴近用户认可的 Git `M` 徽标色相），新增 `--color-warning-tint-rgb` 取 amber-500 `245 158 11` 并暴露 `bg-warning-tint` 工具类，`bg-warning/<alpha>` 全部迁移到 `bg-warning-tint/<alpha>`。纯色语义（状态圆点 `bg-warning`、实心按钮 `bg-warning-fill`、描边 `border-warning`）仍走原 token，不要一起换。
   暖色阅读画布必须单独覆盖：`#AE5009` 叠在 sepia、green 画布的 `surface-elevated` 上只有 4.03，两个画布块内各覆盖 `--color-warning-rgb: 162 74 8`（4.52 / 4.53）才过线；深色块 tint 直接取前景黄。改这类 token 后不要只信主题测试的通过结果，要把六种作用域（浅色应用、paper、sepia、green、深色应用、深色阅读）× 六种底色 × 四种透明度逐一复核最低值。
+- **图标配色审计要按「图标色阶」而非状态色核对，并向上追溯包裹父级**（2026-12-19 工作区菜单文件夹图标实证）：设计系统重构把 `text-amber-500` 机械替换为 `text-warning`，而 `--color-warning-rgb` 按文字对比度加深为深琥珀 `#AE5009`，图标看起来就是棕色。文件夹/分类/装饰性图标应使用 `text-accent-amber`（`245 158 11`），`text-warning` 只留给告警状态文字与实心语义；排查时不能只搜与 `<AppIcon>` 同行的颜色类——颜色常写在父级包裹元素上，共享组件（WorkbenchFileChip/FileTypeIcon 等）也要纳入；同一列表模式（工作区切换、保存到工作区、笔记目录、自由工作台 vault 行）要成组修复，避免漏掉同源副本。
 - **`AppIcon` 块级化后要显式居中**：`AppIcon` 统一渲染为 SVG，赋予 `block` 类名后会脱离父级 inline 或 `text-center` 的影响，默认 `margin-left: 0` 靠左。空状态提示中要与居中文本对齐，必须配合 `mx-auto`，或把父容器设为 `flex flex-col items-center`。
 
 - **UI 组件尺寸向核心面板看齐**：组件尺寸应与 SettingsDrawer 等核心面板规范一致，避免局部页面为了紧凑过度使用 `text-xs` 或 `text-[10px]`，否则可读性和点击舒适度都会下降。
@@ -1201,6 +1202,12 @@ ormalizeFiles 会把对象条目（{from,to}）后连续的字符串条目折叠
 - **`agentSessionStore.newSession()` 在空白新会话态返回 `null` 是有意去重，不是创建失败（2026-12-11 治理验收）**：当 `currentSessionId/currentCwd/messages/pendingApprovals/fileChangesRecord/sessionStatus/snapshot/foreignReview` 都已是空新会话形态时，`newSession` 直接复用草稿态并返回 `null`；强制创建后端会话实体做生命周期探针应调用 `createSession()`，并在验收后删除该测试会话。
 
 - **模型解释是审批卡的可选增强，不是审批裁决（2026-12-19 实证）**：全放行模式下的人工审批需要让用户看懂操作，但模型只能生成说明，不能改变 `allowed/deny`。正确链路是先发送带确定性 narration 的审批请求，再异步调用独立的解释-only 提示词，按 `requestId` 回填同一张卡；请求已 resolve/timeout/cancel 时丢弃迟到结果，模型未配置、超时、输出为空或输出意外裁决 JSON 时保留原审批卡。解释输入沿用裁决模型的窄上下文（用户消息、近期调用、脚本内容），并把命令/脚本内容视为不可信数据；不能把模型解释当作批准依据，也不应在卡片上暗示它已审核通过。
+
+- **目录自动刷新的范围与副作用边界（2026-12-23 独立审查实证）**：自动刷新只覆盖网关目录（Magpie 与自定义网关）；内置供应商与 WorkBuddy 的目录刷新会续期 OAuth 并同步远端元数据，只在用户明确刷新时执行。在途结果必须用包含凭据/名称/协议/端点的完整配置版本判定适用性，只比 baseUrl 会让旧请求用旧凭据覆盖新注册；强制刷新不能被在途的后台刷新降级；后台刷新返回被动快照，不解析活动模型、不替换运行中会话的模型对象；偏好清理放在配置复检之后，配置已变则不清理、不写缓存、不广播。
+
+- **供应商模型目录自动刷新采用缓存优先、主进程单飞与退避**：OpenAI 兼容网关的 `/models` 是拉取接口，桌面端应在模型选择器/供应商设置打开和窗口重新聚焦时按 TTL 后台刷新，不应持续轮询或监听网关私有文件。目录刷新状态由主进程持有，同一 provider 合并并发请求，失败按 30 秒至 10 分钟指数退避；本地网关 TTL 30 秒、远程 5 分钟，自动刷新只更新可用目录，收藏与最近记录仅在用户强制刷新时清理，避免单次残缺响应删除用户偏好。
+
+- **模型切换按连续 Agent run 边界冻结**：`active.session.model` 只代表当前连续运行实际绑定的模型；运行中用户预选必须另存为 `nextMessageModel`（含 `nextMessageThinkingLevel`），在显式新消息、steer、暂停后继续或显式错误重试启动新 run 前才应用。工具续请求、自动压缩、compaction 补发与自动重试不得因普通切模改变模型；运行中切回当前模型只清除待选项，不能再次调用底层 `setModel()`。应用模型与设置思考强度要通过按 session 串行的 `modelMutationChains`，否则等待凭据校验的窗口会被并发切模覆盖；压缩补发队列存在待生效模型时也不能降级为旧 run 的 `followUp`，应等 `agent_settled` 后从空闲态重放。
 
 ### 本地 Agent 压缩时序（pi 内核契约）
 
