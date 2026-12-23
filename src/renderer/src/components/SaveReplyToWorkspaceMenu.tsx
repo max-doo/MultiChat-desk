@@ -210,7 +210,7 @@ export default function SaveReplyToWorkspaceMenu(): JSX.Element | null {
                   }`}
                   title={root}
                 >
-                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center ${isDefault ? 'text-primary' : 'text-warning'}`}>
+                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center ${isDefault ? 'text-primary' : 'text-accent-amber'}`}>
                     {isSaving
                       ? <AppIcon name="progress_activity" size={17} className="animate-spin" />
                       : <AppIcon name={isDefault ? 'home' : 'folder'} size={17} />}

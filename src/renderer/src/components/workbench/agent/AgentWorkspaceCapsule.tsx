@@ -116,7 +116,7 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
       >
         <div
           className={`flex h-6 w-6 shrink-0 items-center justify-center ${
-            isPreset ? 'text-primary' : 'text-warning'
+            isPreset ? 'text-primary' : 'text-accent-amber'
           }`}
         >
           <AppIcon name={isPreset ? 'home' : 'folder'} size={19} />

@@ -80,7 +80,7 @@ export function WebClipNoteMenuContent({
                 className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-surface-hover"
                 title={root}
               >
-                <span className={`flex h-6 w-6 shrink-0 items-center justify-center ${isDefault ? 'text-primary' : 'text-warning'}`}>
+                <span className={`flex h-6 w-6 shrink-0 items-center justify-center ${isDefault ? 'text-primary' : 'text-accent-amber'}`}>
                   <AppIcon name={isDefault ? 'home' : 'folder'} size={17} />
                 </span>
                 <span className="min-w-0 flex-1">
@@ -176,7 +176,7 @@ export function WebClipNoteMenuContent({
                   title={folder.path}
                 >
                   <span style={{ width: folder.depth * 14 }} className="shrink-0" aria-hidden="true" />
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center text-warning">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center text-accent-amber">
                     <AppIcon name="folder" size={16} />
                   </span>
                   <span className="min-w-0 flex-1">

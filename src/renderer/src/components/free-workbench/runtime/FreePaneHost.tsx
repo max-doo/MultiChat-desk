@@ -785,7 +785,7 @@ function MindmapPaneChromeHeader({
         }`}
         title={path || (defaultVaultPath ?? undefined)}
       >
-        <AppIcon name={icon} size={16} className={`shrink-0 ${isCurrent ? 'text-primary' : 'text-warning'}`} />
+        <AppIcon name={icon} size={16} className={`shrink-0 ${isCurrent ? 'text-primary' : 'text-accent-amber'}`} />
         <span className={`min-w-0 flex-1 truncate text-body ${isCurrent ? 'font-semibold' : 'font-medium'} text-fg-primary`}>{label}</span>
         {isCurrent && <AppIcon name="check" size={16} className="shrink-0 text-primary" />}
       </button>

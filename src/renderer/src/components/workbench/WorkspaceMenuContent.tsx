@@ -69,7 +69,7 @@ export default function WorkspaceMenuContent({
       >
         <div
           className={`flex shrink-0 items-center justify-center ${
-            isPreset ? 'text-primary' : 'text-warning'
+            isPreset ? 'text-primary' : 'text-accent-amber'
           }`}
         >
           <AppIcon name={isPreset ? 'home' : 'folder'} size={compact ? 16 : 19} />
