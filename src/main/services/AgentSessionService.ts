@@ -195,6 +195,10 @@ export interface ActiveSessionEntry {
   permissionMode: PermissionMode
   modelId: string
   providerId: string
+  /** 连续运行期间选择的模型；只在下一条用户消息或暂停后显式继续前应用。 */
+  nextMessageModel?: ScopedModelPair
+  /** 与待生效模型配套的思考强度；运行期间不写回当前 session。 */
+  nextMessageThinkingLevel?: AgentThinkingLevel
   createdAt: number
   updatedAt: number
   title?: string
@@ -544,6 +548,46 @@ export interface SubagentHostApi {
 
 export type CustomGatewaySpec = AgentCustomGatewaySpec
 
+interface ProviderCatalogRefreshState {
+  lastSuccessAt: number
+  failureCount: number
+  nextRetryAt: number
+  signature?: string
+  inFlight?: Promise<AgentRuntimeSnapshot>
+}
+
+const EMPTY_ACTIVE_MODEL: AgentActiveModel = {
+  providerId: '',
+  modelId: '',
+  modelName: '',
+  thinkingLevel: 'off',
+  availableThinkingLevels: [],
+  supportsThinking: false
+}
+
+function canonicalCatalogValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalCatalogValue)
+  if (!value || typeof value !== 'object') return value
+  const record = value as Record<string, unknown>
+  const normalized: Record<string, unknown> = {}
+  for (const key of Object.keys(record).sort()) {
+    const entry = record[key]
+    if (entry !== undefined && typeof entry !== 'function') {
+      normalized[key] = canonicalCatalogValue(entry)
+    }
+  }
+  return normalized
+}
+
+function catalogSignature(models: readonly unknown[]): string {
+  try {
+    return JSON.stringify(canonicalCatalogValue(models))
+  } catch {
+    // 目录含不可序列化结构时退化为“始终视为已变化”，保留原有每次刷新的行为。
+    return `unserializable:${Date.now()}`
+  }
+}
+
 export class AgentSessionService {
   private sessionsDir: string
   private readonly sessionAssets: AgentSessionAssets
@@ -557,11 +601,13 @@ export class AgentSessionService {
   private mcpConfigService: McpConfigService
   private mcpBridgeError: string | null = null
   private defaultBaseUrls = new Map<string, string>()
+  private providerCatalogRefreshStates = new Map<string, ProviderCatalogRefreshState>()
   private magpieBaseUrl = MAGPIE_PROVIDER.baseUrl
   private pi: PiModule | null = null
   private modelRuntime: ModelRuntimeType | null = null
   private modelRegistry: ModelRegistryType | null = null
   private activeSessions = new Map<string, ActiveSessionEntry>()
+  private modelMutationChains = new Map<string, Promise<void>>()
   /** 模型失效自动回退的一次性提示：按作用域暂存，由下一次带作用域的快照/状态读取交付给 UI。 */
   private pendingModelFallbackNotices = new Map<string, PendingModelFallbackNotice>()
   private sessionMetaCache = new Map<string, SessionMetaCacheEntry>()
@@ -1865,6 +1911,7 @@ export class AgentSessionService {
     this.store.set(CUSTOM_GATEWAYS_STORE_KEY, list)
     this.quotaService.invalidate(id)
     this.connectivityService.clearResults(id)
+    this.providerCatalogRefreshStates.delete(id)
     await this.registerCustomGateway(nextSpec, { syncRemoteCatalog: true })
     this.sendRuntimeChanged('refresh')
   }
@@ -1874,6 +1921,7 @@ export class AgentSessionService {
     this.store.set(CUSTOM_GATEWAYS_STORE_KEY, list)
     this.quotaService.invalidate(providerId)
     this.connectivityService.clearResults(providerId)
+    this.providerCatalogRefreshStates.delete(providerId)
     try {
       this.modelRegistry?.unregisterProvider(providerId)
     } catch {
@@ -1985,22 +2033,21 @@ export class AgentSessionService {
     const gateway = this.createCustomGateway(spec)
     const stored = await gateway.loadStoredModels(this.agentDir)
     const { models: enrichedStored } = await this.catalogEnricher.enrichModels(stored)
+    const boundStored = gateway.rebindModelBaseUrls(enrichedStored)
     this.modelRegistry.registerProvider(spec.providerId, {
       name: spec.name || spec.providerId,
       baseUrl: gateway.registrationBaseUrl,
       apiKey: spec.apiKey ?? 'custom-gateway',
       api: gateway.api,
-      models: gateway.rebindModelBaseUrls(enrichedStored)
+      models: boundStored
     })
+    this.getProviderCatalogRefreshState(spec.providerId).signature = catalogSignature(boundStored)
     await this.modelRuntime.refresh({ allowNetwork: false, providers: [spec.providerId] })
     this.refreshActiveSessionModels(spec.providerId)
-    void gateway
-      .fetchModels()
-      .then((models) => {
-        if (!this.isCurrentGateway(gateway)) return
-        return this.applyGatewayCatalog(gateway, models, options?.syncRemoteCatalog)
-      })
-      .catch(() => undefined)
+    void this.refreshProviderModels(spec.providerId, {
+      mode: 'stale',
+      syncRemoteCatalog: options?.syncRemoteCatalog
+    }).catch(() => undefined)
   }
 
   private createMagpieGateway(): CustomGatewayProvider {
@@ -2015,11 +2062,11 @@ export class AgentSessionService {
 
   private isCurrentGateway(provider: CustomGatewayProvider): boolean {
     if (provider.providerId === MAGPIE_PROVIDER.providerId) {
-      return provider.registrationBaseUrl === this.createMagpieGateway().registrationBaseUrl
+      return provider.configVersion === this.createMagpieGateway().configVersion
     }
     const spec = this.listCustomGateways().find((item) => item.providerId === provider.providerId)
     if (!spec) return false
-    return provider.registrationBaseUrl === this.createCustomGateway(spec).registrationBaseUrl
+    return provider.configVersion === this.createCustomGateway(spec).configVersion
   }
 
   private async ensureMagpieProvider(): Promise<void> {
@@ -2035,28 +2082,26 @@ export class AgentSessionService {
     const provider = this.createMagpieGateway()
     const stored = await provider.loadStoredModels(this.agentDir)
     const { models: enrichedStored } = await this.catalogEnricher.enrichModels(stored)
+    const boundStored = provider.rebindModelBaseUrls(enrichedStored)
     this.modelRegistry.registerProvider(provider.providerId, {
       name: provider.name,
       baseUrl: provider.registrationBaseUrl,
       apiKey: provider.apiKey,
       api: provider.api,
-      models: provider.rebindModelBaseUrls(enrichedStored)
+      models: boundStored
     })
+    this.getProviderCatalogRefreshState(provider.providerId).signature = catalogSignature(boundStored)
     await this.modelRuntime.refresh({ allowNetwork: false, providers: [provider.providerId] })
     this.refreshActiveSessionModels(provider.providerId)
-    void provider
-      .fetchModels()
-      .then((models) => {
-        if (!this.isCurrentGateway(provider)) return
-        return this.applyGatewayCatalog(provider, models)
-      })
-      .catch(() => undefined)
+    void this.refreshProviderModels(provider.providerId, { mode: 'stale' }).catch(() => undefined)
   }
 
   private async applyGatewayCatalog(
     provider: CustomGatewayProvider,
     models: ProviderModelConfig[],
-    syncRemote = false
+    syncRemote = false,
+    pruneMissingPreferences = false,
+    deferActiveSessions = false
   ): Promise<void> {
     if (!this.modelRegistry || !this.modelRuntime || models.length === 0) return
     if (!this.isCurrentGateway(provider)) return
@@ -2065,9 +2110,20 @@ export class AgentSessionService {
     })
     if (!this.isCurrentGateway(provider)) return
     const boundModels = provider.rebindModelBaseUrls(enriched)
-    // 本次 fetch 拿到的目录是权威的：刷新前先修剪收藏/最近中已消失的模型，
-    // 防止目录被覆盖后死键永久残留。
-    this.pruneCatalogedKeys(provider.providerId, new Set(enriched.map((m) => m.id)))
+    const signature = catalogSignature(boundModels)
+    const state = this.getProviderCatalogRefreshState(provider.providerId)
+    const unchanged = state.signature === signature
+    if (unchanged) {
+      state.signature = signature
+      this.recordProviderCatalogSuccess(provider.providerId)
+      if (
+        pruneMissingPreferences &&
+        this.pruneCatalogedKeys(provider.providerId, new Set(enriched.map((m) => m.id)))
+      ) {
+        this.sendRuntimeChanged('refresh')
+      }
+      return
+    }
     this.modelRegistry.registerProvider(provider.providerId, {
       name: provider.name,
       baseUrl: provider.registrationBaseUrl,
@@ -2076,17 +2132,76 @@ export class AgentSessionService {
       models: boundModels
     })
     await this.modelRuntime.refresh({ allowNetwork: false, providers: [provider.providerId] })
-    this.refreshActiveSessionModels(provider.providerId)
+    // 注册后配置仍可能被改（端点/凭据/名称）：此时新配置的重注册链路已接管，
+    // 本次结果作废，不清理偏好、不写缓存、不更新指纹、不广播。
+    if (!this.isCurrentGateway(provider)) return
+    state.signature = signature
+    this.recordProviderCatalogSuccess(provider.providerId)
+    if (pruneMissingPreferences) {
+      this.pruneCatalogedKeys(provider.providerId, new Set(enriched.map((m) => m.id)))
+    }
+    this.refreshActiveSessionModels(provider.providerId, deferActiveSessions)
     await provider.persistModels(this.agentDir, boundModels).catch(() => undefined)
     this.sendRuntimeChanged('refresh')
   }
 
-  private refreshActiveSessionModels(providerId: string): void {
+  private getProviderCatalogRefreshState(providerId: string): ProviderCatalogRefreshState {
+    let state = this.providerCatalogRefreshStates.get(providerId)
+    if (!state) {
+      state = { lastSuccessAt: 0, failureCount: 0, nextRetryAt: 0 }
+      this.providerCatalogRefreshStates.set(providerId, state)
+    }
+    return state
+  }
+
+  private recordProviderCatalogSuccess(providerId: string): void {
+    const state = this.getProviderCatalogRefreshState(providerId)
+    state.lastSuccessAt = Date.now()
+    state.failureCount = 0
+    state.nextRetryAt = 0
+  }
+
+  private recordProviderCatalogFailure(providerId: string): void {
+    const state = this.getProviderCatalogRefreshState(providerId)
+    state.failureCount += 1
+    const exponent = Math.min(Math.max(state.failureCount - 1, 0), 5)
+    state.nextRetryAt = Date.now() + Math.min(30_000 * 2 ** exponent, 10 * 60_000)
+  }
+
+  private isLocalCatalogEndpoint(rawUrl: string | undefined): boolean {
+    if (!rawUrl) return false
+    try {
+      const hostname = new URL(rawUrl).hostname.toLowerCase()
+      return (
+        hostname === 'localhost' ||
+        hostname === '127.0.0.1' ||
+        hostname === '::1' ||
+        hostname === '[::1]' ||
+        hostname.endsWith('.localhost')
+      )
+    } catch {
+      return false
+    }
+  }
+
+  private providerCatalogMaxAgeMs(providerId: string): number {
+    const custom = this.listCustomGateways().find((item) => item.providerId === providerId)
+    const baseUrl =
+      providerId === MAGPIE_PROVIDER.providerId
+        ? this.magpieBaseUrl
+        : custom?.baseUrl ?? this.modelRuntime?.getProvider(providerId)?.baseUrl
+    return this.isLocalCatalogEndpoint(baseUrl) ? 30_000 : 5 * 60_000
+  }
+
+  private refreshActiveSessionModels(providerId: string, skipRunning = false): void {
     const runtime = this.modelRuntime
     if (!runtime) return
     for (const entry of this.activeSessions.values()) {
       const current = entry.session.model
       if (!current || current.provider !== providerId) continue
+      // 后台自动刷新不能中途替换运行中会话的模型对象：run 期间上下文用量与
+      // 续请求都读同一份模型元数据，换引用会让统计与续跑出现不一致。
+      if (skipRunning && this.isAgentRunActive(entry)) continue
       const refreshed = runtime.getModel(providerId, current.id)
       if (refreshed && refreshed !== current) {
         entry.session.agent.state.model = refreshed
@@ -2308,7 +2423,12 @@ export class AgentSessionService {
    * 拉取 /v3/config 实时目录并重注册。strict 时把错误抛给调用方（手动刷新），
    * 否则静默回退到既有目录（启动/登录后的后台链路不阻断）。
    */
-  private async refreshWorkBuddyCatalog(providerId: string, strict = false): Promise<void> {
+  private async refreshWorkBuddyCatalog(
+    providerId: string,
+    strict = false,
+    pruneMissingPreferences = strict,
+    deferActiveSessions = false
+  ): Promise<void> {
     const site = workBuddySite(providerId)
     if (!site || !this.modelRegistry || !this.modelRuntime) return
     try {
@@ -2334,8 +2454,19 @@ export class AgentSessionService {
         if (strict) throw new Error('模型目录为空')
         return
       }
-      this.pruneCatalogedKeys(providerId, new Set(models.map((model) => model.id)))
+      const signature = catalogSignature(models)
+      const state = this.getProviderCatalogRefreshState(providerId)
+      const unchanged = state.signature === signature
+      const pruned = pruneMissingPreferences
+        ? this.pruneCatalogedKeys(providerId, new Set(models.map((model) => model.id)))
+        : false
+      state.signature = signature
+      if (unchanged) {
+        if (pruned) this.sendRuntimeChanged('refresh')
+        return
+      }
       await this.registerWorkBuddyProvider(site, models)
+      this.refreshActiveSessionModels(providerId, deferActiveSessions)
       await persistWorkBuddyCatalog(this.agentDir, providerId, models).catch(() => undefined)
       this.sendRuntimeChanged('refresh')
     } catch (error) {
@@ -3625,6 +3756,123 @@ export class AgentSessionService {
     this.store.set('agent_active_model', pair.modelId)
   }
 
+  private readNextMessageModel(sessionId?: string): ScopedModelPair | null {
+    if (!sessionId) return null
+    const active = this.activeSessions.get(sessionId)
+    if (active?.nextMessageModel) return active.nextMessageModel
+    const providerId = this.store.get(`agent_session_prefs.${sessionId}.nextMessageProviderId`)
+    const modelId = this.store.get(`agent_session_prefs.${sessionId}.nextMessageModelId`)
+    if (typeof providerId !== 'string' || typeof modelId !== 'string' || !providerId || !modelId) return null
+    return { providerId, modelId }
+  }
+
+  private writeNextMessageModel(
+    sessionId: string,
+    active: ActiveSessionEntry | undefined,
+    pair: ScopedModelPair
+  ): void {
+    if (active) active.nextMessageModel = pair
+    this.store.set(`agent_session_prefs.${sessionId}.nextMessageProviderId`, pair.providerId)
+    this.store.set(`agent_session_prefs.${sessionId}.nextMessageModelId`, pair.modelId)
+  }
+
+  private readNextMessageThinkingLevel(sessionId?: string): AgentThinkingLevel | undefined {
+    if (!sessionId) return undefined
+    const active = this.activeSessions.get(sessionId)
+    if (active?.nextMessageThinkingLevel) return active.nextMessageThinkingLevel
+    const stored = this.store.get(`agent_session_prefs.${sessionId}.nextMessageThinkingLevel`)
+    return typeof stored === 'string' ? (stored as AgentThinkingLevel) : undefined
+  }
+
+  private writeNextMessageThinkingLevel(
+    sessionId: string,
+    active: ActiveSessionEntry | undefined,
+    level: AgentThinkingLevel
+  ): void {
+    if (active) active.nextMessageThinkingLevel = level
+    this.store.set(`agent_session_prefs.${sessionId}.nextMessageThinkingLevel`, level)
+  }
+
+  private clearNextMessageModel(sessionId: string, active?: ActiveSessionEntry): void {
+    if (active) active.nextMessageModel = undefined
+    if (active) active.nextMessageThinkingLevel = undefined
+    this.store.delete(`agent_session_prefs.${sessionId}.nextMessageProviderId`)
+    this.store.delete(`agent_session_prefs.${sessionId}.nextMessageModelId`)
+    this.store.delete(`agent_session_prefs.${sessionId}.nextMessageThinkingLevel`)
+  }
+
+  /** 当前 run 是否仍连续占用模型；手动暂停后这些标记都会归零。 */
+  private isAgentRunActive(entry: ActiveSessionEntry): boolean {
+    return Boolean(
+      entry.isRunning ||
+        entry.session.isStreaming ||
+        entry.session.isRetrying ||
+        entry.session.isCompacting ||
+        (entry.promptIngress ?? 0) > 0 ||
+        (entry.pendingApprovalCount ?? 0) > 0
+    )
+  }
+
+  private withModelMutation<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
+    const previous = this.modelMutationChains.get(sessionId) ?? Promise.resolve()
+    const run = previous.then(task, task)
+    const tail = run.then(
+      () => undefined,
+      () => undefined
+    )
+    this.modelMutationChains.set(sessionId, tail)
+    void tail.finally(() => {
+      if (this.modelMutationChains.get(sessionId) === tail) {
+        this.modelMutationChains.delete(sessionId)
+      }
+    })
+    return run
+  }
+
+  /** 在空闲会话真正启动下一条用户消息前，原子应用运行期间暂存的模型选择。 */
+  private applyNextMessageModel(sessionId: string, active: ActiveSessionEntry): Promise<void> {
+    return this.withModelMutation(sessionId, () => this.applyNextMessageModelLocked(sessionId, active))
+  }
+
+  private async applyNextMessageModelLocked(sessionId: string, active: ActiveSessionEntry): Promise<void> {
+    const target = this.readNextMessageModel(sessionId)
+    if (!target) return
+    const hit = this.pickAvailableModel(target.providerId, target.modelId, this.getAvailableModelKeys())
+    if (!hit) {
+      if (this.readNextMessageThinkingLevel(sessionId)) {
+        this.writeConfigPref(
+          'thinkingLevel',
+          active.session.thinkingLevel,
+          sessionId,
+          this.ownerOfSession(sessionId)
+        )
+      }
+      this.clearNextMessageModel(sessionId, active)
+      this.sendRuntimeChanged('model')
+      return
+    }
+    const pendingThinking = this.readNextMessageThinkingLevel(sessionId)
+    const current = active.session.model
+    if (!current || current.provider !== hit.providerId || current.id !== hit.modelId) {
+      await active.session.setModel(hit.model, { persist: true })
+    }
+    if (pendingThinking) {
+      active.session.setThinkingLevel(pendingThinking as ThinkingLevel, { persist: true })
+    }
+    this.writeConfigPref(
+      'thinkingLevel',
+      active.session.thinkingLevel,
+      sessionId,
+      this.ownerOfSession(sessionId)
+    )
+    active.providerId = hit.providerId
+    active.modelId = hit.modelId
+    this.writeSessionPref('providerId', sessionId, hit.providerId)
+    this.writeSessionPref('modelId', sessionId, hit.modelId)
+    this.clearNextMessageModel(sessionId, active)
+    this.sendRuntimeChanged('model')
+  }
+
   private modelDisplayName(providerId: string, modelId: string, preferred?: string): string {
     if (preferred) return preferred
     try {
@@ -4070,6 +4318,10 @@ export class AgentSessionService {
             // agent_settled 是自动压缩/重试/续跑全部结束后的唯一干净边界，
             // 在这里执行排队的手动压缩不会打断任何执行中的回合。
             this.flushPendingManualCompact(sessionId, active)
+            setImmediate(() => {
+              const entry = this.activeSessions.get(sessionId)
+              if (entry) this.pumpCompactionPromptQueue(sessionId, entry)
+            })
           }
         }
         if (event.type === 'message_end' && event.message.role === 'assistant') {
@@ -4199,6 +4451,8 @@ export class AgentSessionService {
       permissionMode,
       modelId: session.model?.id ?? '',
       providerId: (session.model as { provider?: string } | undefined)?.provider ?? '',
+      nextMessageModel: this.readNextMessageModel(sessionId) ?? undefined,
+      nextMessageThinkingLevel: this.readNextMessageThinkingLevel(sessionId),
       createdAt: Date.now(),
       updatedAt: Date.now(),
       unsubscribe,
@@ -4367,7 +4621,7 @@ export class AgentSessionService {
       }
       const forkOrigin = await this.resolveForkOrigin(existing.session.sessionManager)
       this.writeCurrentSession(sessionId, options?.ownerId)
-      const activeModel = this.resolveActiveModelSelection(sessionId, options?.ownerId)
+      const activeModel = this.getActiveModelInfo(sessionId, options?.ownerId)
       const liveSteering = existing.session.getSteeringMessages()
       const liveFollowUp = existing.session.getFollowUpMessages()
       if (existing.queuedShadowSteer && existing.queuedShadowSteer.length > liveSteering.length) {
@@ -4632,6 +4886,20 @@ export class AgentSessionService {
       throw new Error(`Cannot prompt inactive session: ${sessionId}`)
     }
 
+    if (active.session.isCompacting) {
+      active.pendingCompactionPrompts ??= []
+      active.pendingCompactionPrompts.push({ promptText, attachments, streamingBehavior, images, editorContext })
+      return
+    }
+
+    const runActive = this.isAgentRunActive(active)
+    const steerCanApplyBeforeDispatch =
+      streamingBehavior === 'steer' &&
+      !active.session.isRetrying &&
+      active.agentPhase !== 'llm'
+    if (!runActive || steerCanApplyBeforeDispatch) {
+      await this.applyNextMessageModel(sessionId, active)
+    }
     await this.ensureActiveSessionModel(sessionId)
 
     if (active.session.isCompacting) {
@@ -4645,9 +4913,20 @@ export class AgentSessionService {
     // 违背用户 steer 意图。工具执行期则相反：工具调用必须原子完成
     // （截断会产生孤儿 toolCall，下一轮 API 直接拒绝）。Worker 的前台等待
     // 可独立转交后台，工具正常返回后由内核在回合边界注入消息。
-    if (active.session.isStreaming && active.agentPhase === 'llm' && streamingBehavior !== 'followUp') {
+    const canInterruptForSteer =
+      streamingBehavior !== 'followUp' &&
+      ((active.session.isStreaming && active.agentPhase === 'llm') || active.session.isRetrying)
+    if (canInterruptForSteer) {
       const interrupted = await this.tryInterruptSteer(sessionId, active, promptText, attachments, images, editorContext)
       if (interrupted) return
+    }
+    if (
+      streamingBehavior === 'steer' &&
+      !active.session.isRetrying &&
+      this.readNextMessageModel(sessionId)
+    ) {
+      await this.applyNextMessageModel(sessionId, active)
+      await this.ensureActiveSessionModel(sessionId)
     }
 
     const activePath = typeof editorContext?.activeFilePath === 'string' ? editorContext.activeFilePath.trim() : ''
@@ -5001,10 +5280,11 @@ export class AgentSessionService {
       return
     }
 
-    if (active.session.isStreaming || active.isRunning || (active.promptIngress ?? 0) > 0) {
+    if (this.isAgentRunActive(active)) {
       return
     }
 
+    await this.applyNextMessageModel(sessionId, active)
     await this.ensureActiveSessionModel(sessionId)
 
     const activePath = typeof editorContext?.activeFilePath === 'string' ? editorContext.activeFilePath.trim() : ''
@@ -5059,9 +5339,9 @@ export class AgentSessionService {
   }
 
   /**
-   * 中断式 steer：abort 当前流式生成，把已产出内容作为用户新指令的前缀
-   * 重新发起一轮。返回 true 表示已接管；false 表示条件已变化，调用方回退
-   * 到内核边界注入。
+   * 中断式 steer：abort 当前流式生成或重试退避，把已产出内容作为用户新指令
+   * 的前缀重新发起一轮。返回 true 表示已接管；false 表示条件已变化，调用方
+   * 回退到内核边界注入。
    *
    * abort 只发生在 LLM 生成期，未入库内容不会留下截断 toolCall；打捞文本
    * 必须包装进用户消息以保留“接着写”的前缀语义，但不进入 UI 气泡。
@@ -5078,7 +5358,8 @@ export class AgentSessionService {
     // 打断会把用户意图插进半成品计划中间，且工具批通常很快完成——不值得。
     // 纯生成的判定用相位即可：llm 相位从 assistant message_start 起算，
     // 任何 tool_execution_start 都会先把它翻转为 tools。
-    if (active.agentPhase !== 'llm' || !active.session.isStreaming) return false
+    const isRetrying = active.session.isRetrying
+    if ((active.agentPhase !== 'llm' || !active.session.isStreaming) && !isRetrying) return false
 
     const partial = (active.latestPartialText ?? '').trim()
 
@@ -5152,6 +5433,8 @@ export class AgentSessionService {
       }
       return true
     }
+    await this.applyNextMessageModel(sessionId, entry)
+    await this.ensureActiveSessionModel(sessionId)
     // abort 窗口内 run 恰好自然结束/相位翻转：内容与上下文仍然有效，
     // 中断语义已无法兑现（生成已完成），退回常规边界注入更诚实。
     // 但"run 已结束"本身就是 steer 的最佳落点——直接重新发起新 run 即可，
@@ -6469,7 +6752,7 @@ export class AgentSessionService {
         createdAt: active.createdAt,
         updatedAt: active.updatedAt,
         cwd: active.cwd,
-        model: active.modelId,
+        model: this.readNextMessageModel(id)?.modelId ?? active.modelId,
         isRunning: active.isRunning ?? false,
         ...(pendingApprovalCount > 0 ? { pendingApprovalCount } : {}),
         ...(isFork
@@ -6558,12 +6841,23 @@ export class AgentSessionService {
     return this.resolvePermissionMode(sessionId, ownerId ?? this.ownerOfSession(sessionId))
   }
 
-  public async setModel(
+  public setModel(
     sessionId: string,
     modelId: string,
     providerId?: string,
     ownerId?: string
-  ): Promise<{ appliedTiming: 'immediate' | 'next_turn' | 'resumed_retry' }> {
+  ): Promise<{ appliedTiming: 'immediate' | 'next_message' }> {
+    return this.withModelMutation(sessionId, () =>
+      this.setModelLocked(sessionId, modelId, providerId, ownerId)
+    )
+  }
+
+  private async setModelLocked(
+    sessionId: string,
+    modelId: string,
+    providerId?: string,
+    ownerId?: string
+  ): Promise<{ appliedTiming: 'immediate' | 'next_message' }> {
     if (!this.modelRuntime) {
       await this.init()
     }
@@ -6587,41 +6881,55 @@ export class AgentSessionService {
       throw new Error(`模型 ${modelObj.name || modelId} 当前不可用，请检查该供应商的登录状态或刷新模型目录`)
     }
 
-    let appliedTiming: 'immediate' | 'next_turn' | 'resumed_retry' = 'immediate'
     const active = this.activeSessions.get(sessionId)
     if (active) {
-      const prevModelId = active.modelId
-      const prevProviderId = active.providerId
-      const wasRetrying = active.session.isRetrying
-      const wasRunning = active.isRunning || active.session.isStreaming
+      const current = active.session.model
+      const targetAlreadyActive =
+        Boolean(current) && current.provider === prov && current.id === modelId
+      const runActive = this.isAgentRunActive(active)
+
+      if (runActive && targetAlreadyActive) {
+        // 运行中切回当前模型只取消待切换选择，不能再次触碰底层 session.model。
+        if (active.nextMessageThinkingLevel) {
+          this.writeConfigPref('thinkingLevel', active.session.thinkingLevel, sessionId, effectiveOwner)
+        }
+        this.clearNextMessageModel(sessionId, active)
+        this.writeConfigPref('providerId', prov, sessionId, effectiveOwner)
+        this.writeConfigPref('modelId', modelId, sessionId, effectiveOwner)
+        this.pushRecentModel(prov, modelId)
+        this.sendRuntimeChanged('model')
+        return { appliedTiming: 'immediate' }
+      }
+      if (runActive) {
+        // 连续运行内不改底层 session.model；工具续请求、重试与压缩继续使用当前模型。
+        if (active.nextMessageThinkingLevel) {
+          this.writeConfigPref('thinkingLevel', active.session.thinkingLevel, sessionId, effectiveOwner)
+        }
+        this.clearNextMessageModel(sessionId, active)
+        this.writeNextMessageModel(sessionId, active, { providerId: prov, modelId })
+        this.writeConfigPref('providerId', prov, sessionId, effectiveOwner)
+        this.writeConfigPref('modelId', modelId, sessionId, effectiveOwner)
+        this.pushRecentModel(prov, modelId)
+        this.sendRuntimeChanged('model')
+        return { appliedTiming: 'next_message' }
+      }
 
       await active.session.setModel(modelObj, { persist: true })
       active.modelId = modelId
       active.providerId = prov
+      this.writeConfigPref('thinkingLevel', active.session.thinkingLevel, sessionId, effectiveOwner)
+      this.clearNextMessageModel(sessionId, active)
       this.writeConfigPref('providerId', prov, sessionId, effectiveOwner)
       this.writeConfigPref('modelId', modelId, sessionId, effectiveOwner)
       this.pushRecentModel(prov, modelId)
-
-      if (wasRetrying) {
-        // 退避期切模型：立即中止旧模型的重试等待，改用新模型接力续跑。
-        active.session.abortRetry()
-        await this.abort(sessionId)
-        if (active.interruptCheckpoint) {
-          active.interruptCheckpoint.modelId = prevModelId
-          active.interruptCheckpoint.providerId = prevProviderId
-        }
-        await this.continueSession(sessionId)
-        appliedTiming = 'resumed_retry'
-      } else if (wasRunning) {
-        appliedTiming = 'next_turn'
-      }
     } else {
+      if (sessionId) this.clearNextMessageModel(sessionId)
       this.writeConfigPref('providerId', prov, sessionId, effectiveOwner)
       this.writeConfigPref('modelId', modelId, sessionId, effectiveOwner)
       this.pushRecentModel(prov, modelId)
     }
     this.sendRuntimeChanged('model')
-    return { appliedTiming }
+    return { appliedTiming: 'immediate' }
   }
 
   public getRuntimeSnapshot(sessionId?: string, ownerId?: string): AgentRuntimeSnapshot {
@@ -6636,6 +6944,23 @@ export class AgentSessionService {
       recent: this.getRecentModels(),
       context: status?.context ?? null,
       stats: status?.stats ?? null
+    }
+  }
+
+  /**
+   * 目录刷新专用的被动快照：只投影供应商目录与偏好，不解析活动模型。
+   * 自动刷新可能被窗口聚焦、选择器打开高频触发，不能借这些读取顺带
+   * 改写模型偏好或入队“模型失效回退”提示。
+   */
+  private getCatalogSnapshot(): AgentRuntimeSnapshot {
+    return {
+      providers: this.buildProviders(),
+      active: EMPTY_ACTIVE_MODEL,
+      modelFallback: null,
+      favorites: this.getFavoriteModels(),
+      recent: this.getRecentModels(),
+      context: null,
+      stats: null
     }
   }
 
@@ -6792,6 +7117,7 @@ export class AgentSessionService {
     active.compactionPromptsDraining = true
     void (async () => {
       let completedNormally = false
+      let deferredForPendingModel = false
       try {
         let first = true
         while (active.pendingCompactionPrompts && active.pendingCompactionPrompts.length > 0) {
@@ -6799,6 +7125,11 @@ export class AgentSessionService {
           // 压缩失败重试链可能紧接启动新一轮压缩：此时 prompt() 会把消息重新入队，
           // 必须退出等下一次 compaction_end，否则在同一线程内自旋。
           if (active.session.isCompacting) return
+          if (this.readNextMessageModel(sessionId) && this.isAgentRunActive(active)) {
+            // 待切换模型不能在旧 run 的 followUp 里被消费；等 agent_settled 后从空闲态重放。
+            deferredForPendingModel = true
+            break
+          }
           // 窥视而非移位：投递失败时条目留在队首不丢失，但也不再自动重试
           // （持久性失败会造成热循环），仅等下一次 compaction_end 再触发；
           // 直发路径不重泵—— normalizeSkillCommands/resume 持久失败时直发同样失败，
@@ -6836,6 +7167,7 @@ export class AgentSessionService {
         // 仅在正常跑完（队空或中途压缩重启）时收尾；异常路径不自动重试，避免热循环。
         if (
           completedNormally &&
+          !deferredForPendingModel &&
           !active.session.isCompacting &&
           active.pendingCompactionPrompts &&
           active.pendingCompactionPrompts.length > 0
@@ -7344,6 +7676,24 @@ export class AgentSessionService {
     return levels[0] ?? 'off'
   }
 
+  private clampThinkingLevelForModel(
+    level: AgentThinkingLevel,
+    levels: AgentThinkingLevel[]
+  ): AgentThinkingLevel {
+    if (levels.length === 0 || levels.includes(level)) return level
+    const order: AgentThinkingLevel[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+    const index = order.indexOf(level)
+    if (index >= 0) {
+      for (let candidate = index + 1; candidate < order.length; candidate++) {
+        if (levels.includes(order[candidate])) return order[candidate]
+      }
+      for (let candidate = index - 1; candidate >= 0; candidate--) {
+        if (levels.includes(order[candidate])) return order[candidate]
+      }
+    }
+    return levels[0]
+  }
+
   private lastModelApprovalFailure: { at: number; reason: string } | null = null
 
   private recordModelApprovalFailure(reason: string): void {
@@ -7699,12 +8049,32 @@ export class AgentSessionService {
     return { ok: true, verdict: verdict.verdict, reason: verdict.reason, elapsedMs }
   }
 
-  public async setThinkingLevel(
+  public setThinkingLevel(
+    sessionId: string,
+    level: AgentThinkingLevel,
+    ownerId?: string
+  ): Promise<AgentActiveModel> {
+    return this.withModelMutation(sessionId, () => this.setThinkingLevelLocked(sessionId, level, ownerId))
+  }
+
+  private async setThinkingLevelLocked(
     sessionId: string,
     level: AgentThinkingLevel,
     ownerId?: string
   ): Promise<AgentActiveModel> {
     const effectiveOwner = ownerId ?? this.ownerOfSession(sessionId)
+    const active = this.activeSessions.get(sessionId)
+    const pendingTarget = active ? this.readNextMessageModel(sessionId) : null
+    const pendingTargetHit = pendingTarget
+      ? this.pickAvailableModel(pendingTarget.providerId, pendingTarget.modelId, this.getAvailableModelKeys())
+      : null
+    if (active && pendingTargetHit) {
+      // 待生效模型已接管下一次请求的配置，思考强度也只能随它保存，不能改写旧 session。
+      const normalized = this.clampThinkingLevelForModel(level, this.levelsForModel(pendingTargetHit.model))
+      this.writeNextMessageThinkingLevel(sessionId, active, normalized)
+      this.writeConfigPref('thinkingLevel', normalized, sessionId, effectiveOwner)
+      return this.getActiveModelInfo(sessionId, effectiveOwner)
+    }
     await this.ensureActiveSessionModel(sessionId)
     const session = this.resolveSession(sessionId)
     if (!session) {
@@ -7755,18 +8125,92 @@ export class AgentSessionService {
     return this.getRuntimeSnapshot()
   }
 
-  public async refreshProviderModels(providerId: string): Promise<AgentRuntimeSnapshot> {
+  public async refreshProviderModels(
+    providerId: string,
+    options: { mode?: 'force' | 'stale'; syncRemoteCatalog?: boolean } = {}
+  ): Promise<AgentRuntimeSnapshot> {
     const runtime = this.modelRuntime
     if (!runtime) throw new Error('Agent 运行时尚未初始化')
+    let state = this.getProviderCatalogRefreshState(providerId)
+    if (state.inFlight) {
+      if (options.mode === 'stale') return state.inFlight
+      // 强制刷新不能被后台刷新降级：等在途请求收敛后重新读取状态再完整执行一次。
+      await state.inFlight.catch(() => undefined)
+      state = this.getProviderCatalogRefreshState(providerId)
+      if (state.inFlight) return state.inFlight
+    }
+
+    if (options.mode === 'stale') {
+      // 自动刷新只覆盖网关目录（Magpie 与自定义网关）：它们是纯 /v1/models 拉取，
+      // 不触发凭据续期。内置供应商与 WorkBuddy 的目录刷新会续期 OAuth 并同步远端
+      // 元数据，只在用户明确刷新时执行。
+      if (!this.isGatewayCatalogProvider(providerId)) return this.getCatalogSnapshot()
+      const now = Date.now()
+      if (state.nextRetryAt > now) return this.getCatalogSnapshot()
+      if (
+        state.lastSuccessAt > 0 &&
+        now - state.lastSuccessAt < this.providerCatalogMaxAgeMs(providerId)
+      ) {
+        return this.getCatalogSnapshot()
+      }
+    }
+
+    const task = this.performProviderModelsRefresh(
+      providerId,
+      runtime,
+      options.mode !== 'stale',
+      options.syncRemoteCatalog ?? options.mode !== 'stale',
+      options.mode === 'stale'
+    )
+      .then((snapshot) => {
+        this.recordProviderCatalogSuccess(providerId)
+        return snapshot
+      })
+      .catch((err: unknown) => {
+        this.recordProviderCatalogFailure(providerId)
+        throw err
+      })
+    state.inFlight = task
+    const clearInFlight = (): void => {
+      const current = this.providerCatalogRefreshStates.get(providerId)
+      if (current?.inFlight === task) current.inFlight = undefined
+    }
+    void task.then(clearInFlight, clearInFlight)
+    return task
+  }
+
+  private isGatewayCatalogProvider(providerId: string): boolean {
+    return (
+      providerId === MAGPIE_PROVIDER.providerId ||
+      this.listCustomGateways().some((item) => item.providerId === providerId)
+    )
+  }
+
+  private async performProviderModelsRefresh(
+    providerId: string,
+    runtime: ModelRuntimeType,
+    pruneMissingPreferences: boolean,
+    syncRemoteCatalog: boolean,
+    deferActiveSessions: boolean
+  ): Promise<AgentRuntimeSnapshot> {
     if (providerId === MAGPIE_PROVIDER.providerId) {
       const gateway = this.createMagpieGateway()
       const models = await gateway.fetchModels()
-      await this.applyGatewayCatalog(gateway, models, true)
-      return this.getRuntimeSnapshot()
+      if (models.length === 0) {
+        throw new Error('刷新 magpie 模型失败：未获取到任何模型')
+      }
+      await this.applyGatewayCatalog(
+        gateway,
+        models,
+        syncRemoteCatalog,
+        pruneMissingPreferences,
+        deferActiveSessions
+      )
+      return this.getCatalogSnapshot()
     }
     if (workBuddySite(providerId)) {
-      await this.refreshWorkBuddyCatalog(providerId, true)
-      return this.getRuntimeSnapshot()
+      await this.refreshWorkBuddyCatalog(providerId, true, pruneMissingPreferences, deferActiveSessions)
+      return this.getCatalogSnapshot()
     }
     // User-defined gateways go through the same catalog flow as the built-in
     // magpie provider so /models results get enriched and persisted.
@@ -7777,16 +8221,33 @@ export class AgentSessionService {
       if (models.length === 0) {
         throw new Error(`刷新 ${providerId} 模型失败：未获取到任何模型`)
       }
-      await this.applyGatewayCatalog(gateway, models, true)
-      return this.getRuntimeSnapshot()
+      await this.applyGatewayCatalog(
+        gateway,
+        models,
+        syncRemoteCatalog,
+        pruneMissingPreferences,
+        deferActiveSessions
+      )
+      return this.getCatalogSnapshot()
     }
+    const beforeSignature = catalogSignature(runtime.getModels(providerId))
     const result = await runtime.refresh({ allowNetwork: true, force: true, providers: [providerId] })
     const error = result.errors.get(providerId)
     if (error) throw new Error(`刷新 ${providerId} 模型失败：${safeError(error)}`)
-    // 内置供应商手动刷新成功后，目录同样视为权威，修剪已消失模型的收藏/最近。
-    this.pruneCatalogedKeys(providerId, new Set(runtime.getModels(providerId).map((m) => m.id)))
-    this.sendRuntimeChanged('refresh')
-    return this.getRuntimeSnapshot()
+    const afterModels = runtime.getModels(providerId)
+    const pruned =
+      pruneMissingPreferences &&
+      // 内置供应商强制刷新成功后，目录同样视为权威。
+      // 空目录不作为权威：未配置或被上游静默跳过的供应商不能据此清空用户偏好。
+      afterModels.length > 0 &&
+      this.pruneCatalogedKeys(providerId, new Set(afterModels.map((m) => m.id)))
+    if (catalogSignature(afterModels) !== beforeSignature) {
+      this.refreshActiveSessionModels(providerId, deferActiveSessions)
+      this.sendRuntimeChanged('refresh')
+    } else if (pruned) {
+      this.sendRuntimeChanged('refresh')
+    }
+    return this.getCatalogSnapshot()
   }
 
   public async getProviderQuotas(
@@ -7895,6 +8356,7 @@ export class AgentSessionService {
     if (trimmed && !/^https?:\/\//i.test(trimmed)) {
       throw new Error('baseUrl 需要以 http:// 或 https:// 开头')
     }
+    this.providerCatalogRefreshStates.delete(providerId)
 
     if (isCustom) {
       const list = customList.map((item) =>
@@ -8024,7 +8486,18 @@ export class AgentSessionService {
     // 显式传入，否则面板级偏好像写进黑洞——写入与读取解析不对称。
     const resolvedOwner = ownerId ?? this.ownerOfSession(sessionId)
     const session = this.resolveSession(sessionId)
-    const resolved = this.resolveActiveModelSelection(sessionId, resolvedOwner, persistFallback)
+    const nextMessage = this.readNextMessageModel(sessionId)
+    const nextMessageHit = nextMessage
+      ? this.pickAvailableModel(nextMessage.providerId, nextMessage.modelId, this.getAvailableModelKeys())
+      : null
+    const resolved = nextMessageHit
+      ? {
+          providerId: nextMessageHit.providerId,
+          modelId: nextMessageHit.modelId,
+          modelName: nextMessageHit.name,
+          model: nextMessageHit.model
+        }
+      : this.resolveActiveModelSelection(sessionId, resolvedOwner, persistFallback)
     const { providerId, modelId, model } = resolved
     const modelName = resolved.modelName || modelId
 
@@ -8046,7 +8519,7 @@ export class AgentSessionService {
     if (!availableThinkingLevels.length) {
       availableThinkingLevels = this.levelsForModel(model)
       supportsThinking = availableThinkingLevels.length > 1 || Boolean(model?.reasoning)
-      thinkingLevel = availableThinkingLevels.includes(thinkingLevel) ? thinkingLevel : availableThinkingLevels[0]
+      thinkingLevel = this.clampThinkingLevelForModel(thinkingLevel, availableThinkingLevels)
     }
 
     return {
@@ -8238,7 +8711,7 @@ export class AgentSessionService {
     else set.delete(providerId)
     this.store.set(DISABLED_PROVIDERS_STORE_KEY, [...set])
     // 停用只是视图开关，不触碰收藏/最近数据：它们是用户意图，重新启用后应原样恢复。
-    // 模型确实消失的清理由目录刷新成功后的 pruneCatalogedKeys 负责；
+    // 模型确实消失的清理由强制目录刷新成功后的 pruneCatalogedKeys 负责；
     // 当前活动模型若因此不可用，由统一的 resolveActiveModelSelection 在快照/发送路径按作用域回退。
     this.sendRuntimeChanged('refresh')
     return this.getRuntimeSnapshot()
@@ -8265,18 +8738,20 @@ export class AgentSessionService {
    * 仅在拿到真实成功目录的前提下调用——启动加载本地缓存、刷新失败、
    * 空目录兜底都不允许触发，避免把"暂时拿不到"误判成"模型已消失"。
    */
-  private pruneCatalogedKeys(providerId: string, validModelIds: Set<string>): void {
+  private pruneCatalogedKeys(providerId: string, validModelIds: Set<string>): boolean {
     const prefix = `${providerId}:`
     const keep = (key: string): boolean =>
       !key.startsWith(prefix) || validModelIds.has(key.slice(prefix.length))
+    const storedFavorites = this.getFavoriteModelKeys()
+    const storedRecents = this.getRecentModelKeys()
     const favorites = [...this.getFavoriteModelKeys()].filter(keep)
-    if (favorites.length !== this.getFavoriteModelKeys().size) {
+    const recents = storedRecents.filter(keep)
+    const changed = favorites.length !== storedFavorites.size || recents.length !== storedRecents.length
+    if (changed) {
       this.store.set(FAVORITE_MODELS_STORE_KEY, favorites)
-    }
-    const recents = this.getRecentModelKeys().filter(keep)
-    if (recents.length !== this.getRecentModelKeys().length) {
       this.store.set(RECENT_MODELS_STORE_KEY, recents)
     }
+    return changed
   }
 
   public removeRecentModels(items: AgentFavoriteModel[]): AgentRuntimeSnapshot {

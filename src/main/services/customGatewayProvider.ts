@@ -202,6 +202,7 @@ export class CustomGatewayProvider {
   readonly seedModels: ProviderModelConfig[]
   private readonly timeoutMs: number
   private readonly enrichModel: GatewayProviderOptions['enrichModel']
+  readonly configVersion: string
 
   constructor(options: GatewayProviderOptions) {
     this.providerId = options.providerId
@@ -217,6 +218,16 @@ export class CustomGatewayProvider {
     this.seedModels = options.seedModels ?? []
     this.timeoutMs = options.fetchTimeoutMs ?? DEFAULT_TIMEOUT_MS
     this.enrichModel = options.enrichModel
+    // 目录抓取跨 await 后仍要判断配置是否被改过：凭据、名称、协议、端点任意一项
+    // 变化都必须让在途结果作废，否则旧配置拉回的目录会覆盖新注册。
+    this.configVersion = JSON.stringify([
+      this.providerId,
+      this.name,
+      this.baseUrl,
+      this.messagesBaseUrl,
+      this.api,
+      this.apiKey
+    ])
   }
 
   get registrationBaseUrl(): string {

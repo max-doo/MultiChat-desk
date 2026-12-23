@@ -1361,7 +1361,7 @@ const api = {
     ipcRenderer.invoke('agent:set-permission-mode', { sessionId, mode, ownerId }),
   agentGetPermissionMode: (sessionId?: string, ownerId?: string): Promise<{ success: boolean; data?: 'auto' | 'bypass' | 'readonly'; error?: string }> =>
     ipcRenderer.invoke('agent:get-permission-mode', sessionId || ownerId ? { sessionId, ownerId } : {}),
-  agentSetModel: (sessionId: string, model: string, provider?: string, ownerId?: string): Promise<{ success: boolean; data?: { appliedTiming: 'immediate' | 'next_turn' | 'resumed_retry' }; error?: string }> =>
+  agentSetModel: (sessionId: string, model: string, provider?: string, ownerId?: string): Promise<{ success: boolean; data?: { appliedTiming: 'immediate' | 'next_message' }; error?: string }> =>
     ipcRenderer.invoke('agent:set-model', { sessionId, model, provider, ownerId }),
   agentListProviders: (): Promise<{ success: boolean; data?: Array<{ providerId: string; displayName: string; configured: boolean; authStatus?: { ok: boolean; error?: string }; models: string[] }>; error?: string }> =>
     ipcRenderer.invoke('agent:list-providers'),
@@ -1477,8 +1477,11 @@ const api = {
     ipcRenderer.invoke('agent:list-auth-operations'),
   agentLogoutProvider: (providerId: string): Promise<{ success: boolean; data?: AgentRuntimeSnapshot; error?: string }> =>
     ipcRenderer.invoke('agent:logout-provider', { providerId }),
-  agentRefreshProviderModels: (providerId: string): Promise<{ success: boolean; data?: AgentRuntimeSnapshot; error?: string }> =>
-    ipcRenderer.invoke('agent:refresh-provider-models', { providerId }),
+  agentRefreshProviderModels: (
+    providerId: string,
+    options?: { mode?: 'force' | 'stale' }
+  ): Promise<{ success: boolean; data?: AgentRuntimeSnapshot; error?: string }> =>
+    ipcRenderer.invoke('agent:refresh-provider-models', { providerId, mode: options?.mode }),
   agentSetProviderBaseUrl: (providerId: string, baseUrl: string | null): Promise<{ success: boolean; data?: AgentRuntimeSnapshot; error?: string }> =>
     ipcRenderer.invoke('agent:set-provider-base-url', { providerId, baseUrl }),
   agentListCustomGateways: (): Promise<{ success: boolean; data?: Array<Omit<AgentCustomGatewaySpec, 'apiKey'>>; error?: string }> =>

@@ -498,6 +498,7 @@ export interface AgentSessionState {
   cancelProviderAuth: (operationId: string) => Promise<boolean>
   logoutProvider: (providerId: string) => Promise<boolean>
   refreshProviderModels: (providerId: string) => Promise<boolean>
+  ensureProviderModelsFresh: (providerId: string) => Promise<boolean>
   setProviderBaseUrl: (providerId: string, baseUrl: string | null) => Promise<boolean>
   setProviderDisabled: (providerId: string, disabled: boolean) => Promise<boolean>
   setModelFavorite: (providerId: string, modelId: string, favored: boolean) => Promise<boolean>
@@ -1906,17 +1907,15 @@ function createAgentSessionStore(
         const modelLabel = foundModel?.name || model
 
         let noticeText: string | null = null
-        if (appliedTiming === 'next_turn') {
-          noticeText = `已切换至 ${modelLabel}，将在下一步生效`
-        } else if (appliedTiming === 'resumed_retry') {
-          noticeText = `已切换至 ${modelLabel}，正在立即重连`
+        if (appliedTiming === 'next_message') {
+          noticeText = `已切换至 ${modelLabel}，将在下一条消息生效`
         }
         const nextNoticeId = noticeText ? ++modelSwitchNoticeSeq : 0
 
         set({
           activeModel: model,
           activeProvider: targetProvider,
-          ...(noticeText ? { modelSwitchNotice: { text: noticeText, id: nextNoticeId } } : {})
+          modelSwitchNotice: noticeText ? { text: noticeText, id: nextNoticeId } : null
         })
         if (noticeText) {
           setTimeout(() => {
@@ -2144,8 +2143,21 @@ function createAgentSessionStore(
     try {
       const res = await getAgentApi().agentRefreshProviderModels(providerId)
       if (res.success && res.data) {
-        const snapshot = res.data
-        set((s) => ({ snapshot: sanitizeSnapshotForSession(snapshot, s.currentSessionId) }))
+        // 目录刷新返回的是被动快照（active 为空），不能整份覆盖，否则会清掉
+        // 当前会话的 active 模型；只更新目录相关字段，active 由后续快照补齐。
+        const catalog = res.data
+        set((s) =>
+          s.snapshot
+            ? {
+                snapshot: {
+                  ...s.snapshot,
+                  providers: catalog.providers,
+                  favorites: catalog.favorites,
+                  recent: catalog.recent
+                }
+              }
+            : s
+        )
         void get().fetchSnapshot()
         return true
       }
@@ -2153,6 +2165,15 @@ function createAgentSessionStore(
       console.error('[agentSessionStore] refreshProviderModels error:', err)
     }
     return false
+  },
+
+  ensureProviderModelsFresh: async (providerId) => {
+    try {
+      const res = await getAgentApi().agentRefreshProviderModels(providerId, { mode: 'stale' })
+      return Boolean(res.success)
+    } catch {
+      return false
+    }
   },
 
   setProviderBaseUrl: async (providerId, baseUrl) => {

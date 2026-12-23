@@ -932,15 +932,20 @@ ipcMain.handle('agent:logout-provider', async (_event, payload: { providerId: st
     }
 })
 
-ipcMain.handle('agent:refresh-provider-models', async (_event, payload: { providerId: string }) => {
-    try {
-        const data = await agentSessionService.refreshProviderModels(payload.providerId)
-        return { success: true, data }
-    } catch (err: unknown) {
-        const error = err instanceof Error ? err.message : String(err)
-        return { success: false, error }
+ipcMain.handle(
+    'agent:refresh-provider-models',
+    async (_event, payload: { providerId: string; mode?: 'force' | 'stale' }) => {
+        try {
+            const data = await agentSessionService.refreshProviderModels(payload.providerId, {
+                mode: payload.mode
+            })
+            return { success: true, data }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
     }
-})
+)
 
 ipcMain.handle('agent:set-provider-base-url', async (_event, payload: { providerId: string; baseUrl: string | null }) => {
     try {

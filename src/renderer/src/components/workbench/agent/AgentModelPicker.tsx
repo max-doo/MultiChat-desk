@@ -191,6 +191,7 @@ export function AgentModelPicker({
   const removeRecentModels = useAgentSessionStore((s) => s.removeRecentModels)
   const fetchSnapshot = useAgentSessionStore((s) => s.fetchSnapshot)
   const fetchProviderQuotas = useAgentSessionStore((s) => s.fetchProviderQuotas)
+  const ensureProviderModelsFresh = useAgentSessionStore((s) => s.ensureProviderModelsFresh)
   const openAgentSettings = useAgentSessionStore((s) => s.openAgentSettings)
 
   const [query, setQuery] = useState(initialQuery)
@@ -213,15 +214,29 @@ export function AgentModelPicker({
 
   useEffect(() => {
     inputRef.current?.focus({ preventScroll: true })
-    const currentSnapshot = storeApi.getState().snapshot
-    if (!currentSnapshot || currentSnapshot.providers.length === 0) {
-      void fetchSnapshot()
+    let cancelled = false
+    const refreshCatalogs = async (): Promise<void> => {
+      let currentSnapshot = storeApi.getState().snapshot
+      if (!currentSnapshot || currentSnapshot.providers.length === 0) {
+        await fetchSnapshot()
+        currentSnapshot = storeApi.getState().snapshot
+      }
+      if (cancelled || !currentSnapshot) return
+      for (const provider of currentSnapshot.providers) {
+        if (provider.configured && !provider.disabled) {
+          void ensureProviderModelsFresh(provider.id)
+        }
+      }
     }
+    void refreshCatalogs()
     const timer = window.setTimeout(() => {
       void fetchProviderQuotas(false)
     }, 200)
-    return () => window.clearTimeout(timer)
-  }, [storeApi, fetchSnapshot, fetchProviderQuotas])
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [storeApi, fetchSnapshot, fetchProviderQuotas, ensureProviderModelsFresh])
 
   const active = sessionStatus?.active ?? snapshot?.active
   const thinkingLevel: AgentThinkingLevel = active?.thinkingLevel ?? 'off'

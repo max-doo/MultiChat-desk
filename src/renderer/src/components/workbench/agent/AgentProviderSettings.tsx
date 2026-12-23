@@ -77,6 +77,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
   const cancelProviderAuth = useAgentSessionStore((s) => s.cancelProviderAuth)
   const logoutProvider = useAgentSessionStore((s) => s.logoutProvider)
   const refreshProviderModels = useAgentSessionStore((s) => s.refreshProviderModels)
+  const ensureProviderModelsFresh = useAgentSessionStore((s) => s.ensureProviderModelsFresh)
   const setProviderBaseUrl = useAgentSessionStore((s) => s.setProviderBaseUrl)
   const setProviderDisabled = useAgentSessionStore((s) => s.setProviderDisabled)
   const setModelFavorite = useAgentSessionStore((s) => s.setModelFavorite)
@@ -140,6 +141,18 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
 
   const providers = snapshot?.providers ?? []
   const existingIds = useMemo(() => new Set(providers.map((p) => p.id)), [providers])
+  const refreshableProviderKey = providers
+    .filter((provider) => provider.configured && !provider.disabled)
+    .map((provider) => provider.id)
+    .sort()
+    .join('\n')
+
+  useEffect(() => {
+    if (!refreshableProviderKey) return
+    for (const providerId of refreshableProviderKey.split('\n')) {
+      void ensureProviderModelsFresh(providerId)
+    }
+  }, [refreshableProviderKey, ensureProviderModelsFresh])
 
   useEffect(() => {
     let cancelled = false
@@ -329,14 +342,12 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
       return next
     })
     try {
-      const res = await getAgentApi().agentRefreshProviderModels(provider.id)
-      if (!res.success) {
+      const ok = await refreshProviderModels(provider.id)
+      if (!ok) {
         setProviderErrors((prev) => ({
           ...prev,
-          [provider.id]: res.error || '刷新模型失败'
+          [provider.id]: '刷新模型失败'
         }))
-      } else {
-        await refreshProviderModels(provider.id)
       }
       if (provider.configured && provider.id !== 'magpie') {
         void handleRefreshQuota(provider.id)

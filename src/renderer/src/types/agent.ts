@@ -348,7 +348,7 @@ export interface AgentIpcApi {
     ownerId?: string
   ) => Promise<{
     success: boolean
-    data?: { appliedTiming: 'immediate' | 'next_turn' | 'resumed_retry' }
+    data?: { appliedTiming: 'immediate' | 'next_message' }
     error?: string
   }>
   agentListProviders: () => Promise<{
@@ -499,7 +499,8 @@ export interface AgentIpcApi {
     providerId: string
   ) => Promise<{ success: boolean; data?: AgentRuntimeSnapshot; error?: string }>
   agentRefreshProviderModels: (
-    providerId: string
+    providerId: string,
+    options?: { mode?: 'force' | 'stale' }
   ) => Promise<{ success: boolean; data?: AgentRuntimeSnapshot; error?: string }>
   agentListCustomGateways?: () => Promise<{
     success: boolean

@@ -94,6 +94,7 @@ export function AgentComposer(): JSX.Element {
   const clearModelSwitchNotice = useAgentSessionStore((s) => s.clearModelSwitchNotice)
   const modelPickerOpenRequest = useAgentSessionStore((s) => s.modelPickerOpenRequest)
   const requestOpenModelPicker = useAgentSessionStore((s) => s.requestOpenModelPicker)
+  const ensureProviderModelsFresh = useAgentSessionStore((s) => s.ensureProviderModelsFresh)
   const workspaceLease = useAgentSessionStore((s) =>
     s.currentSessionId ? s.workspaceLeases[s.currentSessionId] ?? null : null
   )
@@ -155,6 +156,16 @@ export function AgentComposer(): JSX.Element {
       openModelPicker()
     }
   }, [modelPickerOpenRequest, openModelPicker])
+
+  useEffect(() => {
+    const handleFocus = (): void => {
+      const magpie = snapshotProviders?.find((provider) => provider.id === 'magpie')
+      if (!magpie || magpie.disabled || !magpie.configured) return
+      void ensureProviderModelsFresh('magpie')
+    }
+    window.addEventListener('focus', handleFocus)
+    return () => window.removeEventListener('focus', handleFocus)
+  }, [ensureProviderModelsFresh, snapshotProviders])
 
   const composerLightboxItems = useMemo<LightboxImageItem[]>(
     () =>

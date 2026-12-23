@@ -554,7 +554,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
             type="button"
             onClick={requestOpenModelPicker}
             className="shrink-0 rounded-md border border-warning/40 bg-surface-panel px-2 py-0.5 text-caption font-medium text-warning transition-colors hover:bg-surface-hover"
-            title="切换到其他可用模型并立即重连"
+            title="切换下一条用户消息使用的模型"
           >
             切换模型
           </button>
