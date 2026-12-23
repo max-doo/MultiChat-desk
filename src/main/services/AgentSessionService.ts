@@ -6,6 +6,7 @@ import { homedir } from 'os'
 import { BrowserWindow, Notification, shell, type WebContents } from 'electron'
 import type Store from 'electron-store'
 import { showAndFocusWindow } from '../webviewManager'
+import { AgentNotificationManager } from './agent/AgentNotificationManager'
 import type {
   createAgentSession as createAgentSessionFn,
   createMcpExtension as createMcpExtensionFn,
@@ -373,9 +374,6 @@ const SESSION_NAMING_STORE_KEY = 'agent_session_naming'
 /** 模型审批配置（modelOverride），选择了模型即启用，与命名配置同构。 */
 const MODEL_APPROVAL_STORE_KEY = 'agent_model_approval'
 
-/** 完成系统通知开关（默认开启）。 */
-const NOTIFY_CONFIG_STORE_KEY = 'agent_notify_config'
-
 /** 命名调用超时：与压缩扩展的模型摘要超时一致。 */
 const SESSION_TITLE_TIMEOUT_MS = 30_000
 
@@ -594,6 +592,7 @@ export class AgentSessionService {
   private agentDir: string
   private skillDirCandidates: string[]
   private permissionEngine: PermissionEngine
+  private notificationManager: AgentNotificationManager
   private authController: ProviderAuthController
   private catalogEnricher: ModelCatalogEnricher
   private quotaService: ProviderQuotaService
@@ -1377,6 +1376,21 @@ export class AgentSessionService {
       join(homedir(), '.claude', 'skills'),
       join(homedir(), '.pi', 'agent', 'skills')
     ]
+
+    this.notificationManager = new AgentNotificationManager({
+      store,
+      getWebContents,
+      focusWindow: (win) => showAndFocusWindow(win),
+      getActiveSessionTitle: (sessionId) => this.activeSessions.get(sessionId)?.title,
+      resolveLiveSessionTitle: (sessionId) => {
+        const active = this.activeSessions.get(sessionId)
+        return active ? this.resolveLiveSessionTitle(sessionId, active) : '新会话'
+      },
+      extractTextParts: (content) => this.extractTextParts(content),
+      isNotificationSupported: () => Notification.isSupported(),
+      createNotification: (options) => new Notification(options),
+      windowFromWebContents: (wc) => BrowserWindow.fromWebContents(wc)
+    })
 
     this.permissionEngine = new PermissionEngine(
       store,
@@ -5048,139 +5062,40 @@ export class AgentSessionService {
   }
 
   // ==========================================================================
-  // 完成系统通知
+  // 完成系统通知与未读标记（已委派至 AgentNotificationManager）
   // ==========================================================================
 
   public getNotifyConfig(): { enabled: boolean } {
-    const stored = this.store.get(NOTIFY_CONFIG_STORE_KEY) as { enabled?: boolean } | undefined
-    return { enabled: stored?.enabled !== false }
+    return this.notificationManager.getNotifyConfig()
   }
 
   public setNotifyEnabled(enabled: boolean): { enabled: boolean } {
-    this.store.set(NOTIFY_CONFIG_STORE_KEY, { enabled })
-    return { enabled }
+    return this.notificationManager.setNotifyEnabled(enabled)
   }
-
-  // ==========================================================================
-  // 未读会话标记：后台完成但尚未查看的会话（内存态，重启清零；系统通知承担
-  // 跨重启的可达性）。窗口失焦 settle 必标记；前台 settle 保守标记、由渲染层
-  // 在确认用户正看着该会话后回报清除——主进程无法判断用户视线。
-  // ==========================================================================
-
-  private readonly unreadSessionIds = new Set<string>()
-
-  /** 存活中的系统通知引用集：防止 GC 提前回收导致 toast 点击回调丢失。 */
-  private readonly liveNotifications = new Set<Notification>()
 
   public listUnreadSessionIds(): string[] {
-    return [...this.unreadSessionIds]
-  }
-
-  private emitUnreadChanged(): void {
-    const wc = this.getWebContents()
-    if (wc && !wc.isDestroyed()) {
-      wc.send('agent:unread-changed', { ids: this.listUnreadSessionIds() })
-    }
+    return this.notificationManager.listUnreadSessionIds()
   }
 
   public markUnread(sessionId: string): void {
-    if (this.unreadSessionIds.has(sessionId)) return
-    this.unreadSessionIds.add(sessionId)
-    this.emitUnreadChanged()
+    this.notificationManager.markUnread(sessionId)
   }
 
   /** 渲染层确认会话进入视野（点开/恢复/已展示且 settle 到达）后回报清除。 */
   public clearUnread(sessionId: string): void {
-    if (!this.unreadSessionIds.delete(sessionId)) return
-    this.emitUnreadChanged()
+    this.notificationManager.clearUnread(sessionId)
   }
 
-  /** 通知正文片段上限：Windows Toast 正文过长的部分会被系统截断，提前按行收敛。 */
-  private static readonly NOTIFY_SNIPPET_MAX = 120
-
-  private notifySnippet(text: string): string {
-    const collapsed = text.replace(/\s+/g, ' ').trim()
-    return collapsed.length > AgentSessionService.NOTIFY_SNIPPET_MAX
-      ? `${collapsed.slice(0, AgentSessionService.NOTIFY_SNIPPET_MAX)}…`
-      : collapsed
-  }
-
-  private showSystemNotification(title: string, body: string, sessionId?: string): void {
-    if (!this.getNotifyConfig().enabled) return
-    if (!Notification.isSupported()) return
-    const wc = this.getWebContents()
-    const win = wc ? BrowserWindow.fromWebContents(wc) : null
-    // 窗口在前台时用户正看着应用，系统通知是噪音；后台挂起/最小化才是需要提醒的场景。
-    if (win && !win.isDestroyed() && win.isVisible() && win.isFocused()) return
-    const notification = new Notification({ title, body, silent: false })
-    // 持有引用直到关闭：通知对象若被 GC，Windows Toast 的 click 回调可能不触发。
-    this.liveNotifications.add(notification)
-    notification.on('close', () => {
-      this.liveNotifications.delete(notification)
-    })
-    notification.on('click', () => {
-      // 点击时重新解析主窗口：toast 可能在通知中心滞留较久，
-      // 创建时捕获的窗口引用届时未必还是当前实例。
-      const liveWc = this.getWebContents()
-      const target = liveWc ? BrowserWindow.fromWebContents(liveWc) : null
-      if (!target) return
-      // Windows 后台/隐藏窗口裸 focus 会被 SetForegroundWindow 限制拦截，
-      // 走项目统一的强制聚焦路径（临时置顶后恢复）。
-      showAndFocusWindow(target)
-      // 深链：让渲染层把对应会话直接打开（含跨工作区恢复逻辑），
-      // 点击通知的意图明确是"去看这条会话"。
-      if (sessionId && !target.webContents.isDestroyed()) {
-        target.webContents.send('agent:open-session', { sessionId })
-      }
-    })
-    notification.show()
-  }
-
-  /**
-   * run 干净收尾（agent_settled，含自动重试/压缩链全部结束）后的完成/出错提醒。
-   * 用户主动停止（abort/中断式 steer 的内部 abort 同样置 aborted）不算任务完成，
-   * 不打扰用户。出错以本 run 最后一条 error 消息为准——中间失败重试成功会被
-   * 后续 stop 覆盖语义（agent_start 清零）。
-   */
   private maybeNotifyRunSettled(sessionId: string, active: ActiveSessionEntry, aborted: boolean): void {
-    if (aborted) return
-    // 会话删除/淘汰的级联 abort 之外，session 已 dispose 时 messages 不可读，防御性跳过。
-    if (!active.session) return
-    // 未读标记先于通知判定：无论窗口是否在前台、通知开关如何，完成且未被查看
-    // 的会话都需要蓝点；前台且正被查看的场景由渲染层随后回报清除。
-    this.markUnread(sessionId)
-    const title = active.title?.trim() || '新会话'
-    const lastError = active.runLastErrorMessage
-    if (lastError) {
-      this.showSystemNotification('Agent 任务出错', `${title}\n${this.notifySnippet(lastError)}`, sessionId)
-      return
-    }
-    let finalText = ''
-    const messages = active.session.agent.state.messages
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const msg = messages[i] as { role?: string; content?: unknown }
-      if (msg.role !== 'assistant') continue
-      finalText = this.extractTextParts(msg.content).trim()
-      break
-    }
-    const body = finalText ? `${title}\n${this.notifySnippet(finalText)}` : title
-    this.showSystemNotification('Agent 任务完成', body, sessionId)
+    this.notificationManager.maybeNotifyRunSettled(sessionId, active, aborted)
   }
 
-  /** preflight 同步失败（无 run 产生，agent_settled 不会到达）的出错提醒。 */
   private maybeNotifyRunFailed(sessionId: string, errorText: string): void {
-    this.markUnread(sessionId)
-    const active = this.activeSessions.get(sessionId)
-    const title = active?.title?.trim() || '新会话'
-    this.showSystemNotification('Agent 任务出错', `${title}\n${this.notifySnippet(errorText)}`, sessionId)
+    this.notificationManager.maybeNotifyRunFailed(sessionId, errorText)
   }
 
-  /** 窗口失焦时，对需要人工确认的操作发送桌面通知，点击可深链直达目标会话。 */
   private maybeNotifyApprovalRequired(req: ApprovalRequest): void {
-    const active = this.activeSessions.get(req.sessionId)
-    const title = active ? this.resolveLiveSessionTitle(req.sessionId, active) : '新会话'
-    const summary = req.narration?.headline || req.reason || '有操作需要你确认'
-    this.showSystemNotification('Agent 需要你的确认', `${title}\n${this.notifySnippet(summary)}`, req.sessionId)
+    this.notificationManager.maybeNotifyApprovalRequired(req)
   }
 
   /** 中断打捞包装的上限：部分内容只用于让模型知道"被打断前写到哪"，
