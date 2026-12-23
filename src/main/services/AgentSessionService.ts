@@ -1,6 +1,5 @@
-import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile, unlink } from 'fs/promises'
-import { createReadStream, existsSync } from 'fs'
-import { createInterface } from 'readline'
+import { mkdir, readFile, rename, rm, stat, writeFile, unlink } from 'fs/promises'
+import { existsSync } from 'fs'
 import { join, dirname, basename, resolve } from 'path'
 import { homedir } from 'os'
 import { BrowserWindow, Notification, shell, type WebContents } from 'electron'
@@ -10,6 +9,23 @@ import { AgentNotificationManager } from './agent/AgentNotificationManager'
 import { AgentWorkspaceConfigService, type SkillListItem } from './agent/AgentWorkspaceConfigService'
 import { AgentSessionNamingService } from './agent/AgentSessionNamingService'
 import { AgentModelApprovalCoordinator } from './agent/AgentModelApprovalCoordinator'
+import {
+  AgentSessionHistoryService,
+  type HistoryActiveSessionHandle,
+  type HistorySessionManagerLike
+} from './agent/AgentSessionHistoryService'
+import {
+  FORK_ORIGIN_CUSTOM_TYPE,
+  USER_RAW_INPUT_CUSTOM_TYPE,
+  WORKER_ORIGIN_CUSTOM_TYPE,
+  collapseExpandedSkillBlocks,
+  type ForkOriginCustomData,
+  type SessionListItem,
+  type UserRawInputCustomData,
+  type WorkerOriginCustomData
+} from './agent/sessionFormat'
+
+export type { SessionListItem, WorkerOriginCustomData }
 import type {
   createAgentSession as createAgentSessionFn,
   createMcpExtension as createMcpExtensionFn,
@@ -291,23 +307,6 @@ interface QueuedShadowMessage {
   images?: Array<{ data: string; mimeType: string }>
 }
 
-export interface SessionListItem {
-  id: string
-  title: string
-  name?: string
-  createdAt: number
-  updatedAt: number
-  cwd?: string
-  model?: string
-  /** 用户手动置顶到历史列表顶部；与运行时会话 pin 无关。 */
-  pinned?: boolean
-  isRunning?: boolean
-  pendingApprovalCount?: number
-  parentSessionId?: string
-  parentSessionTitle?: string
-  firstBranchMessage?: string
-}
-
 type LocalAgentEvent =
   | {
       type: 'queue_cleared'
@@ -376,51 +375,6 @@ interface PendingModelFallbackNotice {
   fallback: AgentModelFallback
   queuedAt: number
 }
-const SESSION_HEADER_PEEK_BYTES = 8192
-const FORK_ORIGIN_CUSTOM_TYPE = 'multichat:fork_origin'
-const USER_RAW_INPUT_CUSTOM_TYPE = 'multichat:user_raw_input'
-const WORKER_ORIGIN_CUSTOM_TYPE = 'multichat:worker_origin'
-
-const SKILL_BLOCK_HEAD_RE =
-  /^<skill name="([^"\r\n]+)" location="([^"\r\n]+)">\r?\nReferences are relative to [^\r\n]*\r?\n\r?\n/
-
-/**
- * Collapse leading pi-expanded `<skill name="..." location="...">...</skill>`
- * blocks back into `/skill:name` tokens so rewound/resumed user messages never
- * expose raw SKILL.md bodies to the user or composer.
- */
-function collapseExpandedSkillBlocks(text: string): string {
-  if (!text.startsWith('<skill name="')) return text
-  const skillTokens: string[] = []
-  let cursor = 0
-
-  while (cursor < text.length) {
-    const slice = text.slice(cursor)
-    const headMatch = slice.match(SKILL_BLOCK_HEAD_RE)
-    if (!headMatch) break
-
-    const bodyStart = cursor + headMatch[0].length
-    const closePattern = /\r?\n<\/skill>(?=\r?\n\r?\n|$)/g
-    closePattern.lastIndex = bodyStart
-    const closeMatch = closePattern.exec(text)
-    if (!closeMatch) break
-
-    skillTokens.push(`/skill:${headMatch[1]}`)
-    cursor = closeMatch.index + closeMatch[0].length
-
-    const sepMatch = text.slice(cursor).match(/^\r?\n\r?\n/)
-    if (sepMatch) {
-      cursor += sepMatch[0].length
-    } else {
-      break
-    }
-  }
-
-  if (skillTokens.length === 0) return text
-  const rest = text.slice(cursor)
-  const prefix = skillTokens.join(' ')
-  return rest ? `${prefix} ${rest}` : prefix
-}
 
 interface PendingRawUserInput {
   rawInput: string
@@ -436,55 +390,6 @@ interface PendingCompactionPrompt {
   streamingBehavior?: 'steer' | 'followUp'
   images?: Array<{ data: string; mimeType: string }>
   editorContext?: AgentEditorContext
-}
-
-interface UserRawInputCustomData {
-  entryId?: string
-  rawText?: string
-}
-
-interface ForkOriginCustomData {
-  parentSessionId?: string
-  parentSessionTitle?: string
-  forkAfterEntryId?: string
-  forkedAt?: number
-}
-
-/**
- * Worker（子 Agent）会话的身份标记条目，由 SubagentService 装配子会话后
- * 经 sessionManager.appendCustomEntry 写入（复用 fork 的非上下文自定义条目先例）。
- * 不写 pi header.parentSession——该字段是 fork 血统，worker 借用会让
- * HistoryDrawer 的过滤与 fork 展示互伤（见 docs/agent/agent-subagent-dev-plan.md 5.4）。
- */
-export interface WorkerOriginCustomData {
-  workerId?: string
-  parentSessionId?: string
-  workerType?: string
-  description?: string
-}
-
-interface DiskSessionMeta {
-  id: string
-  filePath: string
-  cwd: string
-  name?: string
-  firstMessage: string
-  parentSessionPath?: string
-  forkParentId?: string
-  forkParentTitle?: string
-  /** 该磁盘会话是子 Agent（Worker）的内部会话：命中时从用户会话列表过滤。 */
-  isWorker?: boolean
-  firstBranchMessage?: string
-  messageCount: number
-  createdAt: number
-  updatedAt: number
-  model?: string
-}
-
-interface SessionMetaCacheEntry {
-  size: number
-  mtimeMs: number
-  meta: DiskSessionMeta | null
 }
 
 /**
@@ -553,6 +458,7 @@ export class AgentSessionService {
   private workspaceConfigService: AgentWorkspaceConfigService
   private sessionNamingService: AgentSessionNamingService
   private modelApprovalCoordinator: AgentModelApprovalCoordinator
+  private historyService: AgentSessionHistoryService
   private authController: ProviderAuthController
   private catalogEnricher: ModelCatalogEnricher
   private quotaService: ProviderQuotaService
@@ -569,8 +475,6 @@ export class AgentSessionService {
   private modelMutationChains = new Map<string, Promise<void>>()
   /** 模型失效自动回退的一次性提示：按作用域暂存，由下一次带作用域的快照/状态读取交付给 UI。 */
   private pendingModelFallbackNotices = new Map<string, PendingModelFallbackNotice>()
-  private sessionMetaCache = new Map<string, SessionMetaCacheEntry>()
-  private sessionFilePathCache = new Map<string, string>()
   private pendingMessageUpdates = new Map<
     string,
     {
@@ -1343,6 +1247,19 @@ export class AgentSessionService {
       skillDirCandidates: this.skillDirCandidates,
       getFallbackCwd: () => this.activeSessions.values().next().value?.cwd ?? process.cwd(),
       getBundledSkillsRoot: () => getBundledSkillsRoot()
+    })
+
+    this.historyService = new AgentSessionHistoryService({
+      sessionsDir: this.sessionsDir,
+      getPi: () => this.getPi(),
+      getActiveSession: (sessionId) => this.activeSessions.get(sessionId),
+      listActiveSessions: () => this.activeSessions.entries(),
+      getWorkerSessionsHidden: () => this.workerSessionsHidden,
+      getPendingApprovalCount: (sessionId) => this.permissionEngine.getPendingApprovalCount(sessionId),
+      readHistoryPinnedSessionIds: () => this.readHistoryPinnedSessionIds(),
+      readNextMessageModel: (sessionId) => this.readNextMessageModel(sessionId),
+      extractUserText: (content) => this.extractUserText(content),
+      loadRawUserInputsFromSession: (sessionManager) => this.loadRawUserInputsFromSession(sessionManager)
     })
 
     this.sessionNamingService = new AgentSessionNamingService({
@@ -2551,7 +2468,7 @@ export class AgentSessionService {
     return collapseExpandedSkillBlocks(this.extractRawUserText(content))
   }
 
-  private loadRawUserInputsFromSession(sessionManager: SessionManagerType): Map<string, string> {
+  private loadRawUserInputsFromSession(sessionManager: Pick<HistorySessionManagerLike, 'getEntries'>): Map<string, string> {
     const map = new Map<string, string>()
     try {
       for (const entry of sessionManager.getEntries()) {
@@ -5988,24 +5905,24 @@ export class AgentSessionService {
     const sessionFile = await this.withFileOpsLock(sessionId, async () => {
       const file = await this.findSessionFile(sessionId)
       if (file) {
-        this.sessionMetaCache.delete(file)
+        this.historyService.invalidateSessionCache({ filePath: file })
         const removed = await rm(file, { force: true }).then(() => true, () => false)
         if (removed) await this.sessionAssets.removeSessionAssets(sessionId).catch(() => undefined)
       }
-      this.sessionFilePathCache.delete(sessionId)
+      this.historyService.invalidateSessionCache({ sessionId })
       return file
     })
 
     // worker 会话文件级联删除（best-effort，找不到/占用不阻塞父会话删除）。
     for (const workerFile of workerFiles) {
       if (!workerFile || workerFile === sessionFile) continue
-      this.sessionMetaCache.delete(workerFile)
+      this.historyService.invalidateSessionCache({ filePath: workerFile })
       await rm(workerFile, { force: true }).catch(() => undefined)
     }
     // worker 的会话级目录（file-changes 撤销数据 / event-timeline 调试日志）：
     // 磁盘无独立 GC，生命周期跟随父会话——文件已删目录犹存同样是孤儿占盘。
     for (const workerSessionId of workerSessionIds) {
-      this.sessionFilePathCache.delete(workerSessionId)
+      this.historyService.invalidateSessionCache({ sessionId: workerSessionId })
       await rm(join(this.sessionsDir, workerSessionId), { recursive: true, force: true }).catch(() => undefined)
     }
 
@@ -6021,702 +5938,40 @@ export class AgentSessionService {
     }
   }
 
-  /**
-   * 从分支消息序列中生成"复制对话"用的精简文本：每个用户回合只保留
-   * 用户 query 与该回合内最后一个带非空文本的 assistant 消息（即 UI 中的
-   * final answer——中间过渡文本、思考与工具调用全部剔除）。
-   */
-  private buildExportTranscript(
-    title: string,
-    entries: Array<{ id?: string; type?: string; message?: { role?: string; content?: unknown } }>,
-    rawInputs?: Map<string, string>
-  ): string {
-    const extractText = (content: unknown): string => {
-      if (typeof content === 'string') return content.trim()
-      if (!Array.isArray(content)) return ''
-      return content
-        .filter(
-          (part): part is { type: 'text'; text: string } =>
-            !!part && typeof part === 'object' && (part as { type?: string }).type === 'text'
-        )
-        .map((part) => part.text)
-        .join('')
-        .trim()
-    }
+  // ── 会话历史、缓存、导出、重命名与溯源（已委派至 AgentSessionHistoryService）──
 
-    interface Turn {
-      query: string
-      answer: string
-    }
-    const turns: Turn[] = []
-    let current: Turn | null = null
-    for (const entry of entries) {
-      if (entry.type !== 'message') continue
-      const role = entry.message?.role
-      if (role === 'user') {
-        const recorded = entry.id ? rawInputs?.get(entry.id) : undefined
-        const query = recorded ?? collapseExpandedSkillBlocks(extractText(entry.message?.content))
-        if (!query) continue
-        current = { query, answer: '' }
-        turns.push(current)
-      } else if (role === 'assistant' && current) {
-        const text = extractText(entry.message?.content)
-        // 同一回合内后面的非空文本覆盖前面的：最后一段才是 final answer，
-        // 之前的只是"我先看一下…"这类过渡叙述。
-        if (text) current.answer = text
-      }
-    }
-
-    const parts: string[] = [`<conversation title="${title || '新对话'}">`]
-    for (const turn of turns) {
-      parts.push(`<user_query>\n${turn.query}\n</user_query>`)
-      if (turn.answer) {
-        // final answer 保留原始 Markdown 结构，不做转义或改写。
-        parts.push(`<assistant_final_answer>\n${turn.answer}\n</assistant_final_answer>`)
-      }
-    }
-    parts.push('</conversation>')
-    return parts.join('\n\n')
-  }
-
-  /**
-   * 导出会话的精简对话文本（复制用）与原始 .jsonl 文件路径。
-   * 优先读取内存中的活动会话（含未落盘的最新状态），否则从磁盘打开。
-   * 新创建但尚未提问的会话可能没有落盘文件，此时 filePath 为 null。
-   */
-  public async getSessionExport(
+  public getSessionExport(
     sessionId: string
   ): Promise<{ filePath: string | null; transcript: string }> {
-    const filePath = (await this.findSessionFile(sessionId)) ?? null
-
-    const active = this.activeSessions.get(sessionId)
-    let branch: Array<{ id?: string; type?: string; message?: { role?: string; content?: unknown } }> = []
-    let rawInputs: Map<string, string> | undefined
-    let title = '新对话'
-    if (active) {
-      title = this.resolveLiveSessionTitle(sessionId, active)
-      rawInputs = active.rawUserInputByEntryId
-      try {
-        branch = active.session.sessionManager.getBranch()
-      } catch {
-        branch = []
-      }
-    } else {
-      if (!filePath) {
-        return { filePath: null, transcript: '' }
-      }
-      const { SessionManager } = await this.getPi()
-      const manager = SessionManager.open(filePath, this.sessionsDir)
-      rawInputs = this.loadRawUserInputsFromSession(manager)
-      title = (manager.getSessionName() || '').trim() || title
-      if (title === '新对话') {
-        const cached = this.sessionMetaCache.get(filePath)?.meta
-        const metaTitle = cached?.name || cached?.firstMessage
-        if (metaTitle) title = metaTitle.slice(0, 48)
-      }
-      try {
-        branch = manager.getBranch()
-      } catch {
-        branch = []
-      }
-    }
-
-    return { filePath, transcript: this.buildExportTranscript(title, branch, rawInputs) }
+    return this.historyService.getSessionExport(sessionId)
   }
 
-  /**
-   * Read only the first 8KB of a .jsonl file to extract the session header `id`
-   * (falling back to full read only if the first line exceeds 8KB).
-   */
-  private async readSessionHeaderId(fullPath: string): Promise<string | undefined> {
-    const handle = await open(fullPath, 'r')
-    try {
-      const buf = Buffer.allocUnsafe(SESSION_HEADER_PEEK_BYTES)
-      const { bytesRead } = await handle.read(buf, 0, SESSION_HEADER_PEEK_BYTES, 0)
-      if (bytesRead <= 0) return undefined
-      const slice = buf.toString('utf8', 0, bytesRead)
-      const newlineIdx = slice.indexOf('\n')
-      let firstLine: string
-      if (newlineIdx >= 0) {
-        firstLine = slice.slice(0, newlineIdx)
-      } else if (bytesRead === SESSION_HEADER_PEEK_BYTES) {
-        const full = await readFile(fullPath, 'utf8')
-        const fullNl = full.indexOf('\n')
-        firstLine = fullNl >= 0 ? full.slice(0, fullNl) : full
-      } else {
-        firstLine = slice
-      }
-      if (!firstLine.trim()) return undefined
-      const header = JSON.parse(firstLine) as { type?: string; id?: string }
-      return header.type === 'session' && typeof header.id === 'string' ? header.id : undefined
-    } finally {
-      await handle.close()
-    }
+  private findSessionFile(sessionId: string): Promise<string | undefined> {
+    return this.historyService.findSessionFile(sessionId)
   }
 
-  /**
-   * Locate the on-disk .jsonl file for a session id by matching the header's
-   * `id` field. Shared by resumeSession (read path) and renameSession
-   * (append path).
-   */
-  private async findSessionFile(sessionId: string): Promise<string | undefined> {
-    const cachedPath = this.sessionFilePathCache.get(sessionId)
-    if (cachedPath) {
-      try {
-        const headerId = await this.readSessionHeaderId(cachedPath)
-        if (headerId === sessionId) return cachedPath
-      } catch {
-        // cache stale; fall through to dir scan
-      }
-      this.sessionFilePathCache.delete(sessionId)
-    }
-
-    for (const [filePath, entry] of this.sessionMetaCache.entries()) {
-      if (entry.meta?.id === sessionId) {
-        try {
-          await stat(filePath)
-          this.sessionFilePathCache.set(sessionId, filePath)
-          return filePath
-        } catch {
-          this.sessionMetaCache.delete(filePath)
-        }
-      }
-    }
-
-    try {
-      const files = (await readdir(this.sessionsDir)).filter((f) => f.endsWith('.jsonl'))
-      files.sort((a, b) => {
-        const aHit = a.includes(sessionId) ? 0 : 1
-        const bHit = b.includes(sessionId) ? 0 : 1
-        return aHit - bHit
-      })
-      for (const file of files) {
-        const fullPath = join(this.sessionsDir, file)
-        try {
-          const headerId = await this.readSessionHeaderId(fullPath)
-          if (headerId) {
-            this.sessionFilePathCache.set(headerId, fullPath)
-            if (headerId === sessionId) {
-              return fullPath
-            }
-          }
-        } catch {
-          // ignore unreadable entries
-        }
-      }
-    } catch {
-      // intentionally ignored
-    }
-    return undefined
+  public renameSession(sessionId: string, name: string): Promise<void> {
+    return this.historyService.renameSession(sessionId, name)
   }
 
-  /**
-   * Rename a session's display title. pi persists the name as a `session_info`
-   * entry in the session file, so renaming works for both live sessions
-   * (setSessionName, emits session_info_changed) and disk-only sessions
-   * (open a throwaway manager just to append the entry).
-   */
-  public async renameSession(sessionId: string, name: string): Promise<void> {
-    const sanitized = name.replace(/[\r\n]+/g, ' ').trim()
-    if (!sanitized) {
-      throw new Error('会话标题不能为空')
-    }
-
-    const active = this.activeSessions.get(sessionId)
-    if (active) {
-      active.session.setSessionName(sanitized)
-      active.title = sanitized
-      return
-    }
-
-    const sessionFile = await this.findSessionFile(sessionId)
-    if (!sessionFile) {
-      throw new Error(`Session ${sessionId} not found on disk`)
-    }
-    const { SessionManager } = await this.getPi()
-    // The entry becomes a child of the current leaf; harmless for the
-    // conversation tree since session_info is metadata, not a message.
-    const manager = SessionManager.open(sessionFile, this.sessionsDir)
-    manager.appendSessionInfo(sanitized)
+  private resolveLiveSessionTitle(sessionId: string, active: HistoryActiveSessionHandle): string {
+    return this.historyService.resolveLiveSessionTitle(sessionId, active)
   }
 
-  private normalizeSessionPath(p: string): string {
-    return resolve(p).replace(/\\/g, '/').toLowerCase()
+  private countRenderableContextMessages(sessionManager: HistorySessionManagerLike): number {
+    return this.historyService.countRenderableContextMessages(sessionManager)
   }
 
-  private resolveLiveSessionTitle(sessionId: string, active: ActiveSessionEntry): string {
-    try {
-      const liveName = active.session.sessionManager.getSessionName()
-      if (liveName && liveName.trim()) return liveName.trim().slice(0, 48)
-    } catch {
-      // intentionally ignored
-    }
-    if (active.title && active.title.trim()) {
-      return active.title.trim().slice(0, 48)
-    }
-    try {
-      const branch = active.session.sessionManager.getBranch()
-      for (const entry of branch) {
-        if (entry.type === 'message' && entry.message.role === 'user') {
-          const text =
-            active.rawUserInputByEntryId?.get(entry.id) ?? this.extractUserText(entry.message.content)
-          if (text) return text.slice(0, 48)
-        }
-      }
-    } catch {
-      // intentionally ignored
-    }
-    const cachedFile = this.sessionFilePathCache.get(sessionId)
-    if (cachedFile) {
-      const meta = this.sessionMetaCache.get(cachedFile)?.meta
-      const metaTitle = meta?.name || meta?.firstMessage
-      if (metaTitle) return metaTitle.slice(0, 48)
-    }
-    return '新会话'
+  private inspectWorkerOriginState(sessionManager: HistorySessionManagerLike): boolean {
+    return this.historyService.inspectWorkerOriginState(sessionManager)
   }
 
-  private countRenderableContextMessages(sessionManager: SessionManagerType): number {
-    try {
-      const entries = sessionManager.buildContextEntries()
-      let count = 0
-      for (const entry of entries) {
-        if (entry.type === 'message' && (entry.message.role === 'user' || entry.message.role === 'assistant')) {
-          count++
-        }
-      }
-      return count
-    } catch {
-      return 0
-    }
+  private resolveForkOrigin(sessionManager: HistorySessionManagerLike): Promise<AgentForkOrigin | undefined> {
+    return this.historyService.resolveForkOrigin(sessionManager)
   }
 
-  private inspectBranchForkState(sessionManager: SessionManagerType): {
-    forkOriginEntryId?: string
-    forkData?: ForkOriginCustomData
-    firstBranchMessage?: string
-  } {
-    const branch = sessionManager.getBranch()
-    const rawInputs = this.loadRawUserInputsFromSession(sessionManager)
-    let forkOriginEntryId: string | undefined
-    let forkData: ForkOriginCustomData | undefined
-    let firstBranchMessage: string | undefined
-
-    for (const entry of branch) {
-      if (entry.type === 'custom' && entry.customType === FORK_ORIGIN_CUSTOM_TYPE) {
-        forkOriginEntryId = entry.id
-        forkData = (entry.data as ForkOriginCustomData | undefined) ?? undefined
-        firstBranchMessage = undefined
-        continue
-      }
-      if (forkOriginEntryId && !firstBranchMessage && entry.type === 'message' && entry.message.role === 'user') {
-        const text = rawInputs.get(entry.id) ?? this.extractUserText(entry.message.content)
-        if (text) firstBranchMessage = text
-      }
-    }
-
-    return { forkOriginEntryId, forkData, firstBranchMessage }
-  }
-
-  /** 扫描分支自定义条目判定该会话是否为 Worker（子 Agent）内部会话。 */
-  private inspectWorkerOriginState(sessionManager: SessionManagerType): boolean {
-    try {
-      for (const entry of sessionManager.getBranch()) {
-        if (entry.type === 'custom' && entry.customType === WORKER_ORIGIN_CUSTOM_TYPE) {
-          return true
-        }
-      }
-    } catch {
-      // branch 读取失败按非 worker 处理，不误伤正常会话
-    }
-    return false
-  }
-
-  private async resolveForkOrigin(sessionManager: SessionManagerType): Promise<AgentForkOrigin | undefined> {
-    const header = sessionManager.getHeader()
-    const parentSessionPath = header?.parentSession
-    const { forkOriginEntryId, forkData, firstBranchMessage: _unused } = this.inspectBranchForkState(sessionManager)
-
-    if (!parentSessionPath && !forkData) {
-      return undefined
-    }
-
-    let inheritedMessageCount: number | undefined
-    if (forkOriginEntryId) {
-      const contextEntries = sessionManager.buildContextEntries()
-      const idx = contextEntries.findIndex((entry) => entry.id === forkOriginEntryId)
-      if (idx >= 0) {
-        let count = 0
-        for (let i = 0; i < idx; i++) {
-          const entry = contextEntries[i]
-          if (entry.type === 'message' && (entry.message.role === 'user' || entry.message.role === 'assistant')) {
-            count++
-          }
-        }
-        inheritedMessageCount = count
-      } else {
-        // Compaction occurred after the fork marker; anchor at top of retained context.
-        inheritedMessageCount = 0
-      }
-    }
-
-    let parentSessionId = forkData?.parentSessionId
-    let parentSessionTitle = forkData?.parentSessionTitle
-    let parentExists = false
-
-    if (parentSessionId && this.activeSessions.has(parentSessionId)) {
-      const parentActive = this.activeSessions.get(parentSessionId)!
-      parentExists = true
-      parentSessionTitle = this.resolveLiveSessionTitle(parentSessionId, parentActive)
-    } else {
-      let resolvedParentPath: string | undefined
-      if (parentSessionId) {
-        resolvedParentPath = await this.findSessionFile(parentSessionId)
-      }
-      if (!resolvedParentPath && parentSessionPath && existsSync(parentSessionPath)) {
-        resolvedParentPath = parentSessionPath
-      }
-      if (resolvedParentPath) {
-        try {
-          const info = await stat(resolvedParentPath)
-          if (info.isFile()) {
-            const cached = this.sessionMetaCache.get(resolvedParentPath)
-            const meta =
-              cached && cached.size === info.size && cached.mtimeMs === info.mtimeMs
-                ? cached.meta
-                : await this.parseDiskSessionFile(resolvedParentPath, info.mtimeMs)
-            if (meta) {
-              this.sessionMetaCache.set(resolvedParentPath, { size: info.size, mtimeMs: info.mtimeMs, meta })
-              this.sessionFilePathCache.set(meta.id, resolvedParentPath)
-              parentSessionId = meta.id
-              const activeParent = this.activeSessions.get(meta.id)
-              parentSessionTitle = activeParent
-                ? this.resolveLiveSessionTitle(meta.id, activeParent)
-                : (meta.name || meta.firstMessage || '新会话').slice(0, 48)
-              parentExists = true
-            }
-          }
-        } catch {
-          // ignore unreadable parent
-        }
-      }
-    }
-
-    return {
-      parentSessionId,
-      parentSessionTitle: parentSessionTitle || '原对话',
-      inheritedMessageCount,
-      parentExists
-    }
-  }
-
-  /**
-   * Stream-parse a single .jsonl session file once to build both list metadata and model.
-   * Cached by { filePath, size, mtimeMs } so unchanged files are never re-read.
-   */
-  private async parseDiskSessionFile(filePath: string, fallbackMtimeMs: number): Promise<DiskSessionMeta | null> {
-    const stream = createReadStream(filePath, { encoding: 'utf8' })
-    const rl = createInterface({ input: stream, crlfDelay: Infinity })
-    let header: { id?: string; cwd?: string; timestamp?: string; parentSession?: string } | null = null
-    let name: string | undefined
-    let model: string | undefined
-    let messageCount = 0
-    let firstMessage = ''
-    let firstMessageEntryId: string | undefined
-    let sawForkOrigin = false
-    let forkParentId: string | undefined
-    let forkParentTitle: string | undefined
-    let firstBranchMessage = ''
-    let firstBranchEntryId: string | undefined
-    let lastActivityTime = 0
-    let isWorkerSession = false
-
-    try {
-      for await (const line of rl) {
-        if (!line) continue
-        let entry: Record<string, unknown>
-        try {
-          entry = JSON.parse(line) as Record<string, unknown>
-        } catch {
-          continue
-        }
-        if (!header) {
-          if (entry.type !== 'session' || typeof entry.id !== 'string') {
-            return null
-          }
-          header = {
-            id: entry.id,
-            cwd: typeof entry.cwd === 'string' ? entry.cwd : '',
-            timestamp: typeof entry.timestamp === 'string' ? entry.timestamp : undefined,
-            parentSession: typeof entry.parentSession === 'string' ? entry.parentSession : undefined
-          }
-          continue
-        }
-        if (entry.type === 'session_info') {
-          const rawName = typeof entry.name === 'string' ? entry.name.trim() : ''
-          name = rawName || undefined
-          continue
-        }
-        if (entry.type === 'custom' && entry.customType === FORK_ORIGIN_CUSTOM_TYPE) {
-          const data = entry.data as ForkOriginCustomData | undefined
-          sawForkOrigin = true
-          forkParentId = typeof data?.parentSessionId === 'string' ? data.parentSessionId : forkParentId
-          forkParentTitle = typeof data?.parentSessionTitle === 'string' ? data.parentSessionTitle : forkParentTitle
-          // Nested forks inherit ancestor fork markers; reset so we capture the
-          // first prompt after the latest fork boundary.
-          firstBranchMessage = ''
-          firstBranchEntryId = undefined
-          continue
-        }
-        if (entry.type === 'custom' && entry.customType === WORKER_ORIGIN_CUSTOM_TYPE) {
-          isWorkerSession = true
-          continue
-        }
-        if (entry.type === 'custom' && entry.customType === USER_RAW_INPUT_CUSTOM_TYPE) {
-          const data = entry.data as UserRawInputCustomData | undefined
-          if (typeof data?.entryId === 'string' && typeof data.rawText === 'string' && data.rawText.trim()) {
-            const rawText = data.rawText.trim()
-            if (firstMessageEntryId === data.entryId) firstMessage = rawText
-            if (firstBranchEntryId === data.entryId) firstBranchMessage = rawText
-          }
-          continue
-        }
-        if (entry.type === 'model_change') {
-          const modelId = typeof entry.modelId === 'string' ? entry.modelId : ''
-          const provider = typeof entry.provider === 'string' ? entry.provider : ''
-          if (modelId) {
-            model = provider ? `${provider}/${modelId}` : modelId
-          }
-          continue
-        }
-        if (entry.type !== 'message') continue
-
-        messageCount++
-        const msg = entry.message as { role?: string; content?: unknown; timestamp?: unknown } | undefined
-        if (msg && typeof msg.timestamp === 'number' && Number.isFinite(msg.timestamp)) {
-          lastActivityTime = Math.max(lastActivityTime, msg.timestamp)
-        } else if (typeof entry.timestamp === 'string') {
-          const parsed = Date.parse(entry.timestamp)
-          if (!Number.isNaN(parsed)) {
-            lastActivityTime = Math.max(lastActivityTime, parsed)
-          }
-        }
-        if (msg?.role === 'user') {
-          const text = this.extractUserText(msg.content)
-          const entryId = typeof entry.id === 'string' ? entry.id : undefined
-          if (text) {
-            if (!firstMessage) {
-              firstMessage = text
-              firstMessageEntryId = entryId
-            }
-            if (sawForkOrigin && !firstBranchMessage) {
-              firstBranchMessage = text
-              firstBranchEntryId = entryId
-            }
-          }
-        }
-      }
-    } catch {
-      return null
-    } finally {
-      rl.close()
-      stream.destroy()
-    }
-
-    if (!header?.id) return null
-    const headerTime = header.timestamp ? Date.parse(header.timestamp) : NaN
-    const createdAt = !Number.isNaN(headerTime) ? headerTime : fallbackMtimeMs
-    const updatedAt =
-      lastActivityTime > 0
-        ? lastActivityTime
-        : !Number.isNaN(headerTime)
-          ? headerTime
-          : fallbackMtimeMs
-
-    return {
-      id: header.id,
-      filePath,
-      cwd: header.cwd ?? '',
-      name,
-      firstMessage: firstMessage || '(no messages)',
-      parentSessionPath: header.parentSession,
-      forkParentId,
-      forkParentTitle,
-      firstBranchMessage: firstBranchMessage || undefined,
-      messageCount,
-      createdAt,
-      updatedAt,
-      model,
-      isWorker: isWorkerSession || undefined
-    }
-  }
-
-  public async listSessions(): Promise<SessionListItem[]> {
-    await mkdir(this.sessionsDir, { recursive: true })
-    const pinnedHistorySessionIds = this.readHistoryPinnedSessionIds()
-    let files: string[] = []
-    try {
-      files = (await readdir(this.sessionsDir)).filter((f) => f.endsWith('.jsonl'))
-    } catch {
-      files = []
-    }
-
-    const currentPaths = new Set(files.map((f) => join(this.sessionsDir, f)))
-    for (const cachedPath of this.sessionMetaCache.keys()) {
-      if (!currentPaths.has(cachedPath)) {
-        const prev = this.sessionMetaCache.get(cachedPath)
-        if (prev?.meta?.id) this.sessionFilePathCache.delete(prev.meta.id)
-        this.sessionMetaCache.delete(cachedPath)
-      }
-    }
-
-    const diskSessions: DiskSessionMeta[] = []
-    const STAT_CONCURRENCY = 16
-    let idx = 0
-    const workers = Array.from({ length: Math.min(STAT_CONCURRENCY, files.length) }, async () => {
-      while (idx < files.length) {
-        const file = files[idx++]
-        const fullPath = join(this.sessionsDir, file)
-        try {
-          const info = await stat(fullPath)
-          if (!info.isFile()) continue
-          const cached = this.sessionMetaCache.get(fullPath)
-          if (cached && cached.size === info.size && cached.mtimeMs === info.mtimeMs) {
-            if (cached.meta) diskSessions.push(cached.meta)
-            continue
-          }
-          const meta = await this.parseDiskSessionFile(fullPath, info.mtimeMs)
-          this.sessionMetaCache.set(fullPath, { size: info.size, mtimeMs: info.mtimeMs, meta })
-          if (meta) {
-            this.sessionFilePathCache.set(meta.id, fullPath)
-            diskSessions.push(meta)
-          }
-        } catch {
-          // ignore unreadable entry
-        }
-      }
-    })
-    await Promise.all(workers)
-
-    const result: SessionListItem[] = []
-    const seen = new Set<string>()
-    const diskTitleById = new Map<string, string>()
-    const diskNameById = new Map<string, string>()
-    const pathToId = new Map<string, string>()
-    const diskMetaById = new Map<string, DiskSessionMeta>()
-
-    for (const item of diskSessions) {
-      diskMetaById.set(item.id, item)
-      pathToId.set(this.normalizeSessionPath(item.filePath), item.id)
-      if (item.firstMessage) {
-        diskTitleById.set(item.id, item.firstMessage)
-      }
-      if (item.name) {
-        diskNameById.set(item.id, item.name)
-      }
-    }
-
-    const titleById = new Map<string, string>()
-    for (const item of diskSessions) {
-      titleById.set(item.id, (item.name || item.firstMessage || '新会话').slice(0, 48))
-    }
-    for (const [id, active] of this.activeSessions.entries()) {
-      const liveTitle = this.resolveLiveSessionTitle(id, active)
-      titleById.set(id, liveTitle)
-      const sessionFile = active.session.sessionManager.getSessionFile()
-      if (sessionFile) {
-        pathToId.set(this.normalizeSessionPath(sessionFile), id)
-      }
-    }
-
-    for (const [id, active] of this.activeSessions.entries()) {
-      const messageCount = active.session.agent.state.messages?.length ?? 0
-      if (messageCount === 0) continue
-      if (this.workerSessionsHidden) {
-        if (diskMetaById.get(id)?.isWorker || this.inspectWorkerOriginState(active.session.sessionManager)) continue
-      }
-      const liveName = (() => {
-        try {
-          return active.session.sessionManager.getSessionName()
-        } catch {
-          return undefined
-        }
-      })()
-      const headerParentPath = active.session.sessionManager.getHeader()?.parentSession
-      const branchState = this.inspectBranchForkState(active.session.sessionManager)
-      const diskMeta = diskMetaById.get(id)
-      const resolvedParentId =
-        branchState.forkData?.parentSessionId ??
-        (headerParentPath ? pathToId.get(this.normalizeSessionPath(headerParentPath)) : undefined) ??
-        diskMeta?.forkParentId
-      const isFork = Boolean(resolvedParentId || headerParentPath || branchState.forkData || diskMeta?.parentSessionPath)
-      const resolvedParentTitle = resolvedParentId
-        ? (titleById.get(resolvedParentId) ?? branchState.forkData?.parentSessionTitle ?? diskMeta?.forkParentTitle)
-        : (branchState.forkData?.parentSessionTitle ?? diskMeta?.forkParentTitle)
-      const rawBranchMsg = branchState.firstBranchMessage ?? diskMeta?.firstBranchMessage
-
-      const pendingApprovalCount = this.permissionEngine.getPendingApprovalCount(id)
-
-      result.push({
-        id,
-        title: (liveName || active.title || diskTitleById.get(id) || '新会话').slice(0, 48),
-        name: liveName ?? diskNameById.get(id),
-        createdAt: active.createdAt,
-        updatedAt: active.updatedAt,
-        cwd: active.cwd,
-        model: this.readNextMessageModel(id)?.modelId ?? active.modelId,
-        isRunning: active.isRunning ?? false,
-        ...(pendingApprovalCount > 0 ? { pendingApprovalCount } : {}),
-        ...(isFork
-          ? {
-              parentSessionId: resolvedParentId,
-              parentSessionTitle: resolvedParentTitle,
-              firstBranchMessage: rawBranchMsg ? rawBranchMsg.slice(0, 64) : undefined
-            }
-          : {})
-      })
-      seen.add(id)
-    }
-
-    for (const item of diskSessions) {
-      if (!seen.has(item.id)) {
-        if (item.messageCount === 0) continue
-        if (this.workerSessionsHidden && item.isWorker) continue
-        const resolvedParentId =
-          item.forkParentId ??
-          (item.parentSessionPath ? pathToId.get(this.normalizeSessionPath(item.parentSessionPath)) : undefined)
-        const isFork = Boolean(resolvedParentId || item.parentSessionPath || item.forkParentTitle)
-        const resolvedParentTitle = resolvedParentId
-          ? (titleById.get(resolvedParentId) ?? item.forkParentTitle)
-          : item.forkParentTitle
-
-        result.push({
-          id: item.id,
-          title: (item.name || item.firstMessage || '新会话').slice(0, 48),
-          name: item.name,
-          createdAt: item.createdAt,
-          updatedAt: item.updatedAt,
-          cwd: item.cwd,
-          model: item.model,
-          ...(isFork
-            ? {
-                parentSessionId: resolvedParentId,
-                parentSessionTitle: resolvedParentTitle,
-                firstBranchMessage: item.firstBranchMessage ? item.firstBranchMessage.slice(0, 64) : undefined
-              }
-            : {})
-        })
-        seen.add(item.id)
-      }
-    }
-
-    return result
-      .map((item) =>
-        pinnedHistorySessionIds.has(item.id) ? { ...item, pinned: true } : item
-      )
-      .sort(
-        (a, b) =>
-          Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt
-      )
+  public listSessions(): Promise<SessionListItem[]> {
+    return this.historyService.listSessions()
   }
 
   public resolveApproval(
@@ -7651,8 +6906,7 @@ export class AgentSessionService {
       }
     }
     this.activeSessions.clear()
-    this.sessionMetaCache.clear()
-    this.sessionFilePathCache.clear()
+    this.historyService.clearCaches()
     this.authController.dispose()
     this.connectivityService.dispose()
     this.permissionEngine.dispose()
