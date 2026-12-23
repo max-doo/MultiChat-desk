@@ -2,6 +2,31 @@
 
 ## 2026-12-23
 
+### 12:50 | Antigravity
+
+- done: 执行路线1(A+轻量治理版)全部代码拆分与单测建设：Phase 1 preload 按域拆至 domains/(1739->43行，AST三多重集0差异)；Phase 2 AgentSessionService 抽离 sessionFormat.ts 与 5 个零Electron外围协作者(9109->7432行，新增29条单测)；Phase 3 两个 Store 抽离纯函数/类型层并接入 vitest(workbenchStore 7155->6730行、agentSessionStore 4156->3921行，新增21条单测)；全套门禁(lint/双侧tsc/vitest 77 files 1452 tests/build)全绿
+- added:
+  - `src/preload/domains/*.ts(9)`
+  - `src/main/services/agent/{sessionFormat`
+  - `AgentNotificationManager`
+  - `AgentWorkspaceConfigService`
+  - `AgentSessionNamingService`
+  - `AgentModelApprovalCoordinator`
+  - `AgentSessionHistoryService}.ts 及对应5份单测`
+  - `src/renderer/src/store/workbench/{kbPanelLayout`
+  - `workbenchPureHelpers}.ts 及2份单测`
+  - `src/renderer/src/store/agent/{agentMessageHelpers`
+  - `agentApprovalHelpers}.ts 及2份单测`
+- modified:
+  - `src/preload/index.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `vitest.config.markdown.ts`
+  - `AGENTS.md`
+- lesson: explainApproval 现有正则仅剥离 text/markdown 围栏而不剥离 json 围栏（纯重构未改动，后续可独立评估收紧）；Node 单测协作者使用最小结构化 store/ModelRegistry/ActiveSessionHandle 接口可彻底避开 electron-store set 重载冲突与 Electron/Pi 运行时依赖
+- unresolved: 待在桌面环境完全杀干净进程冷重启 pnpm run dev 执行方案 §7.2 实机冒烟清单
+
 ### 12:02 | Codex
 
 - done: 按主题提交 Agent 模型与目录刷新、工作区图标配色和代码拆分方案

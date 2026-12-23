@@ -14,9 +14,9 @@ MultiDeck（原 MultiChat Desk）是基于 Electron 的桌面应用，通过多�
 
 ## Project Structure & Module Organization
 
-- `src/main/`：Electron 主进程。关键入口：`index.ts`、`webviewManager.ts`、`ipcHandlers.ts`（IPC 编排器：服务实例化、退出钩子与注入式接线）；`ipc/` 为 IPC 域注册层（按域拆分：windowShell/genoffice/browser/misc/notesMindmap/historyBackup/workbench/agent/automationSession，依赖经 `ipc/context.ts` 的 IpcContext 注入，域文件之间禁止互相 import）；`services/` 为领域服务层（Agent 会话/权限、Web AI 自动化、导图、任务拆解、workbench 文件与 Git、供应商鉴权等），`extensions/` 为 pi-agent 扩展，`api/` 存放 HistoryManager，`daemon/` 支撑 CLI 通信，`officeEdit/`、`platform/` 分别为 Office 编辑会话与平台能力，`vendor/genoffice/` 为 vendored Office 引擎（docx/xlsx/pptx），`updater/` 处理自动更新。
-- `src/preload/`：仅做安全桥接，向渲染层暴露 `window.api`。`index.d.ts` 是 IPC 契约文件。
-- `src/renderer/src/`：React UI、状态、页面逻辑与 Webview 交互。`components/workbench/` 与 `components/workbench/agent/` 为两大子系统；`config/selectors.ts` 与 `utils/webviewScripts.ts` 只从 `src/shared/` 重导出。`src/renderer/vendor/genoffice-docs/` 为渲染侧 vendored 文档组件。
+- `src/main/`：Electron 主进程。关键入口：`index.ts`、`webviewManager.ts`、`ipcHandlers.ts`（IPC 编排器：服务实例化、退出钩子与注入式接线）；`ipc/` 为 IPC 域注册层（按域拆分：windowShell/genoffice/browser/misc/notesMindmap/historyBackup/workbench/agent/automationSession，依赖经 `ipc/context.ts` 的 IpcContext 注入，域文件之间禁止互相 import）；`services/` 为领域服务层（Agent 会话/权限、Web AI 自动化、导图、任务拆解、workbench 文件与 Git、供应商鉴权等），`services/agent/` 存放从 `AgentSessionService` 剥离的外围协作者与零 Electron 会话格式模块（通知/工作区配置/会话命名/模型审批/历史缓存与 `sessionFormat.ts`，严禁反向 import 主服务），`extensions/` 为 pi-agent 扩展，`api/` 存放 HistoryManager，`daemon/` 支撑 CLI 通信，`officeEdit/`、`platform/` 分别为 Office 编辑会话与平台能力，`vendor/genoffice/` 为 vendored Office 引擎（docx/xlsx/pptx），`updater/` 处理自动更新。
+- `src/preload/`：仅做安全桥接，向渲染层暴露 `window.api`。`index.ts` 汇总 `domains/`（按域拆分的 8 个 API 模块 + `shared.ts` 本地 wire 类型，保留显式 `ipcRenderer.on`/`removeListener` 与顶层单次 `sendSync` 外观读取）；`index.d.ts` 是 IPC 契约文件。
+- `src/renderer/src/`：React UI、状态、页面逻辑与 Webview 交互。`components/workbench/` 与 `components/workbench/agent/` 为两大子系统；`store/workbench/` 与 `store/agent/` 存放从 `workbenchStore.ts`、`agentSessionStore.ts` 抽离的零 DOM 纯类型与纯函数层（原 store 保留 re-export 与 facade）；`config/selectors.ts` 与 `utils/webviewScripts.ts` 只从 `src/shared/` 重导出。`src/renderer/vendor/genoffice-docs/` 为渲染侧 vendored 文档组件。
 - `src/shared/`：跨进程复用的选择器配置、Webview 注入脚本、导图/快照/笔记工具与类型契约（`types/`）。
 - `src/cli/`：CLI 命令与客户端。CLI 随包分发，对外命令名 `multideck`（入口 shim 为 `build/cli/multideck.cmd|sh`，安装器可选加入 PATH）。
 - `build/skills/`：Agent 随包 skill 源，经 electron-builder `extraResources` 整目录落到安装目录 `resources/skill/`。目录分两层：`internal/`（docx/xlsx/pptx/pdf 等）是侧边 Agent 的扫描根；根部的 `multideck-cli` 是外部 agent 专属 skill，不挂载给侧边 Agent——内核扫描是递归的，分层目录是唯一的隔离手段。
@@ -33,7 +33,7 @@ MultiDeck（原 MultiChat Desk）是基于 Electron 的桌面应用，通过多�
 - 定向类型检查：`npx tsc --noEmit -p tsconfig.node.json --composite false --incremental false` / `npx tsc --noEmit -p tsconfig.web.json --composite false --incremental false`；根配置仅含 references，不用根目录的 `npx tsc --noEmit` 代替两侧检查。注意 `src/main/vendor` 被 node 配置排除、`src/renderer/vendor/genoffice-docs` 由独立的 `tsconfig.vendor-docs.json` 覆盖——vendor 代码不在常规类型检查范围内，改动靠 vitest 与手动验证兜底。
 - 自动化测试仅覆盖特定范围，通过指定 config 运行，无 `pnpm test` 脚本：
   - `npx vitest run -c vitest.config.vendor.ts`：vendored genoffice 引擎测试。
-  - `npx vitest run -c vitest.config.markdown.ts`：workbench markdown 内核与 diff 工具单测。
+  - `npx vitest run -c vitest.config.markdown.ts`：workbench markdown 内核、diff 工具及 `src/main/services/**/*.test.ts`、`src/renderer/src/store/**/*.test.ts` 单测（Node 无 DOM 环境）。
   - `vitest.config.perf.ts` 指向 `scratch/` 下的临时性能测试，非常规验证手段。
   - 其余功能验证 = `pnpm run lint` + `pnpm run build` + `pnpm run dev` 中手动验证。
 
